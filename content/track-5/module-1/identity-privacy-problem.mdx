@@ -42,6 +42,8 @@ The fix is to add something nobody can guess. A **salt** is a large random numbe
 
 The salt only helps while it is secret. Put it on-chain next to the hash and the attacker is back to a million guesses.
 
+<LessonImage src="/images/track-5/guessable-hash-vs-salt.png" alt="Top row: an attacker hashes a stack of every possible guess and one fingerprint matches the published one. Bottom row: a secret random salt was mixed into the published one, so none of the guesses match." caption="Nobody reverses the hash: they try every likely answer, and a secret salt is what makes that hopeless." width={1600} height={900} />
+
 ---
 
 ### 2. One Link Exposes Everything

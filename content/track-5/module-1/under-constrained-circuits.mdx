@@ -88,6 +88,8 @@ Now say Manas writes a private payment circuit that checks `amount < balance` wi
 
 The fix is the range check from the last lesson. Put `Num2Bits(16)` on both values first. `p - 1` doesn't fit in 16 bits, so no proof can be made.
 
+<LessonImage src="/images/track-5/field-clock-wrap-around.png" alt="A clock face of numbers. One step back from 0 lands on p minus 1, the largest number. A range check covers only a short band just after 0, so p minus 1 is outside it and refused." caption="On this clock, one step back from 0 is the largest number there is, and a range check is what keeps it out (not to scale)." width={1600} height={900} />
+
 ---
 
 ### 4. Fixing the 33 Circuit

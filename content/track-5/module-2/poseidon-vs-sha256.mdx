@@ -37,6 +37,8 @@ Imagine explaining a recipe to someone who only understands "add" and "multiply"
 
 **Poseidon** is a hash function written for that person. Its recipe is: add some fixed numbers, raise to the 5th power, multiply by a fixed table, repeat. It's already in the language circuits speak, so there is almost nothing to translate. Hash functions like this are called **ZK-friendly**.
 
+<LessonImage src="/images/track-5/why-sha256-is-heavy-in-a-circuit.png" alt="Top: for SHA-256, one number is split into many single-bit wires, each with its own check. Bottom: for Poseidon, the number stays on one wire and passes through a few add and multiply steps." caption="A circuit can only add and multiply, so SHA-256 must be taken apart bit by bit while Poseidon already fits." width={1600} height={900} />
+
 ---
 
 ### 2. The Numbers

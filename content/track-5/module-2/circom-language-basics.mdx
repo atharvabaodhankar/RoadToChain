@@ -60,6 +60,8 @@ component main {public [c]} = MultiplyThree();
 
 Now the last line. `{public [c]}` makes `c` public. `a` and `b` stay private, because **inputs are private by default**. And `out`? Nobody listed it, but **outputs of the main component are always public**. Forget that, and you can publish a secret by accident.
 
+<LessonImage src="/images/track-5/circuit-board-two-multiplications.png" alt="A circuit board with three input wires. Wires a and b go into one multiply chip, its result ab goes with c into a second multiply chip, and the result is out. Padlocks mark a and b as private, eyes mark c and out as public." caption="One multiplication per chip, so three numbers need a wire in the middle; a and b stay private, while c and out are public." width={1600} height={900} />
+
 ---
 
 ### 2. What Costs, and What Is Free

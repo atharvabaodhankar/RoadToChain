@@ -38,6 +38,8 @@ Get that split wrong and you'll either leak her marks or ship an app that fails 
 
 Only two files have to reach her browser: `credential.wasm`, the program that fills in the witness, and `cred_final.zkey`, the proving key. Both are public, so you can serve them like images.
 
+<LessonImage src="/images/track-5/browser-proving-what-travels.png" alt="The server sends two public files to Sakshi's browser. The proof is made inside the browser and goes to the contract. The sheet with the marks stays locked in the browser." caption="Public files travel in and a proof travels out, but the marks never leave the browser." width={1600} height={900} />
+
 Her marks travel in no direction at all. That is the whole point. If you send them to your server to "make the proof faster", the proof still works, but now you are holding everyone's marks.
 
 ---

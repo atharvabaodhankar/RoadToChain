@@ -136,6 +136,8 @@ Tejas has a CGPA of 5.0. Before you read on, find **two** ways he can get in.
 
 **Way 2: he changes the rule.** He uses his real certificate, but makes the proof with `minimumCgpa` set to 0. "My CGPA is at least 0" is true. The proof is valid again.
 
+<LessonImage src="/images/track-5/verifier-three-questions.png" alt="Three gates in a row ask whether the hash was published, whether the minimum is ours and whether the proof is valid. An invented record is stopped at the first gate, a proof with minimum 0 at the second, and an honest proof passes all three." caption="Both of these cheats carry a perfectly valid proof, so only your own two checks can stop them." width={1600} height={900} />
+
 <MistakeCallout>
   **A public value that your contract doesn't check is a value the attacker picks.** Go through `pubSignals` one position at a time. For each, point to the line that compares it with something you trust.
 </MistakeCallout>
