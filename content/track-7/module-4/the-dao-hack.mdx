@@ -122,6 +122,8 @@ They have been paid twice, and they can keep swapping roles.
 
 A lock on one door doesn't help when the room has two. **Fix the order first, then add the guard** as a second layer, on every function that touches the same balances.
 
+<LessonImage src="/images/track-7/one-locked-door-two-doors.png" alt="Left: the cashier pays before updating the book, which still says 10. The split door is locked but the transfer door is open, so the balance moves to a friend who gets paid too. Right: the cashier writes 0 in the book first, and the trick stops." caption="While the book still says 10, a lock on split leaves transfer open; with 0 written before the payment, neither door leads to money." width={1600} height={900} />
+
 <MistakeCallout>
   **"The compiler protects us now."** Since version 0.8, Solidity stops numbers going below zero. That would break some versions of this attack by accident. It does nothing here, because `= 0` never goes below zero. Don't count on luck. Get the order right.
 </MistakeCallout>

@@ -82,6 +82,8 @@ What does the broken version do to a live vault? Follow slot 0. It still holds t
 
 So the vault is paused, and nobody can unpause it. Meanwhile `minDeposit` still reads perfectly, because a `bool` and an `address` fit in one slot and nothing below them moved. That is what makes this bug cruel: half the contract looks healthy.
 
+<LessonImage src="/images/track-7/v2-opens-the-wrong-drawer.png" alt="A cabinet with two drawers. Version 1 reads drawer 0 as the owner. Version 2 reads the same drawer 0 as paused and owner, which is wrong because the old data has not moved. Drawer 1 still works for both." caption="The upgrade changed what the code expects in drawer 0, but nobody moved what was already inside." width={1600} height={900} />
+
 **The rule: after launch, only add variables at the end.** Never insert, reorder, remove or change the type of an old one.
 
 ---

@@ -82,6 +82,8 @@ Say Radhika runs bridge inspections for a city. A contractor sends a steel sampl
 
 Look at what we did **not** need: no token, no NFT, no ZK proof. And if everyone involved already accepted the city's own records, we would have stopped at question 1.
 
+<LessonImage src="/images/track-7/swapped-steel-report-caught.png" alt="A lab report says the steel failed, and its hash is stored on-chain. Later a contractor puts a swapped report that says passed into the folder. The inspector compares the two hashes and they do not match." caption="The report stays off-chain, and its hash on-chain is enough to show that somebody swapped it." width={1600} height={900} />
+
 <MistakeCallout>
   **Putting the whole app on-chain.** The moment a diagram has user emails, full PDFs or product descriptions inside a Solidity struct, you are paying for every byte and publishing it to the world. You also can't delete it when somebody asks, and privacy laws such as the GDPR may require that. And what did you gain? Nothing: the PDF is no more true on-chain than off it.
 </MistakeCallout>
