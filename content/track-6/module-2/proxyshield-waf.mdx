@@ -114,6 +114,8 @@ Esha sets `Access-Control-Allow-Origin: https://esha-votes.example` on the uploa
 
 Is that what it does? No. **CORS** is a rule that **browsers** follow, about which websites may read a response. It protects your users from other websites. It doesn't protect your server from anybody. A script in a terminal isn't a browser and has never heard of the rule.
 
+<LessonImage src="/images/track-6/cors-is-not-a-lock.png" alt="Three lanes to a server. A browser hides the reply from another website, a script from a terminal reaches the server freely when there is no login check, and a login check on the server stops the same script." caption="CORS is a rule that browsers follow, so a script ignores it and only a check on your server stops it." width={1600} height={900} />
+
 So every route that costs money needs a check on the **server**:
 
 - **Who is it?** A valid login session, or a signed message. "Sign-In with Ethereum" (SIWE) is a standard message for this. Like every signature in this track, it needs a nonce, an expiry time and your domain name inside.

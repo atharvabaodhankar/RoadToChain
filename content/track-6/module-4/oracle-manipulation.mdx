@@ -74,6 +74,8 @@ Was the flash loan the bug? No, only the fuel. A rich attacker could do the same
 
 A **price feed** collects prices from many markets through many independent operators, and publishes the result on-chain. Chainlink is the best-known one. One trade in one pool barely moves it. But you still have to check what it tells you.
 
+<LessonImage src="/images/track-6/price-chalkboard-vs-price-feed.png" alt="Left: an attacker changes the price on a chalkboard from 2,000 to 32,000 and the lender hands over a huge loan. Right: a price feed collects many markets, and the lender checks its age before making a normal loan." caption="If one trade can rewrite the price your contract reads, the contract hands over the money by itself." width={1600} height={900} />
+
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;

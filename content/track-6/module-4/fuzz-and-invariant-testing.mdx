@@ -197,6 +197,8 @@ totalOwed -= amount;
 
 Did you find both bugs in section 2? Many people spot the rounding and miss the total, because the line that is wrong is a line that **isn't there**. Reading finds wrong lines. Rules find missing ones.
 
+<LessonImage src="/images/track-6/test-fuzz-invariant-compared.png" alt="Three panels. Your own test tries one amount, 300, and passes. A fuzz test tries many and finds that 100 fails. An invariant test tries a series of actions in order and finds the rule broken after the last one." caption="Your test checks one value, a fuzz test tries many, and an invariant test also tries many orders of calls." width={1600} height={900} />
+
 <RealityCheck>
   Green doesn't mean proven. A fuzz test tries a few hundred inputs out of an enormous number, and it checks only the rule you wrote. If your rule is weak, such as "the total is never negative" on a type that can't be negative, it will pass forever and tell you nothing. Always break the contract on purpose once, and watch the test fail.
 </RealityCheck>

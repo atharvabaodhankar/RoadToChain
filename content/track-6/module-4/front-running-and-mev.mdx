@@ -93,6 +93,8 @@ contract TinyPool {
 
 Esha's app quotes 9.09 ETH, takes off 0.5%, and sends `minEthOut` = 9.045 ETH. When the bot goes first, Esha's trade would give 7.58 ETH, so it reverts. Esha pays a little gas for the failure, and the bot has nothing to sandwich.
 
+<LessonImage src="/images/track-6/sandwich-attack-with-and-without-minimum.png" alt="Top: with no minimum, a bot buys before Esha and sells after, squeezing Esha's trade in between. Bottom: with a minimum set, Esha's trade reverts, so the bot has nothing to sandwich." caption="The bot pushes the price up before Esha and sells after; a minimum amount stops Esha's trade when the price has moved too far." width={1600} height={900} />
+
 Does that make it perfect? No. A bot can still push the price right up to your limit. The limit doesn't remove the attack; it **caps what it can cost you**. A tolerance of 0.5% caps it at 0.5%. A tolerance of 20% is an invitation.
 
 ---

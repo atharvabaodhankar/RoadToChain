@@ -148,6 +148,8 @@ It looks like our fallback, so what's wrong? Think about a **timeout**. Provider
 
 The fix: choose the nonce and sign **once**, then send those same signed bytes to as many providers as you like. Reads can be repeated freely. Writes can't.
 
+<LessonImage src="/images/track-6/retry-same-signed-transaction.png" alt="Top: after a timeout, the app signs a second payment with the next nonce, and both are included, so it pays twice. Bottom: the app sends the same signed payment through two providers and it is included once." caption="After a timeout, send the same signed transaction again, because a newly signed one can become a second payment." width={1600} height={900} />
+
 <RealityCheck>
   Any RPC address you put in the browser can be copied by anyone, and they can use up your limit. If it has to be there, restrict the key to your domain in the provider's dashboard. That slows people down, but a script can fake a domain, so set a spending limit too. For important traffic, go through your own backend.
 </RealityCheck>

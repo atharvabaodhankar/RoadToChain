@@ -125,6 +125,8 @@ Step 3 is the part people forget. If three signers are tricked on Monday, the ti
 
 In a real project you don't add this to every function. OpenZeppelin has a ready-made `TimelockController`. You make it the **owner** of your contract, and the multisig is allowed to propose actions to it. The chain of command becomes: people → multisig → timelock → your contract.
 
+<LessonImage src="/images/track-6/multisig-then-timelock.png" alt="Five people hold separate keys and three must agree. The change then waits two days in public, where it can still be cancelled, before it reaches the contract. A thief with one stolen key is stopped at the first door." caption="The multisig means one stolen key is not enough, and the timelock gives everyone time to notice and cancel." width={1600} height={900} />
+
 ---
 
 ### 4. Spot the Mistakes in the AI's Version

@@ -56,6 +56,8 @@ Why does this work? The curve behind Ethereum's signatures is a mirror image of 
 
 This is called **malleability**: the signature can be bent into a new shape and still be valid. Nobody can approve a **new message** this way. It is still your message and your approval. So who gets hurt?
 
+<LessonImage src="/images/track-6/signature-twin-paid-twice.png" alt="A signature and its mirrored twin have different bytes but approve the same message. A contract that tracks the bytes pays twice, and one that tracks the digest pays once." caption="The twin is a different set of bytes for the same approval, so remember the message that was signed, not the signature." width={1600} height={900} />
+
 <MistakeCallout>
   **Anyone who uses the signature as a ticket number.** A contract with `mapping(bytes => bool) usedSignatures` marks the 65 bytes as used and feels safe. The attacker flips `s`, gets 65 different bytes, and the mapping says "never seen this one". Same approval, paid twice. Track the **nonce** or the **digest** (the hash that was signed) instead, because those don't change when the signature is bent.
 </MistakeCallout>

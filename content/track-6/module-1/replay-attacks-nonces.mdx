@@ -58,6 +58,8 @@ The check is honest. The admin really did sign "this wallet may claim this amoun
 
 The last two surprise people. Why would your contract exist twice? Because you deployed it on a testnet first. Or you released a V2. If the same admin key signs for both, a signature made for play money on the testnet also opens the real vault.
 
+<LessonImage src="/images/track-6/four-replays-four-guards.png" alt="Four photocopies of one signature are sent to the same vault again, at a later date, on another network and to a twin contract. A nonce, a deadline, the chain ID and the contract address each stop one of them." caption="There are four ways to reuse one signature, and each needs its own guard inside the signed hash." width={1600} height={900} />
+
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;

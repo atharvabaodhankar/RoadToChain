@@ -95,6 +95,8 @@ IV stands for initialization vector. It's a number that makes each encryption di
 
 What you must never do is use the same IV twice **with the same key**. Here is why. From the key and the IV, AES-GCM produces a long stream of random-looking bytes and mixes it into your file. Same key and same IV give the **same stream**. Someone holding both locked files can combine them, the stream cancels out, and they are left with the two papers mixed together. If they know or can guess one, they can read the other. They can also start forging the seal.
 
+<LessonImage src="/images/track-6/iv-reuse-patterns-cancel.png" alt="Top: two files locked with the same key and IV have the same pattern, and combining them cancels it so both papers show through. Bottom: with a new IV each time the patterns differ and combining them gives only noise." caption="With the same key and the same IV, the hiding pattern repeats and cancels out, so use a new random IV for every file." width={1600} height={900} />
+
 <MistakeCallout>
   **The test value that went live.** AI tools like to write `const iv = new Uint8Array(12)` in an example. That is twelve zeros, every time. It encrypts, it decrypts, and every test passes. Nothing looks wrong until somebody compares two files. The IV must come from `crypto.getRandomValues`, again for every encryption.
 </MistakeCallout>

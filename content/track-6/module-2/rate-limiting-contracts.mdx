@@ -34,6 +34,8 @@ A treasury holds 500 ETH. The contract has been audited. Then somebody steals th
 
 Picture a bucket that holds 10 litres, with a tap filling it slowly. You may take what is in the bucket. Take it all, and you wait for the tap. When it's full, extra water runs away. This is called a **token bucket**.
 
+<LessonImage src="/images/track-6/token-bucket-limits-theft.png" alt="A slow tap fills a bucket that stops at 10 ETH, and extra water runs away. A thief can take only what is in the bucket, while a vault with 490 ETH stays closed." caption="Even with the stolen key, a thief can take only what is in the bucket and must then wait for the slow tap." width={1600} height={900} />
+
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
