@@ -54,6 +54,8 @@ Say your contract lives on Arbitrum at `0xAbc...`, but the wallet is on Optimism
 
 Most people guess that it fails. Often it doesn't. On Optimism there may be no contract at `0xAbc...` at all, and **a call to an address with no code simply succeeds.** Nothing runs, so nothing can go wrong. The user pays gas, the wallet says *Confirmed*, and the post, vote or payment doesn't exist.
 
+<LessonImage src="/images/track-4/same-address-empty-lot.png" alt="The same address, 0xAbc, on two networks. On Arbitrum it is a shop, which is the contract. On Optimism it is an empty lot, where a person posts a letter and still gets a receipt that says Confirmed." caption="The same address on another network is a different place. If no contract is there, the transaction succeeds, costs gas and does nothing." width={1600} height={900} />
+
 If the transaction carried ETH, it is worse. That ETH now sits on the wrong network, at an address nobody may control there.
 
 So your code must check the network **before** it sends. In wagmi, pass the `chainId` you expect with every write, and it will refuse to send on a different one.

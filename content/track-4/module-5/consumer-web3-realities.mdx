@@ -83,6 +83,8 @@ With email sign-up, as many as they like. This is called a **Sybil attack**: one
 2. **Make each extra account harder.** Ask for a stronger proof than a throwaway email before you give bigger gifts.
 3. **Limit the total, not only each user.** When a thousand fake users each stay under their own limit, only the global limit notices.
 
+<LessonImage src="/images/track-4/one-person-many-cups.png" alt="One person controls a queue of puppets. Each puppet takes only a small cup from a tank, and the tank is almost empty. A valve marked Total limit can close the tank." caption="Every fake user stays under the limit for one person, and the tank still runs dry. Only a limit on the total can stop it." width={1600} height={900} />
+
 And keep the counters in a shared store such as Redis. An in-memory `Map` looks fine on your laptop, but on serverless hosting each copy of your function has its own memory. Every copy starts counting from zero.
 
 <RealityCheck>

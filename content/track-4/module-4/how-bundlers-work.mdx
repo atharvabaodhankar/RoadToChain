@@ -61,6 +61,8 @@ console.log(result.receipt.transactionHash); // the bundler's transaction
 
 Look at `result.success`, because this one catches people. The **bundler's** transaction can succeed while **your user's** action inside it failed. The trip was made, and the package was refused at the door. If you only check the transaction, you'll tell Tejas "Posted!" about a post that doesn't exist.
 
+<LessonImage src="/images/track-4/trip-arrived-parcel-refused.png" alt="One delivery van arrives with three parcels. Two parcels are accepted and the third is left outside a closed door." caption="The bundler's transaction can succeed while your user's action inside it fails. Check the result of the UserOperation, not only the trip." width={1600} height={900} />
+
 ---
 
 ### 3. Why the Rules Are So Strict

@@ -103,6 +103,8 @@ How does your server know that Tejas sent it?
 
 It doesn't. Anyone can open a terminal and send the same JSON with any `userId` they like. The login button proved who Tejas is **to the browser**. Your server saw none of that.
 
+<LessonImage src="/images/track-4/name-tag-or-signed-pass.png" alt="Two visitors at a security desk. One only wears a handwritten name tag and is refused. The other shows a pass with a seal, which the guard checks and accepts." caption="Anyone can write a name in a request. Your server should believe only the token that Privy signed, and take the user ID from it." width={1600} height={900} />
+
 So the browser must bring proof. When Tejas signs in, Privy gives the browser an **access token**: a short-lived JWT, signed by Privy, that says who he is. The browser sends it with each request:
 
 ```ts

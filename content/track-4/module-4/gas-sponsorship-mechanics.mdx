@@ -49,11 +49,7 @@ Browser       Radhika's key signs the complete UserOperation
 Bundler → EntryPoint → the paymaster contract checks the voucher → the like happens
 ```
 
-<LessonImage
-  src="/images/chapters/smart-account-aa.jpg"
-  alt="A phone, a locked vault and a fuel pump joined by cables"
-  caption="The fuel pump on the right is the paymaster. This lesson is about the lock on that pump."
-/>
+<LessonImage src="/images/track-4/vague-voucher-exact-voucher.png" alt="Left: a voucher that names only a person and a day can be used for anything. Right: a voucher that also names one action and can be used once pays only for that action." caption="The sponsor pays for whatever the voucher says. If it doesn't name the exact action, someone can use it for something else." width={1600} height={900} />
 
 Why does Radhika sign **last**? Her signature covers every field, including the paymaster's. Add the voucher after her signature, and the signature breaks. (EntryPoint v0.9 adds a way around this order. With v0.7 and v0.8, sponsor first, then sign.)
 
