@@ -168,8 +168,7 @@ export default async function TrackPage({ params }: Props) {
         </div>
       </header>
 
-      {track.slug !== "track-0" && (
-        <section className="px-4 py-8 sm:px-6 lg:px-8">
+      <section className="px-4 py-8 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-4xl rounded-xl border border-accent/20 bg-accent/5 p-6">
             <div className="flex flex-col md:flex-row gap-6 items-center">
               <div className="flex-1 flex items-start gap-3">
@@ -209,7 +208,6 @@ export default async function TrackPage({ params }: Props) {
             </div>
           </div>
         </section>
-      )}
 
       {/* ── Modules List ────────────────────────────────────────── */}
       <div className="px-4 py-6 sm:px-6 lg:px-8">
