@@ -50,8 +50,8 @@ export default function LessonImage({
             height={height}
             className="w-full h-auto"
             style={{ display: "block" }}
-            // The reading column is 720px wide at most, less the page padding on phones.
-            sizes="(max-width: 768px) calc(100vw - 32px), 720px"
+            // The reading column is 840px wide at most, less the page padding on phones.
+            sizes="(max-width: 768px) calc(100vw - 32px), 840px"
           />
         </button>
         {caption && (

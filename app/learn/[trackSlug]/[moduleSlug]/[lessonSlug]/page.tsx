@@ -367,10 +367,10 @@ export default async function LessonPage({ params }: Props) {
       >
         {/* ── COLUMN 2 & 3: Content Reader + Right TOC ────────────────────────── */}
         <div className="flex-1 flex justify-center min-w-0">
-          <div className="w-full max-w-[980px] px-4 sm:px-6 lg:px-8 py-8 flex gap-8">
+          <div className="w-full max-w-[1176px] px-4 sm:px-6 lg:px-8 py-8 flex gap-8 2xl:gap-12">
             
-            {/* COLUMN 2: Center Reading Content (Optimal 720px max reading width) */}
-            <article className="flex-1 max-w-[720px] min-w-0">
+            {/* COLUMN 2: Center Reading Content (840px at most, so lines stay readable) */}
+            <article className="flex-1 max-w-[840px] min-w-0">
               {/* Breadcrumbs */}
               <div className="mb-4">
                 <Breadcrumbs
