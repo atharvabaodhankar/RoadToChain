@@ -196,9 +196,12 @@ export default async function TrackPage({ params }: Props) {
               {track.slug === "track-0" && (
                 <div className="w-full md:w-72 shrink-0 rounded-lg overflow-hidden border border-border/80 bg-bg/50 shadow-md">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img 
-                    src="/images/blockchain_sim.png" 
-                    alt="Visual Blockchain Simulator" 
+                  <img
+                    src="/images/simulator-chain-of-blocks.png"
+                    alt="Three linked blocks, with a hand adding the newest one"
+                    width={1200}
+                    height={1200}
+                    loading="lazy"
                     className="w-full h-auto object-cover hover:scale-105 transition-transform duration-300"
                   />
                 </div>
