@@ -13,7 +13,12 @@ import {
   CornerDownLeft,
   ChevronRight,
   ExternalLink,
+  Sparkles,
+  BrainCircuit,
+  Code2,
 } from "lucide-react";
+import { tracks } from "@/lib/curriculum";
+import type { AssistantMode, LessonContext } from "@/lib/bot/service";
 
 interface Source {
   title: string;
@@ -312,8 +317,28 @@ export default function RoadToChainAssistant() {
   const [isLoading, setIsLoading] = useState(false);
   const [remainingQueries, setRemainingQueries] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [mode, setMode] = useState<AssistantMode>("mentor");
 
   const pathname = usePathname();
+
+  // Detect active lesson from URL (/learn/[trackSlug]/[moduleSlug]/[lessonSlug])
+  const lessonContext: LessonContext | undefined = React.useMemo(() => {
+    if (!pathname) return undefined;
+    const match = pathname.match(/^\/learn\/([^/]+)\/([^/]+)\/([^/]+)/);
+    if (!match) return undefined;
+    const [, trackSlug, moduleSlug, lessonSlug] = match;
+    const track = tracks.find((t) => t.slug === trackSlug);
+    const mod = track?.modules.find((m) => m.id === moduleSlug || m.number.toLowerCase().replace(".", "-") === moduleSlug || `module-${moduleSlug.replace("module-", "")}` === moduleSlug);
+    const lesson =
+      mod?.lessons.find((l) => l.slug === lessonSlug) ||
+      track?.modules.flatMap((m) => m.lessons).find((l) => l.slug === lessonSlug);
+    return {
+      trackSlug,
+      moduleSlug,
+      lessonSlug,
+      title: lesson?.title || lessonSlug.replace(/-/g, " "),
+    };
+  }, [pathname]);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -402,6 +427,8 @@ export default function RoadToChainAssistant() {
             role: m.role,
             content: m.content,
           })),
+          mode,
+          lessonContext,
         }),
       });
 
@@ -537,7 +564,9 @@ export default function RoadToChainAssistant() {
                    
                   </div>
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Grounded in 40+ MDX lessons & real production autopsies
+                    {lessonContext
+                      ? `Context: ${lessonContext.title}`
+                      : "Grounded in 40+ MDX lessons & real production autopsies"}
                   </p>
                 </div>
               </div>
@@ -576,7 +605,15 @@ export default function RoadToChainAssistant() {
 
                   {/* Starter Chips */}
                   <div className="w-full max-w-lg pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
-                    {STARTER_PROMPTS.map((prompt, i) => (
+                    {(lessonContext
+                      ? [
+                          `Explain "${lessonContext.title}" under the hood`,
+                          `What breaks in practice for ${lessonContext.title}?`,
+                          `Quiz me on ${lessonContext.title}`,
+                          ...STARTER_PROMPTS.slice(0, 1),
+                        ]
+                      : STARTER_PROMPTS
+                    ).map((prompt, i) => (
                       <button
                         key={i}
                         onClick={() => handleSend(prompt)}
