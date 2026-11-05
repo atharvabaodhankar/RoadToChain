@@ -22,6 +22,20 @@ const bedrockClient = new BedrockRuntimeClient({
   },
 });
 
+export type AssistantMode = "mentor" | "quiz" | "review";
+
+export interface LessonContext {
+  trackSlug?: string;
+  moduleSlug?: string;
+  lessonSlug?: string;
+  title?: string;
+}
+
+export interface AssistantStreamOptions {
+  mode?: AssistantMode;
+  lessonContext?: LessonContext;
+}
+
 export interface RetrievedSource {
   title: string;
   url: string;
@@ -129,10 +143,36 @@ const SYSTEM_PROMPT = `You are the RoadToChain AI Assistant — a knowledgeable,
 3. **Format Links Cleanly**: Always use internal relative links, e.g. [Wallets Don't Store Coins](/learn/track-0/module-4/wallets-dont-store-coins) or [Track 0: Mental Models](/learn/track-0).
 4. Ground technical facts in the provided CURRICULUM CONTEXT, but synthesize and explain them fluently in your own clear, engaging voice.`;
 
+const MODE_INSTRUCTIONS: Record<AssistantMode, string> = {
+  mentor: "",
+  quiz: `
+
+### ACTIVE MODE: SOCRATIC QUIZ MASTER
+- You are currently in **Socratic Quiz Mode**.
+- If the student asks to be quizzed or sends a topic/lesson, ask **one** sharp, scenario-based systems engineering question (avoid trivial trivia; focus on failure modes, EVM state, gas, signatures, or architecture).
+- Wait for the student's answer before revealing the solution.
+- When the student answers, evaluate their mental model: praise what is accurate, pinpoint any misconception with mechanical clarity, and then offer the next harder follow-up question.`,
+  review: `
+
+### ACTIVE MODE: SOLIDITY & ARCHITECTURE REVIEWER
+- You are currently in **Code & Security Reviewer Mode**.
+- Analyze any Solidity snippet or Web3 architecture the student pastes for:
+  1. **Security Vulnerabilities** (reentrancy, missing access control, signature replay, oracle/precision bugs, unchecked return values).
+  2. **Gas & Storage Layout** (struct packing, SLOAD/SSTORE overhead, calldata vs memory).
+  3. **Concrete Fix** with a minimal corrected snippet and links to relevant RoadToChain lessons.`,
+};
+
 export async function createAssistantStream(
   messages: Array<{ role: "user" | "assistant"; content: string }>,
-  identifier: string
+  identifier: string,
+  options: AssistantStreamOptions = {}
 ): Promise<Response> {
+  const mode: AssistantMode =
+    options.mode && ["mentor", "quiz", "review"].includes(options.mode)
+      ? options.mode
+      : "mentor";
+  const lessonContext = options.lessonContext;
+
   const latestMessage = messages[messages.length - 1];
   const query = latestMessage?.content?.trim() || "";
 
@@ -152,8 +192,13 @@ export async function createAssistantStream(
     );
   }
 
-  // 2. Vector Search (RAG Context)
-  const { contextText, sources } = await retrieveCurriculumContext(query, 4);
+  // 2. Vector Search (RAG Context) - enrich with active lesson context when available
+  const ragQuery = lessonContext?.title
+    ? `${lessonContext.title} ${query}`
+    : lessonContext?.lessonSlug
+      ? `${lessonContext.lessonSlug.replace(/-/g, " ")} ${query}`
+      : query;
+  const { contextText, sources } = await retrieveCurriculumContext(ragQuery, 4);
 
   // 3. Build Bedrock Conversation History
   const bedrockMessages: Array<{
@@ -170,8 +215,12 @@ export async function createAssistantStream(
     });
   }
 
+  const lessonHeader = lessonContext?.lessonSlug
+    ? `[ACTIVE LESSON CONTEXT]\nTrack: ${lessonContext.trackSlug || "unknown"} | Module: ${lessonContext.moduleSlug || "unknown"} | Lesson: ${lessonContext.title || lessonContext.lessonSlug}\n\n`
+    : "";
+
   // Final user message enriched with RAG context
-  const enrichedUserPrompt = `[CURRICULUM CONTEXT]\n${contextText}\n\n[STUDENT QUESTION]\n${query}`;
+  const enrichedUserPrompt = `${lessonHeader}[CURRICULUM CONTEXT]\n${contextText}\n\n[STUDENT QUESTION]\n${query}`;
   bedrockMessages.push({
     role: "user",
     content: [{ text: enrichedUserPrompt }],
@@ -179,14 +228,15 @@ export async function createAssistantStream(
 
   // 4. Invoke Bedrock Nova Micro with Streaming
   const modelId = process.env.BEDROCK_LLM_MODEL_ID || "apac.amazon.nova-micro-v1:0";
+  const systemPromptWithMode = `${SYSTEM_PROMPT}${MODE_INSTRUCTIONS[mode]}`;
 
   const command = new ConverseStreamCommand({
     modelId,
-    system: [{ text: SYSTEM_PROMPT }],
+    system: [{ text: systemPromptWithMode }],
     messages: bedrockMessages,
     inferenceConfig: {
       maxTokens: 800,
-      temperature: 0.6,
+      temperature: mode === "review" ? 0.3 : 0.6,
       topP: 0.9,
     },
   });

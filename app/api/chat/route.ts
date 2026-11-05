@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { messages } = body;
+    const { messages, mode, lessonContext } = body;
 
     if (!Array.isArray(messages) || messages.length === 0) {
       return NextResponse.json(
@@ -30,7 +30,10 @@ export async function POST(req: NextRequest) {
       cfIp ||
       "anonymous_client";
 
-    return await createAssistantStream(messages, clientIdentifier);
+    return await createAssistantStream(messages, clientIdentifier, {
+      mode,
+      lessonContext,
+    });
   } catch (err: unknown) {
     console.error("[api/chat] Error:", err);
     const message = err instanceof Error ? err.message : "An unexpected error occurred. Please try again.";
