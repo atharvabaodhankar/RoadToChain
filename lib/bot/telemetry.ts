@@ -13,6 +13,7 @@ export interface QueryTelemetry {
   embeddingTokens: number;
   latencyMs?: number;
   promptPreview: string;
+  mode?: "mentor" | "quiz" | "review";
 }
 
 export function calculateCostUSD(
@@ -39,8 +40,9 @@ export async function recordQueryTelemetry(telemetry: QueryTelemetry): Promise<v
       telemetry.embeddingTokens
     );
 
-    // 1. All-time stats
+    // 1. All-time stats & mode breakdown
     await redis.hincrby("bot:stats:all_time", "queries", 1);
+    await redis.hincrby("bot:stats:modes", telemetry.mode || "mentor", 1);
     await redis.hincrby("bot:stats:all_time", "inputTokens", telemetry.inputTokens);
     await redis.hincrby("bot:stats:all_time", "outputTokens", telemetry.outputTokens);
     await redis.hincrby("bot:stats:all_time", "embeddingTokens", telemetry.embeddingTokens);
@@ -73,6 +75,7 @@ export async function recordQueryTelemetry(telemetry: QueryTelemetry): Promise<v
       embeddingTokens: telemetry.embeddingTokens,
       costUSD: cost,
       latencyMs: telemetry.latencyMs || 0,
+      mode: telemetry.mode || "mentor",
     });
     await redis.lpush("bot:stats:recent_queries", recentItem);
     await redis.ltrim("bot:stats:recent_queries", 0, 49); // Keep latest 50

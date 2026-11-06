@@ -291,6 +291,7 @@ export async function createAssistantStream(
           embeddingTokens,
           latencyMs,
           promptPreview: query,
+          mode,
         }).catch((err) => console.error("[bot:telemetry] Log error:", err));
 
         const doneEvent = `data: ${JSON.stringify({ type: "done" })}\n\n`;
