@@ -339,6 +339,7 @@ export default function RoadToChainAssistant() {
   const [remainingQueries, setRemainingQueries] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [mode, setMode] = useState<AssistantMode>("mentor");
+  const [codeSnippet, setCodeSnippet] = useState("");
 
   const pathname = usePathname();
 
@@ -405,16 +406,21 @@ export default function RoadToChainAssistant() {
   }, [isOpen]);
 
   const handleSend = async (userPrompt?: string) => {
-    const query = (userPrompt || input).trim();
+    const rawQuery = (userPrompt || input).trim();
+    const snippet = mode === "review" && codeSnippet.trim() ? codeSnippet.trim() : "";
+    const query = snippet
+      ? `${rawQuery || "Review this Solidity code for vulnerabilities and gas:"}\n\`\`\`solidity\n${snippet}\n\`\`\``
+      : rawQuery;
     if (!query || isLoading) return;
 
     if (query.length > 500) {
-      setErrorMessage("Question is too long (maximum 500 characters).");
+      setErrorMessage("Question + code snippet is too long (maximum 500 characters).");
       return;
     }
 
     setErrorMessage(null);
     setInput("");
+    if (snippet) setCodeSnippet("");
 
     const userMsg: Message = {
       id: `user-${Date.now()}`,
@@ -747,6 +753,36 @@ export default function RoadToChainAssistant() {
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
+              </div>
+            )}
+
+            {/* Code Review Snippet Drawer */}
+            {mode === "review" && (
+              <div className="px-3 pt-2.5 pb-1 border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-900/50 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    Solidity Snippet (optional)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCodeSnippet(
+                        `function withdraw() external {\n  uint bal = balances[msg.sender];\n  (bool ok,) = msg.sender.call{value: bal}("");\n  require(ok);\n  balances[msg.sender] = 0;\n}`
+                      )
+                    }
+                    className="font-mono text-[10px] text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
+                  >
+                    Load vulnerable sample
+                  </button>
+                </div>
+                <textarea
+                  value={codeSnippet}
+                  onChange={(e) => setCodeSnippet(e.target.value)}
+                  rows={3}
+                  maxLength={360}
+                  placeholder="Paste Solidity function here, then ask below (e.g. 'Audit this for bugs & gas')"
+                  className="w-full font-mono text-[11px] bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg p-2 text-zinc-800 dark:text-zinc-200 placeholder-zinc-400 dark:placeholder-zinc-600 focus:outline-none focus:border-purple-500/60 resize-none"
+                />
               </div>
             )}
 
