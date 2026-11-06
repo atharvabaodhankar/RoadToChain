@@ -41,6 +41,20 @@ const STARTER_PROMPTS = [
   "Why does a failed transaction still cost gas?",
 ];
 
+const QUIZ_PROMPTS = [
+  "Quiz me on EVM storage slots & packing",
+  "Test my understanding of signature replay attacks",
+  "Give me a scenario on why RPC calls fail",
+  "Quiz me on ERC-4337 Paymasters & Bundlers",
+];
+
+const REVIEW_PROMPTS = [
+  "Check a withdraw() function for reentrancy",
+  "How do I optimize struct storage packing?",
+  "Audit my ecrecover signature verification",
+  "Spot gas wastes in loops over storage arrays",
+];
+
 const MODE_META: Record<
   AssistantMode,
   { label: string; placeholder: string; hint: string }
@@ -598,7 +612,16 @@ export default function RoadToChainAssistant() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMessages([])}
+                    className="font-mono text-[10px] px-2 py-1 rounded-md text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 transition-colors cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
                 {remainingQueries !== null && (
                   <div className="flex items-center gap-1 font-mono text-[10px] text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-900 px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-800">
                     <Zap className="w-3 h-3 text-emerald-500 dark:text-emerald-400" />
@@ -660,14 +683,18 @@ export default function RoadToChainAssistant() {
 
                   {/* Starter Chips */}
                   <div className="w-full max-w-lg pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
-                    {(lessonContext
-                      ? [
-                          `Explain "${lessonContext.title}" under the hood`,
-                          `What breaks in practice for ${lessonContext.title}?`,
-                          `Quiz me on ${lessonContext.title}`,
-                          ...STARTER_PROMPTS.slice(0, 1),
-                        ]
-                      : STARTER_PROMPTS
+                    {(mode === "quiz"
+                      ? QUIZ_PROMPTS
+                      : mode === "review"
+                        ? REVIEW_PROMPTS
+                        : lessonContext
+                          ? [
+                              `Explain "${lessonContext.title}" under the hood`,
+                              `What breaks in practice for ${lessonContext.title}?`,
+                              `Quiz me on ${lessonContext.title}`,
+                              ...STARTER_PROMPTS.slice(0, 1),
+                            ]
+                          : STARTER_PROMPTS
                     ).map((prompt, i) => (
                       <button
                         key={i}
@@ -812,7 +839,7 @@ export default function RoadToChainAssistant() {
                   </span>
                   <button
                     type="submit"
-                    disabled={!input.trim() || isLoading}
+                    disabled={(!input.trim() && !(mode === "review" && codeSnippet.trim())) || isLoading}
                     className="p-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white disabled:opacity-40 disabled:hover:bg-purple-600 transition-colors focus:outline-none"
                   >
                     {isLoading ? (
