@@ -4,8 +4,9 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Track } from "@/lib/curriculum";
 import ModuleAccordion from "@/components/curriculum/ModuleAccordion";
-import { Star, Cpu, ArrowUpRight } from "lucide-react";
+import { Star, Cpu, ArrowUpRight, Compass } from "lucide-react";
 import GithubMetrics from "@/components/portfolio/GithubMetrics";
+import { LEARNING_PATHS } from "@/lib/learning-paths";
 
 interface CurriculumPageProps {
   tracks: Track[];
@@ -14,6 +15,10 @@ interface CurriculumPageProps {
 export default function CurriculumPage({ tracks }: CurriculumPageProps) {
   const [activeTrackId, setActiveTrackId] = useState<number>(0);
   const [hoveredTrackId, setHoveredTrackId] = useState<number | null>(null);
+  const [selectedPathId, setSelectedPathId] = useState<string>("all");
+
+  const activePath = LEARNING_PATHS.find((p) => p.id === selectedPathId) || LEARNING_PATHS[0];
+  const visibleTracks = tracks.filter((t) => activePath.trackIds.includes(t.id));
   
   // Track colors for background morphing
   const trackColors = [
@@ -391,9 +396,64 @@ export default function CurriculumPage({ tracks }: CurriculumPageProps) {
         ))}
       </div>
 
+      {/* ── CURATED LEARNING PATHS PRESETS ──────────────────────────────── */}
+      <section className="relative z-10 px-4 pt-12 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+          <div>
+            <div className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-accent mb-1">
+              <Compass className="w-3.5 h-3.5" />
+              <span>Curated Learning Paths</span>
+            </div>
+            <h2 className="text-xl font-bold text-text tracking-tight">
+              Filter by Engineering Goal
+            </h2>
+          </div>
+          <Link
+            href={activePath.startUrl}
+            className="inline-flex items-center gap-1.5 font-mono text-xs text-accent hover:underline"
+          >
+            <span>Jump into {activePath.title}</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {LEARNING_PATHS.map((path) => {
+            const isSelected = path.id === selectedPathId;
+            return (
+              <button
+                key={path.id}
+                type="button"
+                onClick={() => setSelectedPathId(path.id)}
+                className={`text-left p-4 rounded-xl border transition-all cursor-pointer ${
+                  isSelected
+                    ? "bg-accent/10 border-accent/60 shadow-sm"
+                    : "bg-bg2/40 border-border hover:border-border/80 hover:bg-bg2/70"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-bg border border-border text-muted">
+                    {path.badge}
+                  </span>
+                  <span className="font-mono text-[10px] text-dim">
+                    ~{path.estimatedHours}h · {path.trackIds.length} tracks
+                  </span>
+                </div>
+                <div className="text-sm font-semibold text-text mb-1">
+                  {path.title}
+                </div>
+                <p className="text-[11px] text-muted leading-relaxed line-clamp-2">
+                  {path.subtitle}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* ── TRACKS SCROLL STORYTELLING SECTIONS ───────────────────────────── */}
       <section className="relative z-10 px-4 py-16 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-36 pb-32">
-        {tracks.map((track) => {
+        {visibleTracks.map((track) => {
           const isActive = activeTrackId === track.id;
           const trackColor = trackColors[track.id];
           
