@@ -94,6 +94,18 @@ export function subscribeToAuth(callback: (user: FirebaseUser | null) => void) {
 
 // ── Database Sync Functions ──────────────────────────────────────────────────
 
+export interface BookmarkedLesson {
+  trackSlug: string;
+  moduleSlug: string;
+  lessonSlug: string;
+  bookmarkedAt: number;
+}
+
+export interface LessonNote {
+  content: string;
+  updatedAt: number;
+}
+
 export interface UserProgressData {
   completed: Array<{
     trackSlug: string;
@@ -104,6 +116,8 @@ export interface UserProgressData {
   simulatorUsage: Record<string, number>;
   mistakeViews: Record<string, number>;
   lessonViews: Record<string, number>;
+  bookmarks?: BookmarkedLesson[];
+  notes?: Record<string, LessonNote>;
   updatedAt: number;
 }
 

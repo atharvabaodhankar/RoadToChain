@@ -8,7 +8,9 @@ import {
   loadUserProgress, 
   saveUserProgress, 
   isFirebaseConfigured,
-  UserProgressData
+  UserProgressData,
+  BookmarkedLesson,
+  LessonNote,
 } from "@/lib/firebase";
 import { User as FirebaseUser } from "firebase/auth";
 
@@ -26,6 +28,8 @@ interface ProgressContextType {
   logout: () => Promise<void>;
   isFirebaseConfigured: boolean;
   completed: CompletedLesson[];
+  bookmarks: BookmarkedLesson[];
+  notes: Record<string, LessonNote>;
   simulatorUsage: Record<string, number>;
   mistakeViews: Record<string, number>;
   lessonViews: Record<string, number>;
@@ -34,6 +38,11 @@ interface ProgressContextType {
   isComplete: (trackSlug: string, moduleSlug: string, lessonSlug: string) => boolean;
   markComplete: (trackSlug: string, moduleSlug: string, lessonSlug: string) => Promise<void>;
   markIncomplete: (trackSlug: string, moduleSlug: string, lessonSlug: string) => Promise<void>;
+  isBookmarked: (trackSlug: string, moduleSlug: string, lessonSlug: string) => boolean;
+  toggleBookmark: (trackSlug: string, moduleSlug: string, lessonSlug: string) => Promise<void>;
+  getNote: (trackSlug: string, moduleSlug: string, lessonSlug: string) => string;
+  saveNote: (trackSlug: string, moduleSlug: string, lessonSlug: string, content: string) => Promise<void>;
+  deleteNote: (trackSlug: string, moduleSlug: string, lessonSlug: string) => Promise<void>;
   trackSimulatorUsage: (simulatorId: string) => Promise<void>;
   trackMistakeView: (mistakeId: string) => Promise<void>;
   trackLessonView: (trackSlug: string, moduleSlug: string, lessonSlug: string) => Promise<void>;
@@ -45,6 +54,8 @@ const LOCAL_STORAGE_KEY = "roadtochain_progress";
 
 const defaultProgress: Omit<UserProgressData, "updatedAt"> = {
   completed: [],
+  bookmarks: [],
+  notes: {},
   simulatorUsage: {},
   mistakeViews: {},
   lessonViews: {},
@@ -64,6 +75,8 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const parsed = JSON.parse(data);
         return {
           completed: parsed.completed || [],
+          bookmarks: parsed.bookmarks || [],
+          notes: parsed.notes || {},
           simulatorUsage: parsed.simulatorUsage || {},
           mistakeViews: parsed.mistakeViews || {},
           lessonViews: parsed.lessonViews || {},
@@ -122,8 +135,21 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
           });
 
+          const mergedBookmarks = [...(dbProgress.bookmarks || [])];
+          (local.bookmarks || []).forEach((locBm) => {
+            const exists = mergedBookmarks.some(
+              (b) =>
+                b.trackSlug === locBm.trackSlug &&
+                b.moduleSlug === locBm.moduleSlug &&
+                b.lessonSlug === locBm.lessonSlug
+            );
+            if (!exists) mergedBookmarks.push(locBm);
+          });
+
           const mergedProgress = {
             completed: mergedCompletions,
+            bookmarks: mergedBookmarks,
+            notes: { ...(local.notes || {}), ...(dbProgress.notes || {}) },
             simulatorUsage: { ...local.simulatorUsage, ...dbProgress.simulatorUsage },
             mistakeViews: { ...local.mistakeViews, ...dbProgress.mistakeViews },
             lessonViews: { ...local.lessonViews, ...dbProgress.lessonViews },
@@ -308,6 +334,116 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, [user]);
 
+  const isBookmarked = useCallback(
+    (trackSlug: string, moduleSlug: string, lessonSlug: string) => {
+      return (progress.bookmarks || []).some(
+        (b) =>
+          b.trackSlug === trackSlug &&
+          b.moduleSlug === moduleSlug &&
+          b.lessonSlug === lessonSlug
+      );
+    },
+    [progress.bookmarks]
+  );
+
+  const toggleBookmark = useCallback(
+    async (trackSlug: string, moduleSlug: string, lessonSlug: string) => {
+      setProgress((prev) => {
+        const current = prev.bookmarks || [];
+        const exists = current.some(
+          (b) =>
+            b.trackSlug === trackSlug &&
+            b.moduleSlug === moduleSlug &&
+            b.lessonSlug === lessonSlug
+        );
+        const nextBookmarks = exists
+          ? current.filter(
+              (b) =>
+                !(
+                  b.trackSlug === trackSlug &&
+                  b.moduleSlug === moduleSlug &&
+                  b.lessonSlug === lessonSlug
+                )
+            )
+          : [
+              ...current,
+              { trackSlug, moduleSlug, lessonSlug, bookmarkedAt: Date.now() },
+            ];
+        const updated = { ...prev, bookmarks: nextBookmarks };
+        if (typeof window !== "undefined") {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
+        }
+        if (user && isFirebaseConfigured) {
+          saveUserProgress(user.uid, {
+            ...updated,
+            updatedAt: Date.now(),
+          }).catch(console.error);
+        }
+        return updated;
+      });
+    },
+    [user]
+  );
+
+  const getNote = useCallback(
+    (trackSlug: string, moduleSlug: string, lessonSlug: string) => {
+      const key = `${trackSlug}/${moduleSlug}/${lessonSlug}`;
+      return progress.notes?.[key]?.content || "";
+    },
+    [progress.notes]
+  );
+
+  const saveNote = useCallback(
+    async (
+      trackSlug: string,
+      moduleSlug: string,
+      lessonSlug: string,
+      content: string
+    ) => {
+      const key = `${trackSlug}/${moduleSlug}/${lessonSlug}`;
+      setProgress((prev) => {
+        const nextNotes = {
+          ...(prev.notes || {}),
+          [key]: { content, updatedAt: Date.now() },
+        };
+        const updated = { ...prev, notes: nextNotes };
+        if (typeof window !== "undefined") {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
+        }
+        if (user && isFirebaseConfigured) {
+          saveUserProgress(user.uid, {
+            ...updated,
+            updatedAt: Date.now(),
+          }).catch(console.error);
+        }
+        return updated;
+      });
+    },
+    [user]
+  );
+
+  const deleteNote = useCallback(
+    async (trackSlug: string, moduleSlug: string, lessonSlug: string) => {
+      const key = `${trackSlug}/${moduleSlug}/${lessonSlug}`;
+      setProgress((prev) => {
+        const nextNotes = { ...(prev.notes || {}) };
+        delete nextNotes[key];
+        const updated = { ...prev, notes: nextNotes };
+        if (typeof window !== "undefined") {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
+        }
+        if (user && isFirebaseConfigured) {
+          saveUserProgress(user.uid, {
+            ...updated,
+            updatedAt: Date.now(),
+          }).catch(console.error);
+        }
+        return updated;
+      });
+    },
+    [user]
+  );
+
   return (
     <ProgressContext.Provider
       value={{
@@ -317,6 +453,8 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         logout,
         isFirebaseConfigured,
         completed: progress.completed,
+        bookmarks: progress.bookmarks || [],
+        notes: progress.notes || {},
         simulatorUsage: progress.simulatorUsage,
         mistakeViews: progress.mistakeViews,
         lessonViews: progress.lessonViews,
@@ -325,6 +463,11 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isComplete,
         markComplete,
         markIncomplete,
+        isBookmarked,
+        toggleBookmark,
+        getNote,
+        saveNote,
+        deleteNote,
         trackSimulatorUsage,
         trackMistakeView,
         trackLessonView,
