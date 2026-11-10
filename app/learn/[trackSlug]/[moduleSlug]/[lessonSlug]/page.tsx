@@ -29,6 +29,8 @@ import LessonCompleteButton from "@/components/layout/LessonCompleteButton";
 import TableOfContents from "@/components/layout/TableOfContents";
 import LessonSidebarLayout from "@/components/layout/LessonSidebarLayout";
 import LessonFeedback from "@/components/layout/LessonFeedback";
+import LessonBookmarkButton from "@/components/layout/LessonBookmarkButton";
+import LessonNotesDrawer from "@/components/layout/LessonNotesDrawer";
 
 // Interactive simulator components
 import GasSimulator from "@/components/simulators/GasSimulator";
@@ -721,6 +723,20 @@ export default async function LessonPage({ params }: Props) {
                   </div>
                 )}
               </div>
+
+              {/* Personal Notes & Bookmark Bar */}
+              <div className="mt-8 flex items-center justify-end">
+                <LessonBookmarkButton
+                  trackSlug={trackSlug}
+                  moduleSlug={moduleSlug}
+                  lessonSlug={lessonSlug}
+                />
+              </div>
+              <LessonNotesDrawer
+                trackSlug={trackSlug}
+                moduleSlug={moduleSlug}
+                lessonSlug={lessonSlug}
+              />
 
               {/* Feedback Form */}
               <LessonFeedback
