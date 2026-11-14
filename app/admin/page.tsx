@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import AiBotTelemetryView from "@/components/admin/AiBotTelemetryView";
+import LessonFeedbackView from "@/components/admin/LessonFeedbackView";
 
 export default function AdminPage() {
   const { user, loading: authLoading, signInWithGoogle, logout } = useProgress();
@@ -29,7 +30,7 @@ export default function AdminPage() {
   // Search and filter states
   const [searchTerm, setSearchTerm] = useState("");
   const [feedbackFilter, setFeedbackFilter] = useState<"all" | "up" | "down">("all");
-  const [activeTab, setActiveTab] = useState<"feedback" | "views" | "simulators" | "ai">("feedback");
+  const [activeTab, setActiveTab] = useState<"feedback" | "hotspots" | "views" | "simulators" | "ai">("feedback");
 
   const isAdmin = user?.email === "baodhankaratharva@gmail.com";
 
@@ -304,6 +305,16 @@ export default function AdminPage() {
             Feedback Logs ({filteredFeedbacks.length})
           </button>
           <button
+            onClick={() => setActiveTab("hotspots")}
+            className={`px-4 py-2 text-xs font-mono font-bold tracking-tight border-b-2 transition-all cursor-pointer ${
+              activeTab === "hotspots"
+                ? "border-accent text-accent"
+                : "border-transparent text-dim hover:text-text"
+            }`}
+          >
+            Confusing Topics (Redis)
+          </button>
+          <button
             onClick={() => setActiveTab("views")}
             className={`px-4 py-2 text-xs font-mono font-bold tracking-tight border-b-2 transition-all cursor-pointer ${
               activeTab === "views"
@@ -510,6 +521,7 @@ export default function AdminPage() {
 
             {/* tab 4: AI Telemetry & Bedrock Costs */}
             {activeTab === "ai" && <AiBotTelemetryView />}
+            {activeTab === "hotspots" && <LessonFeedbackView />}
           </div>
         )}
       </main>
