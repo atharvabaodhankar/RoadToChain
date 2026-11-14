@@ -55,7 +55,9 @@ export default function Nav() {
     { name: "Curriculum", href: "/curriculum" },
     { name: "Autopsies", href: "/architecture-autopsies" },
     { name: "Mistakes", href: "/mistakes" },
+    { name: "Glossary", href: "/glossary" },
     { name: "Learn Portal", href: "/learn" },
+    { name: "Profile", href: "/profile" },
   ];
 
   // Logic to highlight current track color if in learn route
