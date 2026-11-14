@@ -27,15 +27,22 @@ export default function LessonFeedback({
     setSubmitting(true);
     setError(null);
     try {
-      await submitFeedback({
-        uid: user ? user.uid : null,
-        email: user ? user.email : null,
-        trackSlug,
-        moduleSlug,
-        lessonSlug,
-        type: "up",
-        timestamp: Date.now(),
-      });
+      await Promise.allSettled([
+        submitFeedback({
+          uid: user ? user.uid : null,
+          email: user ? user.email : null,
+          trackSlug,
+          moduleSlug,
+          lessonSlug,
+          type: "up",
+          timestamp: Date.now(),
+        }),
+        fetch("/api/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ trackSlug, moduleSlug, lessonSlug, type: "up" }),
+        }),
+      ]);
       setSubmitted(true);
       setFeedbackType("up");
     } catch {
@@ -55,16 +62,29 @@ export default function LessonFeedback({
     setSubmitting(true);
     setError(null);
     try {
-      await submitFeedback({
-        uid: user ? user.uid : null,
-        email: user ? user.email : null,
-        trackSlug,
-        moduleSlug,
-        lessonSlug,
-        type: "down",
-        issues: issues.trim(),
-        timestamp: Date.now(),
-      });
+      await Promise.allSettled([
+        submitFeedback({
+          uid: user ? user.uid : null,
+          email: user ? user.email : null,
+          trackSlug,
+          moduleSlug,
+          lessonSlug,
+          type: "down",
+          issues: issues.trim(),
+          timestamp: Date.now(),
+        }),
+        fetch("/api/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            trackSlug,
+            moduleSlug,
+            lessonSlug,
+            type: "down",
+            issues: issues.trim(),
+          }),
+        }),
+      ]);
       setSubmitted(true);
     } catch {
       setError("Failed to submit feedback. Please try again.");
