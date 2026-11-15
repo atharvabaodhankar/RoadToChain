@@ -16,8 +16,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { useProgress } from "@/app/context/ProgressContext";
-import { tracks } from "@/lib/curriculum";
+import { tracks, Track } from "@/lib/curriculum";
 import { MASTERY_BADGES } from "@/lib/badges";
+import TrackCertificateModal from "@/components/profile/TrackCertificateModal";
 
 export default function ProfilePage() {
   const {
@@ -36,6 +37,7 @@ export default function ProfilePage() {
   } = useProgress();
 
   const [activeTab, setActiveTab] = useState<"tracks" | "bookmarks" | "notes">("tracks");
+  const [certTrack, setCertTrack] = useState<Track | null>(null);
 
   const streakDays = getStreakDays();
   const simulatorRuns = Object.values(simulatorUsage).reduce((a, b) => a + b, 0);
@@ -249,13 +251,25 @@ export default function ProfilePage() {
                       <span className="font-mono text-lg font-bold" style={{ color: track.color }}>
                         {pct}%
                       </span>
-                      <Link
-                        href={`/learn/${track.slug}`}
-                        className="inline-flex items-center gap-1 font-mono text-[11px] text-muted hover:text-text"
-                      >
-                        <span>Open</span>
-                        <ArrowUpRight className="w-3 h-3" />
-                      </Link>
+                      <div className="flex items-center gap-2">
+                        {pct >= 100 && (
+                          <button
+                            type="button"
+                            onClick={() => setCertTrack(track)}
+                            className="inline-flex items-center gap-1 font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20 cursor-pointer"
+                          >
+                            <Award className="w-3 h-3" />
+                            <span>Certificate</span>
+                          </button>
+                        )}
+                        <Link
+                          href={`/learn/${track.slug}`}
+                          className="inline-flex items-center gap-1 font-mono text-[11px] text-muted hover:text-text"
+                        >
+                          <span>Open</span>
+                          <ArrowUpRight className="w-3 h-3" />
+                        </Link>
+                      </div>
                     </div>
                   </div>
                 );
@@ -339,6 +353,16 @@ export default function ProfilePage() {
           )}
         </div>
       </div>
+
+      {certTrack && (
+        <TrackCertificateModal
+          trackNumber={certTrack.number}
+          trackName={certTrack.name}
+          trackColor={certTrack.color}
+          learnerName={user?.displayName || user?.email || "RoadToChain Engineer"}
+          onClose={() => setCertTrack(null)}
+        />
+      )}
     </div>
   );
 }
