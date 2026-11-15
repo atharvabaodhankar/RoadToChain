@@ -1,17 +1,18 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { 
-  subscribeToAuth, 
-  loginWithGoogle, 
-  logoutUser, 
-  loadUserProgress, 
-  saveUserProgress, 
+import {
+  subscribeToAuth,
+  loginWithGoogle,
+  logoutUser,
+  loadUserProgress,
+  saveUserProgress,
   isFirebaseConfigured,
   UserProgressData,
   BookmarkedLesson,
   LessonNote,
 } from "@/lib/firebase";
+import { calculateStreakDays } from "@/lib/badges";
 import { User as FirebaseUser } from "firebase/auth";
 
 interface CompletedLesson {
@@ -43,6 +44,7 @@ interface ProgressContextType {
   getNote: (trackSlug: string, moduleSlug: string, lessonSlug: string) => string;
   saveNote: (trackSlug: string, moduleSlug: string, lessonSlug: string, content: string) => Promise<void>;
   deleteNote: (trackSlug: string, moduleSlug: string, lessonSlug: string) => Promise<void>;
+  getStreakDays: () => number;
   trackSimulatorUsage: (simulatorId: string) => Promise<void>;
   trackMistakeView: (mistakeId: string) => Promise<void>;
   trackLessonView: (trackSlug: string, moduleSlug: string, lessonSlug: string) => Promise<void>;
@@ -444,6 +446,10 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [user]
   );
 
+  const getStreakDays = useCallback(() => {
+    return calculateStreakDays(progress.completed.map((c) => c.completedAt));
+  }, [progress.completed]);
+
   return (
     <ProgressContext.Provider
       value={{
@@ -468,6 +474,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         getNote,
         saveNote,
         deleteNote,
+        getStreakDays,
         trackSimulatorUsage,
         trackMistakeView,
         trackLessonView,
