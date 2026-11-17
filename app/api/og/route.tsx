@@ -8,11 +8,13 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    const isCert = searchParams.get("cert") === "1";
+    const learner = searchParams.get("learner") ?? "RoadToChain Engineer";
     const title =
       searchParams.get("title") ??
       "RoadToChain — Learn Web3 & Blockchain Engineering";
     const track = searchParams.get("track") ?? "Web3 Engineering";
-    const theme = searchParams.get("theme") ?? "light";
+    const theme = searchParams.get("theme") ?? (isCert ? "dark" : "light");
     const isLight = theme === "light";
 
     // Read logo as base64 data URI
@@ -23,6 +25,73 @@ export async function GET(request: Request) {
       logoBase64 = `data:image/png;base64,${logoBuffer.toString("base64")}`;
     } catch (err) {
       console.error("Failed to load logo.png for OG image", err);
+    }
+
+    if (isCert) {
+      return new ImageResponse(
+        (
+          <div
+            style={{
+              width: "100%",
+              height: "100%",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              padding: "60px 72px",
+              backgroundColor: "#0a0a0d",
+              backgroundImage:
+                "radial-gradient(circle at 85% 15%, rgba(168, 85, 247, 0.22) 0%, transparent 50%), radial-gradient(circle at 10% 90%, rgba(16, 185, 129, 0.16) 0%, transparent 45%)",
+              color: "#fafafa",
+              border: "2px solid rgba(168, 85, 247, 0.35)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+                {logoBase64 && (
+                  <img src={logoBase64} width={44} height={44} style={{ borderRadius: "10px" }} />
+                )}
+                <span style={{ fontSize: "24px", fontWeight: 700 }}>RoadToChain</span>
+              </div>
+              <span
+                style={{
+                  fontSize: "16px",
+                  color: "#34d399",
+                  border: "1px solid rgba(52, 211, 153, 0.4)",
+                  padding: "6px 14px",
+                  borderRadius: "999px",
+                }}
+              >
+                VERIFIED TRACK CREDENTIAL
+              </span>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <span style={{ fontSize: "20px", color: "#a1a1aa" }}>Awarded to</span>
+              <span style={{ fontSize: "54px", fontWeight: 800, color: "#ffffff" }}>
+                {learner}
+              </span>
+              <span style={{ fontSize: "22px", color: "#a1a1aa", marginTop: "8px" }}>
+                For 100% completion of {track}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                fontSize: "16px",
+                color: "#71717a",
+                borderTop: "1px solid rgba(255,255,255,0.12)",
+                paddingTop: "20px",
+              }}
+            >
+              <span>Zero Magic · Systems-Level Web3 Mastery</span>
+              <span>roadtochain.dev</span>
+            </div>
+          </div>
+        ),
+        { width: 1200, height: 630 }
+      );
     }
 
     return new ImageResponse(
