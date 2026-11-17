@@ -24,6 +24,7 @@ import CodeBlock from "@/components/mdx/CodeBlock";
 import LessonImage from "@/components/mdx/LessonImage";
 import LiveProjectExample from "@/components/mdx/LiveProjectExample";
 import LiveCodeBlock from "@/components/mdx/LiveCodeBlock";
+import GlossaryTerm from "@/components/mdx/GlossaryTerm";
 import ReadingProgressBar from "@/components/layout/ReadingProgressBar";
 import LessonCompleteButton from "@/components/layout/LessonCompleteButton";
 import TableOfContents from "@/components/layout/TableOfContents";
@@ -134,6 +135,7 @@ const mdxComponents = {
   // Live GitHub integration components
   LiveProjectExample,
   LiveCodeBlock,
+  GlossaryTerm,
   // Custom code block renderer to replace standard markdown pre blocks
   pre: (props: React.ComponentPropsWithoutRef<"pre">) => {
     const codeEl = props.children;
