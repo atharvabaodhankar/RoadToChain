@@ -41,6 +41,7 @@ import DeploymentSimulator from "@/components/simulators/DeploymentSimulator";
 import ArchitectureExplorer from "@/components/simulators/ArchitectureExplorer";
 import VisualBlockchainSimulator from "@/components/simulators/VisualBlockchainSimulator";
 import CalldataDecoder from "@/components/simulators/CalldataDecoder";
+import StorageSlotPacker from "@/components/simulators/StorageSlotPacker";
 // Track 0 interactive diagram system
 import TrustProblemDiagram from "@/components/diagrams/TrustProblemDiagram";
 import DoubleSpendSimulator from "@/components/diagrams/DoubleSpendSimulator";
@@ -124,6 +125,7 @@ const mdxComponents = {
   ArchitectureExplorer,
   VisualBlockchainSimulator,
   CalldataDecoder,
+  StorageSlotPacker,
   // Track 0 diagram system
   TrustProblemDiagram,
   DoubleSpendSimulator,
