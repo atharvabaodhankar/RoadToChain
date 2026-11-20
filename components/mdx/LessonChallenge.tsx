@@ -1,11 +1,25 @@
-import React from "react";
-import { HelpCircle, Clock } from "lucide-react";
+"use client";
+
+import React, { useState } from "react";
+import { HelpCircle, Clock, CheckCircle2 } from "lucide-react";
+import { useProgress } from "@/app/context/ProgressContext";
 
 interface LessonChallengeProps {
+  id?: string;
   children: React.ReactNode;
 }
 
-export default function LessonChallenge({ children }: LessonChallengeProps) {
+export default function LessonChallenge({ id, children }: LessonChallengeProps) {
+  const { simulatorUsage, trackSimulatorUsage } = useProgress();
+  const challengeKey = id ? `challenge:${id}` : "challenge:generic";
+  const [checkedLocal, setCheckedLocal] = useState(false);
+  const isCompleted = checkedLocal || (id ? (simulatorUsage[challengeKey] || 0) > 0 : false);
+
+  const handleVerify = () => {
+    setCheckedLocal(true);
+    trackSimulatorUsage(challengeKey);
+  };
+
   return (
     <div className="not-prose my-8 rounded-xl border border-dashed border-border/80 bg-bg2/30 dark:bg-bg3/5 p-6 relative overflow-hidden backdrop-blur-[2px]">
       {/* Background Subtle Grid Pattern to emulate paper/notepad texture */}
@@ -17,8 +31,17 @@ export default function LessonChallenge({ children }: LessonChallengeProps) {
           <span>System Design Challenge</span>
         </div>
         <div className="flex items-center gap-1 font-mono text-[9px] text-dim bg-bg3/60 dark:bg-bg2/40 px-2 py-0.5 rounded border border-border/50 uppercase">
-          <Clock className="h-2.5 w-2.5" />
-          <span>Think Active</span>
+          {isCompleted ? (
+            <>
+              <CheckCircle2 className="h-2.5 w-2.5 text-emerald-400" />
+              <span className="text-emerald-400">Checkpoint Cleared</span>
+            </>
+          ) : (
+            <>
+              <Clock className="h-2.5 w-2.5" />
+              <span>Think Active</span>
+            </>
+          )}
         </div>
       </div>
       
@@ -27,9 +50,24 @@ export default function LessonChallenge({ children }: LessonChallengeProps) {
       </div>
 
       <div className="mt-5 pt-4 border-t border-border/30 flex justify-center relative z-10 select-none">
-        <span className="font-mono text-[10px] font-semibold text-muted bg-bg3/80 dark:bg-bg2/80 px-4 py-1.5 rounded-full border border-border shadow-sm tracking-wide">
-          [ Think Before Continuing ]
-        </span>
+        <button
+          type="button"
+          onClick={handleVerify}
+          className={`inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold px-4 py-1.5 rounded-full border shadow-sm tracking-wide transition-all cursor-pointer ${
+            isCompleted
+              ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+              : "text-muted bg-bg3/80 dark:bg-bg2/80 border-border hover:text-text hover:border-accent/50"
+          }`}
+        >
+          {isCompleted ? (
+            <>
+              <CheckCircle2 className="w-3 h-3" />
+              <span>Checkpoint Logged</span>
+            </>
+          ) : (
+            <span>[ Mark Mental Model Checkpoint ]</span>
+          )}
+        </button>
       </div>
     </div>
   );
