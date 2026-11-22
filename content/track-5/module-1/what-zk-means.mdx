@@ -1,0 +1,41 @@
+---
+title: "What zero-knowledge actually means"
+description: "Completeness, soundness, and zero-knowledge without hand-waving—plus how Groth16 fits on-chain."
+track: 5
+trackName: "Zero Knowledge & Privacy Engineering"
+trackColor: "#ec4899"
+module: 1
+moduleName: "ZK Foundations"
+lesson: 1
+difficulty: "intermediate"
+estimatedMinutes: 12
+tags: ["zk", "cryptography", "diagram"]
+hasDiagram: false
+hasMistake: false
+hasProject: false
+---
+
+Zero-knowledge proofs (ZKPs) let a **Prover** convince a **Verifier** that a computation $f(x, w) = y$ ran honestly—**without revealing the private witness $w$**.
+
+<RealityCheck>
+Zero-knowledge is **not** encryption. Encryption hides data so only a keyholder can read it. A ZK proof proves a mathematical statement about hidden data to anyone with the public verification key.
+</RealityCheck>
+
+## The Three Non-Negotiable Properties
+
+Every valid ZK proof system must satisfy:
+
+1. **Completeness:** If the statement is true and the Prover knows a valid witness $w$, an honest Verifier will always accept.
+2. **Soundness:** If the statement is false (or the Prover lacks $w$), no cheating Prover can forge an accepted proof (except with negligible probability).
+3. **Zero-Knowledge:** The Verifier learns *nothing* about $w$ beyond the fact that the statement is true.
+
+## Why Blockchains Care About SNARKs
+
+On Ethereum, every node re-executes every transaction. With a **zkSNARK** (Succinct Non-interactive Argument of Knowledge):
+
+- **Succinct:** Proof size is ~200 bytes (3 elliptic curve points in Groth16), regardless of how huge the computation was.
+- **Constant-Time Verification:** The Solidity `Verifier.sol` contract checks a few pairing equations (~250k gas) instead of re-running the computation.
+
+<LessonChallenge id="zk-three-properties">
+If a Circom circuit is missing a constraint on an intermediate signal, which of the three properties (Completeness, Soundness, or Zero-Knowledge) breaks first?
+</LessonChallenge>

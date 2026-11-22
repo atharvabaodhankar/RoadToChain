@@ -1,0 +1,45 @@
+---
+title: "Circom language basics"
+description: "Signals, quadratic constraints, templates, and compiling to R1CS + WASM."
+track: 5
+trackName: "Zero Knowledge & Privacy Engineering"
+trackColor: "#ec4899"
+module: 2
+moduleName: "Circom & zkSNARKs"
+lesson: 1
+difficulty: "intermediate"
+estimatedMinutes: 13
+tags: ["circom", "zk", "real-code"]
+hasDiagram: false
+hasMistake: false
+hasProject: false
+---
+
+Circom is **not** an imperative programming language—it is a circuit compiler that emits **arithmetic equations** over a prime field $\mathbb{F}_p$.
+
+## Signals & Quadratic Rules
+
+In R1CS, every constraint must have the form:
+
+$$A \cdot B = C$$
+
+That means you can multiply **at most two signals** per constraint. Cubic terms like `a * b * c === d` will fail to compile unless broken into an intermediate signal:
+
+```circom
+pragma circom 2.1.6;
+
+template MultiplyThree() {
+    signal input a;
+    signal input b;
+    signal input c;
+    signal output out;
+
+    signal ab;
+    ab <== a * b;   // Constraint 1: a * b = ab
+    out <== ab * c; // Constraint 2: ab * c = out
+}
+```
+
+<RealityCheck>
+There are no `if/else` branches at proving time. Both branches of any conditional logic are always compiled into the circuit, and you select between them algebraically using multiplexers (`Mux1`).
+</RealityCheck>

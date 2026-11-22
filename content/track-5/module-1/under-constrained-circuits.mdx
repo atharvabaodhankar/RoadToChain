@@ -1,0 +1,49 @@
+---
+title: "Breaking under-constrained ZK circuits"
+description: "Why assignment (<--) without constraint (===) lets provers forge fake proofs."
+track: 5
+trackName: "Zero Knowledge & Privacy Engineering"
+trackColor: "#ec4899"
+module: 1
+moduleName: "ZK Foundations"
+lesson: 3
+difficulty: "advanced"
+estimatedMinutes: 14
+tags: ["zk", "r1cs", "security", "mistake"]
+hasDiagram: true
+hasMistake: true
+hasProject: false
+---
+
+The #1 catastrophic bug in real-world ZK circuits is an **under-constrained circuit**: the witness generator computes the right value, but the <GlossaryTerm term="r1cs">R1CS</GlossaryTerm> constraints never actually force the prover to use it.
+
+## Interactive R1CS Constraint Lab
+
+Toggle between a **Safe (`<==`)** constraint and an **Under-Constrained (`<--`)** assignment below to see how a malicious prover can forge a witness that still passes verification.
+
+<ZKConstraintVisualizer />
+
+## The Fatal Difference: `<--` vs `<==`
+
+```circom
+// VULNERABLE: computes inv, but never constrains inv * in === 1
+template BadInverse() {
+    signal input in;
+    signal output out;
+
+    out <-- in != 0 ? 1 / in : 0; // Witness-only! Zero R1CS constraints!
+}
+
+// SAFE: binds witness computation AND quadratic R1CS constraint
+template SafeInverse() {
+    signal input in;
+    signal output out;
+
+    out <-- in != 0 ? 1 / in : 0;
+    in * out === 1; // Enforces non-zero inverse in R1CS
+}
+```
+
+<MistakeCallout title="Silent Proof Forgery">
+A `<--` assignment only tells `snarkjs` how an *honest* prover fills the witness array. A malicious prover can edit the witness JSON directly with **any** number—and if `===` is missing, the Groth16 verifier on-chain will still return `true`!
+</MistakeCallout>
