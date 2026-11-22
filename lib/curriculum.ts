@@ -1280,7 +1280,7 @@ export const tracks: Track[] = [
     id: 5,
     slug: "track-5",
     number: "T5",
-    name: "Zero Knowledge & Privacy Engineering [WIP]",
+    name: "Zero Knowledge & Privacy Engineering",
     tagline: "Zero Knowledge & Privacy Engineering — Master zkSNARKs with Circom, Soulbound NFTs, and Zkredential.",
     description: "Prove credentials dynamically. Compile Circom circuits, build witness generators, Poseidon hashing, and mint soulbound NFT credentials.",
     color: "#ec4899",
@@ -1294,7 +1294,7 @@ export const tracks: Track[] = [
       description: "Based on ZKredential — MIT hackathon top-15. Circom circuits, Groth16 proofs, Poseidon hashing, ERC-5192 Sbound NFTs, Polygon Amoy."
     },
     isSignature: true,
-    isWIP: true,
+    isWIP: false,
     modules: [
       {
         id: "m5-1",
@@ -1321,6 +1321,16 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 10
+          },
+          {
+            slug: "under-constrained-circuits",
+            title: "Breaking under-constrained ZK circuits",
+            description: "Why assignment (<--) without constraint (===) lets provers forge fake proofs.",
+            tags: ["zk", "r1cs", "security", "mistake"],
+            hasDiagram: true,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 14
           }
         ]
       },
@@ -1420,13 +1430,13 @@ export const tracks: Track[] = [
       description: "Exam paper leak prevention system: PDF encrypted in-browser with AES-256-GCM, encryption key split using Shamir Secret Sharing, smart contract timelock."
     },
     isSignature: false,
-    isWIP: true,
+    isWIP: false,
     modules: [
       {
         id: "m6-1",
         number: "M6.1",
         name: "Cryptographic Security Patterns",
-        description: "Replays, nonces, domain separations, AES encryption, and secret sharing.",
+        description: "Replays, nonces, EIP-712 domain separation, ecrecover malleability, and secret sharing.",
         lessons: [
           {
             slug: "replay-attacks-nonces",
@@ -1437,6 +1447,26 @@ export const tracks: Track[] = [
             hasMistake: true,
             hasProject: false,
             estimatedMinutes: 13
+          },
+          {
+            slug: "eip712-typed-signatures",
+            title: "EIP-712 typed structured data & domain separators",
+            description: "Why eth_sign is dangerous and how EIP-712 prevents cross-chain signature replay.",
+            tags: ["eip-712", "signatures", "diagram"],
+            hasDiagram: true,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 14
+          },
+          {
+            slug: "ecrecover-malleability",
+            title: "ecrecover pitfalls & signature malleability",
+            description: "Zero-address returns, s-value flipping, and Permit2 gasless approvals.",
+            tags: ["ecrecover", "security", "mistake"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 14
           },
           {
             slug: "aes-browser-crypto",
@@ -1536,13 +1566,13 @@ export const tracks: Track[] = [
       description: "ChainCure: pharmaceutical anti-counterfeiting with 5-actor supply chain, QR verification. CiviChain: civil material authentication."
     },
     isSignature: false,
-    isWIP: true,
+    isWIP: false,
     modules: [
       {
         id: "m7-1",
         number: "M7.1",
-        name: "Problem-First System Design",
-        description: "Problem mapping frameworks, ChainCure counterfeit models, ZeroLeak cryptographics.",
+        name: "Problem-First System Design & Audits",
+        description: "Problem mapping frameworks, storage collisions, and production security audits.",
         lessons: [
           {
             slug: "problem-solution-mapping",
@@ -1553,6 +1583,26 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 12
+          },
+          {
+            slug: "storage-collision-proxies",
+            title: "Proxy storage collisions & delegatecall audits",
+            description: "How misaligned storage slots between proxy and implementation brick contracts.",
+            tags: ["audit", "delegatecall", "security", "mistake"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 15
+          },
+          {
+            slug: "spot-the-bug-audit-lab",
+            title: "Spot-the-Bug: Interactive Solidity Audit Lab",
+            description: "Hunt down reentrancy, oracle manipulation, and precision loss in real Solidity snippets.",
+            tags: ["audit", "interactive", "security"],
+            hasDiagram: true,
+            hasMistake: true,
+            hasProject: true,
+            estimatedMinutes: 18
           },
           {
             slug: "chaincure-counterfeit-problem",
