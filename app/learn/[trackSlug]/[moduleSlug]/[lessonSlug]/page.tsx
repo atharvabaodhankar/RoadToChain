@@ -51,6 +51,7 @@ import MainnetVsTestnetExplorer from "@/components/diagrams/MainnetVsTestnetExpl
 import WalletRealityCheck from "@/components/diagrams/WalletRealityCheck";
 import RPCPhoneLineDiagram from "@/components/diagrams/RPCPhoneLineDiagram";
 import GasCostVisualizer from "@/components/diagrams/GasCostVisualizer";
+import ZKConstraintVisualizer from "@/components/diagrams/ZKConstraintVisualizer";
 import React from "react";
 
 import LessonNavigationShortcuts from "@/components/layout/LessonNavigationShortcuts";
@@ -135,6 +136,7 @@ const mdxComponents = {
   WalletRealityCheck,
   RPCPhoneLineDiagram,
   GasCostVisualizer,
+  ZKConstraintVisualizer,
   LessonImage,
   // Live GitHub integration components
   LiveProjectExample,
