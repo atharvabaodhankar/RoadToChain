@@ -1,0 +1,40 @@
+---
+title: "ecrecover pitfalls & signature malleability"
+description: "Zero-address returns, s-value flipping, and Permit2 gasless approvals."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 1
+moduleName: "Cryptographic Security Patterns"
+lesson: 3
+difficulty: "advanced"
+estimatedMinutes: 14
+tags: ["ecrecover", "security", "mistake"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+---
+
+Using Solidity's built-in <GlossaryTerm term="ecrecover">ecrecover</GlossaryTerm> directly without OpenZeppelin's `ECDSA.recover` introduces two classic vulnerabilities.
+
+## 1. The `address(0)` Silent Failure
+
+If a signature `(v, r, s)` is malformed, `ecrecover` does **not** revert—it returns `address(0)`.
+
+```solidity
+// VULNERABLE if expectedSigner happens to be uninitialized (address(0))!
+address recovered = ecrecover(digest, v, r, s);
+require(recovered == expectedSigner, "Invalid sig");
+```
+
+## 2. Signature Malleability (`s` vs `secp256k1n - s`)
+
+Because elliptic curve signatures are symmetric across the x-axis, for every valid `(v, r, s)`, an attacker can compute `(v', r, N - s)` without knowing the private key! If your contract tracks `usedSignatures[sig] = true` instead of `nonces[signer]++`, the attacker can replay the flipped signature.
+
+## How Permit2 Solves Approval UX
+
+Traditional ERC-20 `approve()` requires a separate on-chain transaction before `swap()`. **Permit2** lets users sign a single off-chain EIP-712 message with an expiration + nonce, and the router submits both the permit and swap in one atomic transaction.
+
+<LessonChallenge id="ecrecover-malleability">
+Why does OpenZeppelin `ECDSA.recover` enforce `uint256(s) <= 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0`?
+</LessonChallenge>
