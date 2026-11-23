@@ -1,0 +1,38 @@
+---
+title: "EIP-712 typed structured data & domain separators"
+description: "Why eth_sign is dangerous and how EIP-712 prevents cross-chain signature replay."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 1
+moduleName: "Cryptographic Security Patterns"
+lesson: 2
+difficulty: "intermediate"
+estimatedMinutes: 14
+tags: ["eip-712", "signatures", "diagram"]
+hasDiagram: true
+hasMistake: false
+hasProject: false
+---
+
+Raw `eth_sign` asks users to sign an opaque 32-byte hash—meaning a malicious dApp can trick a wallet into signing a transaction hash or permit without the user ever seeing what they approved.
+
+<GlossaryTerm term="eip-712">EIP-712</GlossaryTerm> solves this by binding every signature to:
+- A human-readable **Typed Struct** (`Permit`, `Order`, `Vote`)
+- A **Domain Separator** (`name`, `version`, `chainId`, `verifyingContract`)
+
+## Interactive EIP-712 Domain & Digest Inspector
+
+Modify the `chainId`, `verifyingContract`, or `nonce` below to see how the `domainSeparator` and final EIP-712 digest (`0x1901 || domainSeparator || structHash`) change immediately.
+
+<EIP712Inspector />
+
+```solidity
+bytes32 digest = keccak256(
+    abi.encodePacked(
+        "\x19\x01",
+        DOMAIN_SEPARATOR,
+        keccak256(abi.encode(PERMIT_TYPEHASH, owner, spender, value, nonces[owner]++, deadline))
+    )
+);
+```

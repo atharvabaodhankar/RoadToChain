@@ -1,0 +1,29 @@
+---
+title: "Replay attacks — signing the same message twice"
+description: "Capture and replay hazards. Why off-chain signatures need nonces, deadlines, and chainId."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 1
+moduleName: "Cryptographic Security Patterns"
+lesson: 1
+difficulty: "intermediate"
+estimatedMinutes: 13
+tags: ["security", "signatures", "mistake"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+---
+
+When a user signs a message off-chain, that signature is just 65 bytes (`r`, `s`, `v`) floating on the internet. If your smart contract doesn't invalidate it after first use, **anyone can submit it again and again**.
+
+<MistakeCallout title="The Missing Nonce Drain">
+If `claimReward(uint256 amount, bytes calldata sig)` verifies `ecrecover(hash(msg.sender, amount), sig) == signer` without a per-user `nonces[msg.sender]++` or `usedHashes[digest] = true`, a user can call `claimReward` 100 times in a row with the exact same signature.
+</MistakeCallout>
+
+## The 4 Required Replay Guards
+
+1. **Per-signer Nonce:** Increment `nonces[signer]++` inside the contract on every execution.
+2. **Deadline (`block.timestamp <= deadline`):** Prevent stale signatures from being executed months later at unfavorable prices.
+3. **`chainId`:** Prevent a signature made on Sepolia or Polygon from being replayed on Ethereum Mainnet.
+4. **`verifyingContract`:** Prevent a signature meant for Contract A from being replayed on Contract B.
