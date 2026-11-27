@@ -1,0 +1,28 @@
+---
+title: "Spot-the-Bug: Interactive Solidity Audit Lab"
+description: "Hunt down reentrancy, oracle manipulation, and precision loss in real Solidity snippets."
+track: 7
+trackName: "Real-World Blockchain Systems"
+trackColor: "#06b6d4"
+module: 1
+moduleName: "Problem-First System Design & Audits"
+lesson: 3
+difficulty: "expert"
+estimatedMinutes: 18
+tags: ["audit", "interactive", "security"]
+hasDiagram: true
+hasMistake: true
+hasProject: true
+---
+
+Reading vulnerability definitions is passive. Real smart contract auditing means scanning raw Solidity lines, spotting the exact state-ordering or math flaw, and tracing the exploit path before deploying.
+
+## Interactive Spot-the-Bug Audit Workbench
+
+Click the **vulnerable line** in each Solidity contract below to verify your diagnosis and inspect the post-mortem + fix:
+
+<AuditLab />
+
+<LessonChallenge id="audit-lab-mastery">
+In Solidity, why does `amount * feeBps / 10_000` behave differently from `(amount / 10_000) * feeBps` when `amount = 5_000`?
+</LessonChallenge>
