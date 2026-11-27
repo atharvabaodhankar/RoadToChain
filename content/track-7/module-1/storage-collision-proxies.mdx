@@ -1,0 +1,37 @@
+---
+title: "Proxy storage collisions & delegatecall audits"
+description: "How misaligned storage slots between proxy and implementation brick contracts."
+track: 7
+trackName: "Real-World Blockchain Systems"
+trackColor: "#06b6d4"
+module: 1
+moduleName: "Problem-First System Design & Audits"
+lesson: 2
+difficulty: "expert"
+estimatedMinutes: 15
+tags: ["audit", "delegatecall", "security", "mistake"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+---
+
+When a Proxy contract calls `implementation.delegatecall(data)`, the implementation's bytecode executes against **the Proxy's own storage slots**. It does not read variable names—it only reads raw 32-byte slot indices (`slot 0`, `slot 1`, `slot 2`...).
+
+<MistakeCallout title="Slot 0 Overwrite Exploit">
+If `Proxy` stores `address public admin;` in **Slot 0**, and `ImplementationV1` stores `uint256 public totalDeposits;` in **Slot 0**, calling `deposit()` overwrites the Proxy's `admin` address with the deposit amount!
+</MistakeCallout>
+
+## Interactive Slot Alignment Check
+
+Use the <GlossaryTerm term="sload-sstore">SLOAD / SSTORE</GlossaryTerm> slot packer below to inspect how reordering or adding variables shifts every subsequent slot index:
+
+<StorageSlotPacker />
+
+## How EIP-1967 Fixes This
+
+Instead of storing `implementation` or `admin` in Slot 0, **EIP-1967** stores them at deterministic pseudo-random slots like:
+
+```solidity
+bytes32 internal constant _IMPLEMENTATION_SLOT =
+    bytes32(uint256(keccak256("eip1967.proxy.implementation")) - 1);
+```
