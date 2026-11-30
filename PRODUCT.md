@@ -29,6 +29,9 @@ Self-paced technical education, developer onboarding, interactive browser-based 
 ## Capabilities and Constraints
 
 - 8 structured learning tracks (Tracks 00-07) covering Foundations, Solidity Systems, Full-Stack Web3, Advanced Contracts, Account Abstraction, ZK Proofs, Off-Chain Signatures, and System Audits.
+- Context-aware AI Navigator (`RoadToChainAssistant`) with Mentor, Socratic Quiz, and Solidity Code Review modes.
+- Learner Profile (`/profile`), track completion certificates (`/api/og`), bookmarks, personal notes, Web3 glossary (`/glossary`), and searchable FAQ (`/faq`).
+- Interactive labs including `CalldataDecoder`, `StorageSlotPacker`, `ZKConstraintVisualizer`, `EIP712Inspector`, and `AuditLab`.
 - MDX-driven curriculum rendered with Shiki syntax highlighting and interactive React/Three.js/Framer Motion simulation components.
 - State persistence and caching via Upstash Redis and Firebase.
 - Technical constraint: Keep interactive components fluid and responsive, ensuring micro-simulations and visual models execute without UI lag or layout shifts.
