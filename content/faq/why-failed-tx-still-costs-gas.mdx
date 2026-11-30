@@ -1,0 +1,8 @@
+---
+title: "Why does a failed transaction still cost gas?"
+description: "EVM validators execute every opcode up to the REVERT instruction. Gas pays for compute already spent."
+category: "Gas & EVM"
+relatedUrl: "/learn/track-0/module-5/failed-transaction-gas"
+---
+
+When a transaction reverts, state changes are rolled back—but **CPU and disk I/O were already consumed** by every node that executed the transaction up to the `REVERT` opcode. Gas compensates validators for that irreversible compute so attackers cannot spam free reverting loops to DoS the network.

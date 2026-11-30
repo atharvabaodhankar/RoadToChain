@@ -1,0 +1,8 @@
+---
+title: "RPC vs Node vs Indexer — what is the difference?"
+description: "Why your frontend needs an indexer like The Graph instead of scanning eth_getLogs."
+category: "Architecture"
+relatedUrl: "/learn/track-2/module-5/why-blockchain-needs-indexers"
+---
+
+A **Node** maintains consensus and current state. An **RPC** (Alchemy, QuickNode, Infura) is just the JSON-RPC HTTP/WS doorway to talk to a node. Neither is optimized for relational queries like "get all NFTs owned by Alice sorted by timestamp". An **Indexer** (like The Graph) listens to emitted events and stores them in a queryable database.
