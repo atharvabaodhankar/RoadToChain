@@ -13,14 +13,12 @@ import {
   CornerDownLeft,
   ChevronRight,
   ExternalLink,
-  Sparkles,
-  BrainCircuit,
-  Code2,
   Maximize2,
   Minimize2,
   PanelRightClose,
   Eye,
 } from "lucide-react";
+import { RtcAgentIcon, RtcCompassIcon, RtcShieldIcon } from "@/components/ui/RtcIcons";
 import { tracks } from "@/lib/curriculum";
 import type { AssistantMode, LessonContext } from "@/lib/bot/service";
 
@@ -749,9 +747,9 @@ export default function RoadToChainAssistant() {
             <div className="px-4 py-2 border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/40 dark:bg-zinc-900/20 flex items-center gap-1.5 overflow-x-auto">
               {(
                 [
-                  { id: "mentor" as const, icon: Sparkles, label: "Mentor" },
-                  { id: "quiz" as const, icon: BrainCircuit, label: "Socratic Quiz" },
-                  { id: "review" as const, icon: Code2, label: "Code Review" },
+                  { id: "mentor" as const, icon: RtcAgentIcon, label: "Mentor" },
+                  { id: "quiz" as const, icon: RtcCompassIcon, label: "Socratic Quiz" },
+                  { id: "review" as const, icon: RtcShieldIcon, label: "Code Review" },
                 ] as const
               ).map(({ id, icon: Icon, label }) => {
                 const active = mode === id;
