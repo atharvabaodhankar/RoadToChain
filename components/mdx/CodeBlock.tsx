@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Copy, Check } from "lucide-react";
+import { Copy, Check, ChevronDown, ChevronRight } from "lucide-react";
 
 interface CodeBlockProps extends React.HTMLAttributes<HTMLDivElement> {
   filename?: string;
@@ -53,6 +53,9 @@ export default function CodeBlock({
   };
 
   const displayCode = getRawCode();
+  const lineCount = displayCode ? displayCode.split("\n").length : 0;
+  const isLongSnippet = lineCount > 8;
+  const [expanded, setExpanded] = useState(!isLongSnippet);
 
   return (
     <div 
@@ -74,7 +77,26 @@ export default function CodeBlock({
         </div>
 
         {/* Right side controls */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          {isLongSnippet && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 font-mono text-[11px] text-muted hover:bg-bg3 hover:text-text transition-colors cursor-pointer"
+            >
+              {expanded ? (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  <span>Hide Code</span>
+                </>
+              ) : (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                  <span>Inspect Raw Code ({lineCount} lines)</span>
+                </>
+              )}
+            </button>
+          )}
           {/* Language badge */}
           {language && (
             <span className="font-mono text-[10px] font-semibold text-dim uppercase tracking-wider bg-bg4 px-2 py-0.5 rounded border border-border">
@@ -104,17 +126,19 @@ export default function CodeBlock({
       </div>
 
       {/* Code Area */}
-      <div className="overflow-x-auto p-4 font-mono text-[13px] md:text-[16px] leading-relaxed text-[var(--code-text)] scrollbar-thin">
-        {children ? (
-          <pre className="m-0 bg-transparent p-0 select-text overflow-visible">
-            {children}
-          </pre>
-        ) : (
-          <pre className="m-0 bg-transparent p-0 select-text overflow-visible">
-            <code>{displayCode}</code>
-          </pre>
-        )}
-      </div>
+      {expanded && (
+        <div className="overflow-x-auto p-4 font-mono text-[13px] md:text-[15px] leading-relaxed text-[var(--code-text)] scrollbar-thin">
+          {children ? (
+            <pre className="m-0 bg-transparent p-0 select-text overflow-visible">
+              {children}
+            </pre>
+          ) : (
+            <pre className="m-0 bg-transparent p-0 select-text overflow-visible">
+              <code>{displayCode}</code>
+            </pre>
+          )}
+        </div>
+      )}
     </div>
   );
 }
