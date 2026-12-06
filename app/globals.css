@@ -27,7 +27,9 @@
   --color-track-6: var(--track-6);
   --color-track-7: var(--track-7);
 
-  --font-serif: var(--font-serif);
+  --font-display: var(--font-display), var(--font-sans), sans-serif;
+  --font-sans: var(--font-sans), system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, monospace;
 }
 
 :root {
@@ -38,9 +40,9 @@
   --border: #e4e4e7;
   --border2: #d4d4d8;
   --border3: #a1a1aa;
-  --text: #111111;
-  --text-secondary: #71717a;
-  --text-dim: #a1a1aa;
+  --text: #0f0f12;
+  --text-secondary: #4b5563;
+  --text-dim: #6b7280;
   --accent: #7c3aed;
   --accent-hover: #6d28d9;
 
@@ -742,5 +744,10 @@ html[data-theme="dark"] [data-theme*="light"][data-theme*="dark"] span {
   html[data-rtc-chat] .lesson-toc {
     display: none;
   }
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
 }
 
