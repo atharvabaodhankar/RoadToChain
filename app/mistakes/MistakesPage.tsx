@@ -4,10 +4,10 @@ import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import {
-  AlertTriangle,
   Search,
   RotateCcw,
 } from "lucide-react";
+import { RtcWarningIcon } from "@/components/ui/RtcIcons";
 import { useProgress } from "@/app/context/ProgressContext";
 
 interface TimelineStep {
@@ -292,42 +292,46 @@ export default function MistakesPage() {
     <div className="min-h-screen bg-bg text-text selection:bg-accent/30 font-sans pb-24">
       {/* Header */}
       <section className="relative overflow-hidden border-b border-border bg-bg2/40 px-4 py-16 sm:px-6 lg:px-8">
-        <div className="relative mx-auto max-w-4xl">
-          <h1 className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">
+        <div className="relative mx-auto max-w-5xl">
+          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bg px-3.5 py-1.5 mb-5 font-mono text-xs uppercase tracking-wider text-muted">
+            <RtcWarningIcon className="w-3.5 h-3.5 text-rose-500" />
+            <span>Production Failure Log</span>
+          </div>
+          <h1 className="text-4xl font-bold tracking-[-0.03em] sm:text-5xl text-text">
             Mistakes Hub
           </h1>
-          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted">
-            The things nobody tells you. 13 real failures from shipped projects, organized by category.
+          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-muted">
+            The things nobody tells you. Real failures from shipped Web3 apps—so you know what to catch when your AI agent builds them.
           </p>
         </div>
       </section>
 
       {/* Main Panel */}
-      <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8 space-y-6">
+      <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8 space-y-6">
         {/* Search & Filter Bar */}
         <div className="flex flex-col sm:flex-row gap-4 items-center justify-between border-b border-border/60 pb-6">
           {/* Search */}
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-dim" />
+          <div className="relative w-full sm:w-80">
+            <Search className="absolute left-3.5 top-3 h-4 w-4 text-dim" />
             <input
               type="text"
               placeholder="Search post-mortems..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-bg2/50 border border-border rounded-lg text-xs focus:outline-none focus:border-border2 placeholder:text-dim font-mono"
+              className="w-full pl-10 pr-4 py-2.5 bg-bg2/60 border border-border rounded-xl text-sm focus:outline-none focus:border-accent placeholder:text-dim font-mono"
             />
           </div>
 
           {/* Filtering buttons */}
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto">
+          <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto">
             {["All", "Conceptual", "Technical", "Architectural", "UX & Product"].map((sev) => (
               <button
                 key={sev}
                 onClick={() => setSelectedSeverity(sev)}
-                className={`rounded px-3 py-1.5 text-[10px] font-mono transition-colors cursor-pointer border ${
+                className={`rounded-lg px-3.5 py-2 text-xs font-mono transition-colors motion-reduce:transition-none cursor-pointer border ${
                   selectedSeverity === sev
-                    ? "border-text text-text bg-bg3"
-                    : "border-border bg-bg/40 text-dim hover:text-text hover:border-border2"
+                    ? "border-text text-text bg-bg3 font-semibold"
+                    : "border-border bg-bg/40 text-muted hover:text-text hover:border-border2"
                 }`}
               >
                 {sev}
@@ -469,7 +473,7 @@ export default function MistakesPage() {
           {/* Empty search */}
           {filteredMistakes.length === 0 && (
             <div className="text-center py-16 border border-dashed border-border rounded-xl bg-bg2/10">
-              <AlertTriangle className="h-8 w-8 text-dim mx-auto mb-3" />
+              <RtcWarningIcon className="h-8 w-8 text-dim mx-auto mb-3" />
               <p className="text-xs text-muted font-mono">No incidents matching search terms resolved.</p>
               <button 
                 onClick={() => { setSearch(""); setSelectedSeverity("All"); }}
