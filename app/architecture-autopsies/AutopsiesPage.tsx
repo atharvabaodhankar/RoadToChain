@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { RtcWarningIcon, RtcShieldIcon, RtcNodeIcon } from "@/components/ui/RtcIcons";
 
 const GithubIcon = (props: React.SVGProps<SVGSVGElement>) => (
   <svg
@@ -191,57 +192,54 @@ export default function AutopsiesPage() {
   return (
     <div className="min-h-screen bg-bg text-text selection:bg-accent/30 font-sans">
       {/* Header */}
-      <section className="relative overflow-hidden border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="h-[300px] w-[500px] rounded-full bg-accent/5 blur-[100px]" />
-        </div>
-
-        <div className="relative mx-auto max-w-4xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bg2/80 px-3.5 py-1.5 mb-6 font-mono text-[10px] uppercase tracking-wider text-muted">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
-            System Architecture Diagnostics
+      <section className="relative border-b border-border px-4 py-16 sm:py-20 sm:px-6 lg:px-8">
+        <div className="relative mx-auto max-w-6xl">
+          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bg2 px-4 py-1.5 mb-5 font-mono text-xs uppercase tracking-wider text-muted">
+            <RtcNodeIcon className="w-3.5 h-3.5 text-accent" />
+            <span>Production Failure Post-Mortems</span>
           </div>
 
-          <h1 className="text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">
+          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl text-text">
             Architecture Autopsies
           </h1>
-          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-muted">
-            We don&apos;t just build systems. We dissect why they fail in production. Explore real-world autopsies of key Web3 apps, tracing their evolution from naive designs to robust infrastructures.
+          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-muted">
+            Real Web3 apps that broke in production—explained in plain English so you and your AI coding agent never ship the same mistake.
           </p>
         </div>
       </section>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           
           {/* Left Column Tabs */}
-          <div className="lg:col-span-4 space-y-2">
-            <div className="flex flex-row lg:flex-col overflow-x-auto gap-2 pb-2 lg:pb-0">
+          <div className="lg:col-span-4 space-y-2.5">
+            <div className="flex flex-row lg:flex-col overflow-x-auto gap-2.5 pb-2 lg:pb-0">
               {autopsies.map((a) => {
                 const isActive = activeTab === a.id;
                 return (
                   <button
                     key={a.id}
+                    type="button"
                     onClick={() => setActiveTab(a.id)}
-                    className={`flex items-center justify-between gap-3 px-4 py-3 rounded-lg border text-left transition-all duration-300 shrink-0 lg:shrink cursor-pointer w-[200px] lg:w-full`}
+                    className="flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl border text-left transition-colors motion-reduce:transition-none shrink-0 lg:shrink cursor-pointer w-[220px] lg:w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     style={{
-                      borderColor: isActive ? a.color : "rgba(255, 255, 255, 0.06)",
-                      backgroundColor: isActive ? `${a.color}0a` : "transparent",
+                      borderColor: isActive ? a.color : "var(--border)",
+                      backgroundColor: isActive ? `${a.color}10` : "var(--bg2)",
                     }}
                   >
                     <div className="min-w-0">
-                      <h3 className="font-sans text-xs font-bold text-text truncate">
+                      <h3 className="text-base font-bold text-text truncate">
                         {a.name}
                       </h3>
-                      <span className="font-mono text-[9px] text-dim block truncate mt-0.5">
+                      <span className="font-mono text-xs text-muted block truncate mt-0.5">
                         {a.badge}
                       </span>
                     </div>
                     <ChevronRight 
-                      className="h-4 w-4 hidden lg:block transition-transform duration-300"
+                      className="h-4 w-4 hidden lg:block transition-transform duration-200 motion-reduce:transition-none shrink-0"
                       style={{ 
-                        color: isActive ? a.color : "var(--color-dim)",
+                        color: isActive ? a.color : "var(--text-dim)",
                         transform: isActive ? "translateX(2px)" : "none"
                       }}
                     />
@@ -256,76 +254,54 @@ export default function AutopsiesPage() {
             <AnimatePresence mode="wait">
               <motion.div
                 key={current.id}
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="rounded-xl border border-border p-6 bg-bg2 relative overflow-hidden"
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
+                className="rounded-2xl border border-border p-6 sm:p-8 bg-bg2 relative overflow-hidden"
               >
-                {/* Accent Background Glow */}
-                <div 
-                  className="absolute inset-0 pointer-events-none opacity-5 transition-opacity"
-                  style={{
-                    background: `radial-gradient(circle at 100% 0%, ${current.color} 0%, transparent 60%)`
-                  }}
-                />
-
                 {/* Eyebrow */}
-                <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-4 mb-5 font-mono text-[9px] text-dim uppercase tracking-widest">
+                <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-4 mb-6 font-mono text-xs text-muted uppercase tracking-wider">
                   <span>{current.badge}</span>
-                  <span>Case Study ID: {current.id.toUpperCase()}</span>
+                  <span>Case #{current.id.toUpperCase()}</span>
                 </div>
 
                 {/* Title & Tagline */}
-                <h2 className="text-xl font-bold tracking-tight text-text">
-                  {current.name} <span className="text-muted font-normal">&mdash; {current.tagline}</span>
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-text leading-snug">
+                  {current.name} <span className="text-muted font-normal block sm:inline">&mdash; {current.tagline}</span>
                 </h2>
 
-                {/* Grid Sections (Two-column table style) */}
-                <div className="mt-6 grid grid-cols-[80px_1fr] gap-x-4 gap-y-6 text-xs leading-relaxed">
+                {/* Readable Stacked Sections */}
+                <div className="mt-8 space-y-6 text-base leading-relaxed">
                   
-                  {/* System Goal */}
-                  <div className="font-mono text-[10px] text-dim select-none pt-0.5">
-                    [goal]
-                  </div>
-                  <div>
-                    <h4 className="font-mono text-[9px] font-bold uppercase tracking-widest text-dim mb-1">
-                      System Goal
+                  <div className="rounded-xl border border-border/70 bg-bg p-4 sm:p-5 space-y-1.5">
+                    <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-dim">
+                      Goal
                     </h4>
-                    <p className="text-muted">{current.goal}</p>
+                    <p className="text-text">{current.goal}</p>
                   </div>
 
-                  {/* Naive Prototype */}
-                  <div className="font-mono text-[10px] text-dim select-none pt-0.5">
-                    [prototype]
-                  </div>
-                  <div>
-                    <h4 className="font-mono text-[9px] font-bold uppercase tracking-widest text-dim mb-1">
-                      The Naive Prototype
+                  <div className="rounded-xl border border-border/70 bg-bg p-4 sm:p-5 space-y-1.5">
+                    <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-dim">
+                      Naive Prototype
                     </h4>
                     <p className="text-muted">{current.prototype}</p>
                   </div>
 
-                  {/* Pain & Failures */}
-                  <div className="font-mono text-[10px] text-red-500 dark:text-red-400 select-none pt-0.5">
-                    [failure]
-                  </div>
-                  <div>
-                    <h4 className="font-mono text-[9px] font-bold uppercase tracking-widest text-dim mb-1">
-                      Why it broke in production
+                  <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 sm:p-5 space-y-2">
+                    <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-rose-500 flex items-center gap-1.5">
+                      <RtcWarningIcon className="w-4 h-4" />
+                      <span>Why It Broke</span>
                     </h4>
-                    <p className="text-muted">{current.pain}</p>
+                    <p className="text-text">{current.pain}</p>
                   </div>
 
-                  {/* Architectural Fixes */}
-                  <div className="font-mono text-[10px] text-emerald-500 dark:text-emerald-400 select-none pt-0.5">
-                    [fix]
-                  </div>
-                  <div>
-                    <h4 className="font-mono text-[9px] font-bold uppercase tracking-widest text-dim mb-1">
-                      Production Refactoring
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 sm:p-5 space-y-2">
+                    <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-emerald-500 flex items-center gap-1.5">
+                      <RtcShieldIcon className="w-4 h-4" />
+                      <span>Production Fix</span>
                     </h4>
-                    <ul className="list-disc list-inside space-y-1 mt-1 text-muted">
+                    <ul className="list-disc list-inside space-y-1.5 text-text">
                       {current.fixes.map((f, idx) => (
                         <li key={idx}>{f}</li>
                       ))}
@@ -333,26 +309,29 @@ export default function AutopsiesPage() {
                   </div>
 
                   {/* Core Realization */}
-                  <div className="col-span-2 mt-2 border-t border-border/40 pt-4 font-mono text-xs text-text">
-                    &gt; {current.lessons}
+                  <div className="rounded-xl border border-border bg-bg3/70 p-4 sm:p-5 font-medium text-base text-text">
+                    <span className="font-mono text-xs uppercase tracking-wider text-accent block mb-1">
+                      Takeaway for AI Builders
+                    </span>
+                    {current.lessons}
                   </div>
 
                 </div>
 
                 {/* Footer Links */}
-                <div className="mt-8 pt-4 border-t border-border/40 flex justify-between items-center">
+                <div className="mt-8 pt-5 border-t border-border/60 flex flex-wrap gap-4 justify-between items-center">
                   <a
                     href={current.githubUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 font-mono text-xs text-muted hover:text-text transition-colors"
+                    className="inline-flex items-center gap-2 font-mono text-sm text-muted hover:text-text transition-colors"
                   >
-                    <GithubIcon className="h-3.5 w-3.5" />
+                    <GithubIcon className="h-4 w-4" />
                     View Source Code &rarr;
                   </a>
                   <Link
                     href={`/learn/track-${current.trackId}`}
-                    className="inline-flex items-center gap-1 font-mono text-xs font-semibold hover:gap-1.5 transition-all"
+                    className="inline-flex items-center gap-1 font-mono text-sm font-semibold hover:underline"
                     style={{ color: current.color }}
                   >
                     View Related Lessons <ChevronRight className="h-4 w-4" />
