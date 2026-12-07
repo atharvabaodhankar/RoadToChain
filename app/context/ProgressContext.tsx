@@ -11,8 +11,10 @@ import {
   UserProgressData,
   BookmarkedLesson,
   LessonNote,
+  QuizResult,
 } from "@/lib/firebase";
 import { calculateStreakDays } from "@/lib/badges";
+import { mergeQuizResults } from "@/lib/quiz-analytics";
 import { User as FirebaseUser } from "firebase/auth";
 
 interface CompletedLesson {
@@ -31,6 +33,7 @@ interface ProgressContextType {
   completed: CompletedLesson[];
   bookmarks: BookmarkedLesson[];
   notes: Record<string, LessonNote>;
+  quizResults: Record<string, QuizResult>;
   simulatorUsage: Record<string, number>;
   mistakeViews: Record<string, number>;
   lessonViews: Record<string, number>;
@@ -44,6 +47,7 @@ interface ProgressContextType {
   getNote: (trackSlug: string, moduleSlug: string, lessonSlug: string) => string;
   saveNote: (trackSlug: string, moduleSlug: string, lessonSlug: string, content: string) => Promise<void>;
   deleteNote: (trackSlug: string, moduleSlug: string, lessonSlug: string) => Promise<void>;
+  saveQuizResult: (result: QuizResult) => Promise<void>;
   getStreakDays: () => number;
   trackSimulatorUsage: (simulatorId: string) => Promise<void>;
   trackMistakeView: (mistakeId: string) => Promise<void>;
@@ -58,6 +62,7 @@ const defaultProgress: Omit<UserProgressData, "updatedAt"> = {
   completed: [],
   bookmarks: [],
   notes: {},
+  quizResults: {},
   simulatorUsage: {},
   mistakeViews: {},
   lessonViews: {},
@@ -79,6 +84,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           completed: parsed.completed || [],
           bookmarks: parsed.bookmarks || [],
           notes: parsed.notes || {},
+          quizResults: parsed.quizResults || {},
           simulatorUsage: parsed.simulatorUsage || {},
           mistakeViews: parsed.mistakeViews || {},
           lessonViews: parsed.lessonViews || {},
@@ -152,6 +158,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             completed: mergedCompletions,
             bookmarks: mergedBookmarks,
             notes: { ...(local.notes || {}), ...(dbProgress.notes || {}) },
+            quizResults: mergeQuizResults(local.quizResults, dbProgress.quizResults),
             simulatorUsage: { ...local.simulatorUsage, ...dbProgress.simulatorUsage },
             mistakeViews: { ...local.mistakeViews, ...dbProgress.mistakeViews },
             lessonViews: { ...local.lessonViews, ...dbProgress.lessonViews },
@@ -446,6 +453,29 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [user]
   );
 
+  const saveQuizResult = useCallback(
+    async (result: QuizResult) => {
+      setProgress((prev) => {
+        const nextQuizResults = {
+          ...(prev.quizResults || {}),
+          [result.quizId]: result,
+        };
+        const updated = { ...prev, quizResults: nextQuizResults };
+        if (typeof window !== "undefined") {
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
+        }
+        if (user && isFirebaseConfigured) {
+          saveUserProgress(user.uid, {
+            ...updated,
+            updatedAt: Date.now(),
+          }).catch(console.error);
+        }
+        return updated;
+      });
+    },
+    [user]
+  );
+
   const getStreakDays = useCallback(() => {
     return calculateStreakDays(progress.completed.map((c) => c.completedAt));
   }, [progress.completed]);
@@ -461,6 +491,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         completed: progress.completed,
         bookmarks: progress.bookmarks || [],
         notes: progress.notes || {},
+        quizResults: progress.quizResults || {},
         simulatorUsage: progress.simulatorUsage,
         mistakeViews: progress.mistakeViews,
         lessonViews: progress.lessonViews,
@@ -474,6 +505,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         getNote,
         saveNote,
         deleteNote,
+        saveQuizResult,
         getStreakDays,
         trackSimulatorUsage,
         trackMistakeView,

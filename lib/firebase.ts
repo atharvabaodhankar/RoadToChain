@@ -106,6 +106,25 @@ export interface LessonNote {
   updatedAt: number;
 }
 
+export interface QuizTopicStat {
+  correct: number;
+  total: number;
+}
+
+export interface QuizResult {
+  quizId: string;
+  trackSlug: string;
+  moduleSlug: string;
+  lessonSlug?: string;
+  title: string;
+  score: number;
+  total: number;
+  percentage: number;
+  weakTopics: string[];
+  topicBreakdown: Record<string, QuizTopicStat>;
+  completedAt: number;
+}
+
 export interface UserProgressData {
   completed: Array<{
     trackSlug: string;
@@ -118,6 +137,7 @@ export interface UserProgressData {
   lessonViews: Record<string, number>;
   bookmarks?: BookmarkedLesson[];
   notes?: Record<string, LessonNote>;
+  quizResults?: Record<string, QuizResult>;
   updatedAt: number;
 }
 
