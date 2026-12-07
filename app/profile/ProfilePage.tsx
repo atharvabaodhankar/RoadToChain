@@ -14,10 +14,14 @@ import {
   ArrowUpRight,
   LogIn,
   Trash2,
+  AlertTriangle,
+  BookOpen,
+  CheckSquare,
 } from "lucide-react";
 import { useProgress } from "@/app/context/ProgressContext";
 import { tracks, Track } from "@/lib/curriculum";
 import { MASTERY_BADGES } from "@/lib/badges";
+import { aggregateWeakTopics, getOverallQuizStats } from "@/lib/quiz-analytics";
 import TrackCertificateModal from "@/components/profile/TrackCertificateModal";
 
 export default function ProfilePage() {
@@ -28,6 +32,7 @@ export default function ProfilePage() {
     completed,
     bookmarks,
     notes,
+    quizResults,
     simulatorUsage,
     getCompletedCountForTrack,
     getTrackProgress,
@@ -36,7 +41,7 @@ export default function ProfilePage() {
     deleteNote,
   } = useProgress();
 
-  const [activeTab, setActiveTab] = useState<"tracks" | "bookmarks" | "notes">("tracks");
+  const [activeTab, setActiveTab] = useState<"tracks" | "bookmarks" | "notes" | "quizzes">("tracks");
   const [certTrack, setCertTrack] = useState<Track | null>(null);
 
   const streakDays = getStreakDays();
@@ -62,6 +67,16 @@ export default function ProfilePage() {
 
   const noteEntries = Object.entries(notes || {}).sort(
     (a, b) => b[1].updatedAt - a[1].updatedAt
+  );
+
+  const weakTopics = useMemo(() => aggregateWeakTopics(quizResults), [quizResults]);
+  const quizStats = useMemo(() => getOverallQuizStats(quizResults), [quizResults]);
+  const quizEntries = useMemo(
+    () =>
+      Object.values(quizResults || {}).sort(
+        (a, b) => b.completedAt - a.completedAt
+      ),
+    [quizResults]
   );
 
   const renderBadgeIcon = (iconName: string) => {
@@ -147,6 +162,79 @@ export default function ProfilePage() {
           </div>
         </div>
 
+        {/* Weak Topics & Quiz Telemetry */}
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h2 className="font-mono text-xs uppercase tracking-wider text-muted font-bold">
+              Knowledge Check &amp; Weak Topics
+            </h2>
+            {quizStats.quizzesTaken > 0 && (
+              <div className="font-mono text-xs text-dim">
+                {quizStats.quizzesTaken}{" "}
+                {quizStats.quizzesTaken === 1 ? "quiz" : "quizzes"} taken &middot;{" "}
+                <span className="text-text font-semibold">
+                  {quizStats.averagePercentage}% avg
+                </span>
+              </div>
+            )}
+          </div>
+
+          {quizStats.quizzesTaken === 0 ? (
+            <div className="rounded-xl border border-border bg-bg2/20 p-5 text-xs font-mono text-dim">
+              Complete the MCQ checks at the end of chapters and modules to track your weak topics and get targeted re-read recommendations.
+            </div>
+          ) : weakTopics.length === 0 ? (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 flex items-center gap-3 text-xs sm:text-sm text-emerald-300">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                No weak topics flagged across your completed quizzes ({quizStats.totalCorrect}/{quizStats.totalQuestions} correct). Keep going!
+              </span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {weakTopics.map((wt) => (
+                <div
+                  key={wt.topic}
+                  className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-amber-400 font-mono text-xs font-bold uppercase">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>{wt.topic}</span>
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-amber-300">
+                      {wt.correct}/{wt.total} ({wt.accuracy}%)
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-text/90 leading-relaxed">
+                    You&apos;re weak in <strong>{wt.topic}</strong>. Read this module properly before moving on:
+                  </p>
+
+                  <div className="flex flex-wrap gap-2">
+                    {wt.recommendedLessons.map((rec) => {
+                      const href = rec.lessonSlug
+                        ? `/learn/${rec.trackSlug}/${rec.moduleSlug}/${rec.lessonSlug}`
+                        : `/learn/${rec.trackSlug}`;
+                      return (
+                        <Link
+                          key={rec.quizId}
+                          href={href}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-500/30 bg-bg text-xs font-mono text-text hover:border-accent transition-colors"
+                        >
+                          <BookOpen className="w-3 h-3 text-accent" />
+                          <span>{rec.title}</span>
+                          <ArrowUpRight className="w-3 h-3 text-dim" />
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* Mastery Badges */}
         <section className="space-y-4">
           <h2 className="font-mono text-xs uppercase tracking-wider text-muted font-bold">
@@ -192,6 +280,7 @@ export default function ProfilePage() {
                 { id: "tracks" as const, label: `Track Progress (${tracks.length})` },
                 { id: "bookmarks" as const, label: `Bookmarks (${bookmarks.length})` },
                 { id: "notes" as const, label: `Personal Notes (${noteEntries.length})` },
+                { id: "quizzes" as const, label: `Quiz History (${quizEntries.length})` },
               ] as const
             ).map((tab) => (
               <button
@@ -307,6 +396,64 @@ export default function ProfilePage() {
                     </button>
                   </div>
                 ))
+              )}
+            </div>
+          )}
+
+          {activeTab === "quizzes" && (
+            <div className="space-y-3">
+              {quizEntries.length === 0 ? (
+                <div className="rounded-xl border border-border bg-bg2/20 p-8 text-center text-xs font-mono text-dim">
+                  No quiz attempts recorded yet. Finish any chapter or module MCQ check to see your history here.
+                </div>
+              ) : (
+                quizEntries.map((q) => {
+                  const href = q.lessonSlug
+                    ? `/learn/${q.trackSlug}/${q.moduleSlug}/${q.lessonSlug}`
+                    : `/learn/${q.trackSlug}`;
+                  return (
+                    <div
+                      key={q.quizId}
+                      className="rounded-xl border border-border bg-bg2/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <Link
+                          href={href}
+                          className="font-mono text-xs font-semibold text-text hover:text-accent flex items-center gap-1.5"
+                        >
+                          <CheckSquare className="w-3.5 h-3.5 text-accent shrink-0" />
+                          <span>{q.title}</span>
+                        </Link>
+                        <div className="font-mono text-[11px] text-dim">
+                          {q.trackSlug} / {q.moduleSlug}
+                          {q.lessonSlug ? ` / ${q.lessonSlug}` : ""}
+                        </div>
+                        {q.weakTopics.length > 0 && (
+                          <div className="text-[11px] text-amber-400 font-mono">
+                            Weak: {q.weakTopics.join(", ")} — read this module properly
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span
+                          className={`font-mono text-sm font-bold ${
+                            q.percentage >= 70 ? "text-emerald-400" : "text-amber-400"
+                          }`}
+                        >
+                          {q.score}/{q.total} ({q.percentage}%)
+                        </span>
+                        <Link
+                          href={href}
+                          className="inline-flex items-center gap-1 font-mono text-[11px] text-muted hover:text-text"
+                        >
+                          <span>Review</span>
+                          <ArrowUpRight className="w-3 h-3" />
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           )}
