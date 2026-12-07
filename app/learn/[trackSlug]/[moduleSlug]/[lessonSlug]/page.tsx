@@ -25,6 +25,8 @@ import LessonImage from "@/components/mdx/LessonImage";
 import LiveProjectExample from "@/components/mdx/LiveProjectExample";
 import LiveCodeBlock from "@/components/mdx/LiveCodeBlock";
 import GlossaryTerm from "@/components/mdx/GlossaryTerm";
+import AIAgentPlaybook from "@/components/mdx/AIAgentPlaybook";
+import LessonQuiz from "@/components/mdx/LessonQuiz";
 import ReadingProgressBar from "@/components/layout/ReadingProgressBar";
 import LessonCompleteButton from "@/components/layout/LessonCompleteButton";
 import TableOfContents from "@/components/layout/TableOfContents";
@@ -32,6 +34,8 @@ import LessonSidebarLayout from "@/components/layout/LessonSidebarLayout";
 import LessonFeedback from "@/components/layout/LessonFeedback";
 import LessonBookmarkButton from "@/components/layout/LessonBookmarkButton";
 import LessonNotesDrawer from "@/components/layout/LessonNotesDrawer";
+import ChapterQuiz from "@/components/quiz/ChapterQuiz";
+import { getLessonQuiz, getModuleQuiz } from "@/lib/quizzes";
 
 // Interactive simulator components
 import GasSimulator from "@/components/simulators/GasSimulator";
@@ -146,6 +150,8 @@ const mdxComponents = {
   LiveProjectExample,
   LiveCodeBlock,
   GlossaryTerm,
+  AIAgentPlaybook,
+  LessonQuiz,
   // Custom code block renderer to replace standard markdown pre blocks
   pre: (props: React.ComponentPropsWithoutRef<"pre">) => {
     const codeEl = props.children;
@@ -479,11 +485,11 @@ export default async function LessonPage({ params }: Props) {
                   )}
                 </div>
 
-                <h1 className="text-3xl font-bold tracking-tight text-text sm:text-4xl leading-tight font-sans">
+                <h1 className="text-3xl font-bold tracking-tight text-text sm:text-5xl leading-[1.12]">
                   {currentLesson.title}
                 </h1>
                 
-                <p className="mt-3 text-sm leading-relaxed text-muted max-w-xl">
+                <p className="mt-4 text-base sm:text-lg leading-relaxed text-muted max-w-2xl">
                   {currentLesson.description}
                 </p>
 
@@ -502,7 +508,7 @@ export default async function LessonPage({ params }: Props) {
               {/* MDX Content or Placeholder */}
               <div className="min-h-[400px]">
                 {isImplemented && data ? (
-                  <div className="prose dark:prose-invert max-w-none prose-headings:font-semibold prose-headings:tracking-tight prose-p:leading-relaxed prose-p:text-text/90 prose-code:font-mono prose-code:text-accent prose-code:bg-bg2 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:border prose-code:border-border/60">
+                  <div className="prose prose-lg dark:prose-invert max-w-none prose-headings:font-bold prose-headings:tracking-tight prose-p:leading-[1.75] prose-p:text-text/90 prose-li:leading-[1.7] prose-code:font-mono prose-code:text-[0.9em] prose-code:text-accent prose-code:bg-bg2 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:border prose-code:border-border/60">
                     <MDXRemote
                       source={data.content}
                       components={mdxComponents}
@@ -717,6 +723,40 @@ export default async function LessonPage({ params }: Props) {
                 moduleSlug={moduleSlug}
                 lessonSlug={lessonSlug}
               />
+
+              {/* Chapter & Module MCQ Check (fallback when MDX does not embed <LessonQuiz>) */}
+              {(() => {
+                const hasInlineLessonQuiz = !!(data?.content && /<LessonQuiz\b/.test(data.content));
+                if (hasInlineLessonQuiz) return null;
+
+                const lessonQuiz = getLessonQuiz(trackSlug, moduleSlug, lessonSlug);
+                const moduleQuiz = getModuleQuiz(trackSlug, moduleSlug);
+                const isLastLessonInModule =
+                  currentModule.lessons[currentModule.lessons.length - 1]?.slug === lessonSlug;
+
+                return (
+                  <>
+                    {lessonQuiz.length > 0 && (
+                      <ChapterQuiz
+                        mode="chapter"
+                        questions={lessonQuiz}
+                        trackSlug={trackSlug}
+                        moduleSlug={moduleSlug}
+                        lessonSlug={lessonSlug}
+                      />
+                    )}
+                    {isLastLessonInModule && moduleQuiz.length > 0 && (
+                      <ChapterQuiz
+                        mode="module"
+                        title={`${currentModule.name} — Module Mastery Check`}
+                        questions={moduleQuiz}
+                        trackSlug={trackSlug}
+                        moduleSlug={moduleSlug}
+                      />
+                    )}
+                  </>
+                );
+              })()}
 
               {/* Complete Action Button */}
               <div className="mt-12 border-t border-border/40 pt-8">

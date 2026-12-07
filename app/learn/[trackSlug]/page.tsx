@@ -10,6 +10,8 @@ import LessonStatusBadge from "@/components/layout/LessonStatusBadge";
 import ContentGating from "@/components/layout/ContentGating";
 import JsonLd from "@/components/seo/JsonLd";
 import { courseSchema } from "@/lib/seo";
+import ChapterQuiz from "@/components/quiz/ChapterQuiz";
+import { getModuleQuiz } from "@/lib/quizzes";
 
 
 interface Props {
@@ -301,6 +303,20 @@ export default async function TrackPage({ params }: Props) {
                     );
                   })}
                 </div>
+                {(() => {
+                  const moduleSlug = `module-${mod.number.split(".")[1]}`;
+                  const moduleQuiz = getModuleQuiz(track.slug, moduleSlug);
+                  return moduleQuiz.length > 0 ? (
+                    <ChapterQuiz
+                      mode="module"
+                      title={`${mod.name} — Module Checkpoint`}
+                      questions={moduleQuiz}
+                      trackSlug={track.slug}
+                      moduleSlug={moduleSlug}
+                      defaultCollapsed={true}
+                    />
+                  ) : null;
+                })()}
               </div>
             ))}
           </div>
