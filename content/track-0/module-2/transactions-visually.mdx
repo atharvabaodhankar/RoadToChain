@@ -8,7 +8,7 @@ module: 2
 moduleName: "How Blockchain Actually Works"
 lesson: 2
 difficulty: "beginner"
-estimatedMinutes: 12
+estimatedMinutes: 10
 tags: ["transactions", "mempool"]
 hasDiagram: true
 hasMistake: false
@@ -19,90 +19,100 @@ heroProjectContribution: "Transaction mempool and broadcast panel for the Visual
 
 # Transactions Explained Visually
 
-When you click "Send" in Metamask, it feels like sending an email. You specify the recipient, write an amount, click confirm, and a few seconds later it arrives. 
+When I clicked "Send" in MetaMask for the first time, it felt like sending a UPI payment or an email. Click confirm, wait a few seconds, done.
 
-But under the hood, a transaction is not a message pushed to a server. It is a cryptographic instruction broadcast to a peer-to-peer network, waiting to be processed by miners or validators.
-
-Let's look at the lifecycle of a transaction, from your wallet to the block.
+Under the hood, nothing is pushed to a central server. My wallet builds a signed JSON-like instruction and drops it into a public waiting room called the **mempool**.
 
 ---
 
-### 1. The Anatomy of a Transaction Payload
-
-A transaction is a structured JSON-like data package containing specific fields:
+### 1. What's Inside the Package
 
 ```typescript
 const transaction = {
-  nonce: 4,               // The number of transactions sent from this account
-  to: "0xBobAddress...",  // Recipient address (null if deploying a contract)
-  value: "1000000000",    // Amount to send (in Wei: 1 ETH = 10^18 Wei)
-  gasLimit: 21000,        // Max gas units this transaction can consume
-  maxFeePerGas: "20gwei", // Max price per gas unit you are willing to pay
-  data: "0x",             // Optional contract call data (empty for simple transfer)
-  signature: { r, s, v }  // Cryptographic signature proving ownership
+  nonce: 4,                 // Sequential counter for Atharva's account
+  to: "0xTejasAddress...",  // Recipient (or null when deploying a contract)
+  value: "1000000000",      // Amount in Wei (1 ETH = 10^18 Wei)
+  gasLimit: 21000,          // Max gas units allowed
+  maxFeePerGas: "20gwei",   // Max price per gas unit
+  data: "0x",               // Contract call bytes (empty for plain ETH transfer)
+  signature: { r, s, v }    // Proof that Atharva signed it
 };
 ```
-* **Nonce:** Crucial for security. The network will only process transaction `nonce: 4` if `nonce: 3` has already been processed. This prevents transaction reordering or replay attacks.
-* **Data:** This is how we interact with smart contracts. If you interact with a Uniswap contract, this field contains the ABI-encoded function call.
+
+The **`nonce`** is where beginners get stuck most often: if my account is at nonce `3`, the network will **never** process `nonce: 5` until `nonce: 4` settles.
 
 ---
 
-### 2. Layman Explanation: The Sealed Letter in the Post Box
+### 2. The Sealed Letter in the Town Postbox
 
-Imagine you want to transfer ownership of a car to Bob.
-* You write a letter: *"I, Alice, transfer ownership of Car ID 99 to Bob. Nonce count: 4."*
-* You sign it with a special wax seal stamp that only you possess (private key signature).
-* You drop this letter into a **public post box** in the town square.
-
-This post box is the **Mempool (Memory Pool)**. It is a giant pile of letters waiting to be processed. 
-
-The postal workers (validators/miners) stand around the box. Because there are too many letters, they look at the stamps: letters that include a tip (priority fee) are grabbed first. 
-
-A worker picks up your letter, verifies the wax seal matches Alice's signature (public key verification), checks if Alice actually owns Car ID 99, and if valid, glues the letter onto the official town registry ledger (the block).
-
----
-
-### 3. Technical Explanation: The Transaction Lifecycle
-
-Here is the exact lifecycle of a transaction as it travels through the network:
+Imagine I want to send 5 coins to Sakshi.
+- I write the instruction (`From: Atharva, To: Sakshi, Nonce: 4`), seal it with my private stamp, and drop it in the **Mempool** (the public postbox).
+- Validators stand around the postbox. Because block space is limited, they pick letters with higher tips (priority fees) first.
+- A validator checks my seal, verifies my balance, executes the transfer, and writes it into the next block.
 
 ```
- [ Wallet (Sign) ]
-        │
-        ▼ (Gossip Protocol)
- [ RPC Node Gateway ]
-        │
-        ▼
-   [ Mempool ] <── (Waiting Area on all validator nodes)
-        │
-        ▼ (Sorted by Priority Gas Fee)
- [ Block Assembly ]
-        │
-        ▼ (Node Consensus verification)
- [ Chain Settlement ]
+ [ Wallet (Sign Locally) ]
+            │
+            ▼
+   [ RPC Node Gateway ]
+            │
+            ▼
+      [ Mempool ]  <── Pending queue sorted by priority fee
+            │
+            ▼
+   [ Block Execution ] ──► Permanent on-chain state
 ```
-
-1. **Signing:** Your private key signs the hash of the transaction fields, generating three values: `r`, `s`, and `v`. This signature proves you authorized the transaction, and because it is tied to the transaction hash, **modifying any field (like changing the recipient) breaks the signature check.**
-2. **Broadcasting:** The transaction is gossiped across the peer-to-peer network. Every full node checks the signature and balance, then adds it to their local **Mempool** (temporary storage for pending transactions).
-3. **Mempool Selection:** Miners/Validators select transactions from their mempools. Since block space is limited, they sort them by gas price to maximize profit.
-4. **Execution:** The validator runs the transaction against the current state database. If successful, state changes are written into a new block, which is appended to the chain.
 
 <TransactionJourneyVisualizer />
 
 <LessonImage
   src="/images/track-0/transaction_lifecycle_1780492758434.png"
   alt="Transaction lifecycle — from wallet signing to block settlement"
-  caption="A transaction travels from wallet signing → RPC node → mempool (sorted by gas priority) → block assembly → validator consensus → permanent chain settlement."
+  caption="A transaction moves from local signing → RPC node → mempool (sorted by gas tip) → block assembly → permanent settlement."
 />
 
----
+<AIAgentPlaybook
+  title="Build a Nonce-Ordered Mempool Queue with AI"
+  prompt="Create a small TypeScript mempool simulator where Atharva and Esha submit pending transactions with nonce and priorityFeeGwei. Sort ready transactions by highest priorityFeeGwei, but block any transaction whose nonce is ahead of the sender's current nonce."
+  watchFor={[
+    "Ensure out-of-order nonces stay queued rather than being dropped or executed early.",
+    "Use BigInt or integer wei/gwei values—never floating-point numbers for token math."
+  ]}
+/>
 
-<LessonChallenge>
-  If you submit a transaction with gas fees set too low during a high-traffic network event, what happens to your transaction inside the mempools of nodes? Does it revert, or does it sit pending?
+<LessonChallenge id="transactions-visually-mempool">
+If you submit a transaction with a very low priority fee during a busy NFT mint, does it fail immediately or sit pending in the mempool?
 </LessonChallenge>
 
----
-
-<HeroProject name="Visual Blockchain Simulator" track="0">
-  In the Visual Blockchain Simulator, we implement the transaction mempool panel. You will code the UI that lists pending transactions, shows them moving from a wallet signing panel to a queue, and simulates how nodes pull them from the queue to assemble new blocks.
-</HeroProject>
+<LessonQuiz
+  quizId="track-0/module-2/transactions-visually"
+  title="Chapter Check: Nonces & Mempool Behavior"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-2"
+  lessonSlug="transactions-visually"
+  questions={[
+    {
+      question: "Atharva's wallet has nonce 3 confirmed. He accidentally sends a transaction with nonce 5. What happens?",
+      options: [
+        "It executes immediately and skips nonce 4",
+        "It sits stuck in the mempool waiting for nonce 4 to be mined first",
+        "The wallet automatically deletes nonce 4"
+      ],
+      correctIndex: 1,
+      explanation: "Nonces must execute strictly in order (0, 1, 2, 3, 4, 5). A gap leaves the higher-nonce transaction stuck pending.",
+      topic: "Transactions & Mempool"
+    },
+    {
+      question: "Why should you tell your AI agent to use BigInt (wei) instead of JavaScript floats when handling transaction values?",
+      options: [
+        "JavaScript numbers lose precision on 18-decimal wei amounts",
+        "BigInt makes RPC calls free",
+        "Solidity only accepts strings"
+      ],
+      correctIndex: 0,
+      explanation: "1 ETH = 10^18 wei, which exceeds JS Number.MAX_SAFE_INTEGER. Floating-point math silently corrupts balances.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

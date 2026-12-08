@@ -19,85 +19,98 @@ heroProjectContribution: "Prerequisite for understanding network upgrades and va
 
 # PoW vs PoS: Why Ethereum Switched
 
-In September 2022, Ethereum executed one of the most complex software upgrades in history: **The Merge**. 
+In September 2022, Ethereum pulled off **The Merge**—swapping its consensus engine from Proof of Work (PoW) to Proof of Stake (PoS) live in production with zero downtime.
 
-The network completely swapped its consensus engine from Proof of Work (PoW) to Proof of Stake (PoS) while processing billions of dollars in live transactions, without a single millisecond of downtime.
-
-What is the difference between these two consensus mechanisms, and why did Ethereum make the switch?
+Here is the real difference between the two models, without the buzzwords.
 
 ---
 
-### 1. Proof of Work (PoW): The Computational Arms Race
+### 1. Proof of Work vs. Proof of Stake
 
-In Proof of Work, the security of the network is tied to **computational hardware**. 
-* Nodes (miners) compete to solve a hashing puzzle.
-* The probability of mining a block is proportional to your hash rate (how many calculations your hardware can run per second).
-* The incentive is earning newly minted block rewards and transaction fees.
+- **Proof of Work (PoW):** Security comes from **electricity and mining hardware**. Miners race to solve hashing puzzles. If a miner cheats and builds an invalid block, they waste electricity—but they still keep their hardware.
+- **Proof of Stake (PoS):** Security comes from **locked capital**. On Ethereum, validators stake **32 ETH** into a smart contract. If they behave honestly, they earn yield. If they try to cheat (like signing two conflicting blocks at the same height), the protocol **slashes** them—burning part of their 32 ETH and kicking them out.
 
-#### The Problem: Energy and Hardware Centralization
-Because mining is a winner-take-all lottery, miners pool their resources and build massive industrial warehouses filled with specialized ASIC mining computers.
-1. **Environmental Impact:** PoW mining consumes massive amounts of electricity. At its peak, Ethereum mining consumed as much energy as a small country.
-2. **Centralization Risk:** ASICs are expensive and hard to manufacture. A few massive mining pools located in regions with cheap electricity controlled the majority of the network's hashing power.
-
----
-
-### 2. Proof of Stake (PoS): The Financial Security Model
-
-In Proof of Stake, the security of the network is tied to **financial capital**.
-* There are no miners. Instead, we have **Validators**.
-* To become a validator on Ethereum, you must deposit (stake) **32 ETH** into a smart contract as collateral.
-* The probability of being chosen to propose a block is proportional to your staked capital.
-* The incentive is earning validator yields (interest on staked ETH) and transaction priority fees.
-
-#### The Breakthrough: Slashing (Negative Incentives)
-In PoW, if you try to cheat (e.g. mine an invalid block), the only punishment is wasting electricity. You keep your hardware.
-
-In PoS, if you try to cheat (e.g. sign two conflicting blocks to double-spend), the smart contract executes a penalty called **Slashing**. The protocol burns a portion of your 32 ETH and kicks you off the network. PoS introduces a direct financial death penalty for bad behavior.
-
----
-
-### 3. Layman Explanation: The Miner vs. The Shareholder
-
-Imagine a city trying to secure its borders:
-
-* **Proof of Work is like hiring mercenaries.** The mercenaries must constantly practice target shooting, burning through millions of rounds of ammunition every day (electricity) to show they are prepared. If a mercenary decides to turn traitor, you can only hope the other mercenaries shoot him. He keeps his gun either way.
-
-* **Proof of Stake is like requiring security guards to buy land in the city.** To get the job, a guard must buy $50,000 worth of real estate in the city and lock it in escrow. If the guard does a good job, he gets rent yield (block rewards). If the guard opens the city gates to a robber, the city council immediately confiscates his land and burns down his house (slashing). The guard is heavily incentivized to keep the city secure because he owns a piece of it.
-
----
-
-### 4. Technical Comparison: PoW vs. PoS
-
-Let's look at the parameters of Ethereum's consensus switch:
-
-| Metric | Proof of Work (Before Merge) | Proof of Stake (After Merge) |
-|:---|:---|:---|
-| **Energy Consumption** | ~112 TWh/year | ~0.0026 TWh/year (99.95% reduction) |
-| **Minimum Hardware** | High-end GPU rigs or ASICs | A standard consumer laptop or NUC |
-| **Prerequisite Capital** | High cost of mining rigs | 32 ETH (or smaller via pools like RocketPool) |
-| **Malicious Action Penalty** | Wasted electricity | Slashing (losing up to your entire 32 ETH stake) |
-| **Consensus Speed** | ~13–15 seconds average block time | 12-second fixed slot intervals |
+| Metric | Proof of Work (Pre-Merge) | Proof of Stake (Post-Merge) |
+| :--- | :--- | :--- |
+| **Energy Use** | ~112 TWh/year | ~0.0026 TWh/year (99.95% drop) |
+| **Hardware** | Specialized ASICs / GPU rigs | Standard consumer server / NUC |
+| **Cheating Penalty** | Wasted electricity | **Slashing** (loss of staked ETH) |
+| **Block Rhythm** | ~13–15s average | Fixed 12-second slots |
 
 <LessonImage
   src="/images/track-0/pow_vs_pos_1780492814369.png"
   alt="Proof of Work vs Proof of Stake — security model, energy use, and economics comparison"
-  caption="PoW ties network security to physical computation hardware. PoS ties it to financial capital staked on-chain, enabling Ethereum's 99.95% energy reduction after The Merge."
+  caption="PoW secures the chain with physical energy. PoS secures it with staked ETH and slashing penalties—cutting Ethereum's energy use by 99.95%."
 />
 
----
-
 <RealityCheck>
-  Many critics argue that Proof of Stake is plutocratic: "the rich get richer" because validators with more ETH earn more yield. This is true, but Proof of Work has the same issue: large industrial miners get volume discounts on hardware and electricity, giving them higher profit margins than individual miners.
+  Being offline for an hour because your home Wi-Fi dropped does NOT get you slashed. Slashing is reserved for provable malicious behavior (like double-signing). Going offline only triggers a small inactivity penalty.
 </RealityCheck>
 
----
+<AIAgentPlaybook
+  title="Model Validator Staking & Slashing Rules"
+  prompt="Write a minimal TypeScript staking simulator for Esha and Manas (32 ETH stake each). Implement proposeBlock() and slash(validator, reason) where double-signing burns 50% of stake and removes them from the active validator set."
+  watchFor={[
+    "Separate 'offline penalty' (small leak) from 'slashing' (provable equivocation/double-signing).",
+    "Use BigInt for ETH/wei amounts."
+  ]}
+/>
 
-<LessonChallenge>
-  If a validator node crashes due to a power outage, are they immediately slashed and their 32 ETH burned? Or is there a different penalty for just being offline? Research the difference between "slashing" and "inactivity leak."
+<LessonChallenge id="pow-vs-pos-slashing">
+What is the difference between a validator getting slashed vs. experiencing an inactivity leak?
 </LessonChallenge>
 
----
-
-<HeroProject name="Visual Blockchain Simulator" track="0">
-  In the Visual Blockchain Simulator, we build a consensus comparison dashboard. Understanding the validator staking contract logic helps you appreciate how smart contracts can manage consensus security without external physical components.
-</HeroProject>
+<LessonQuiz
+  quizId="track-0/module-2"
+  title="Module 2 Mastery Check: How Blockchain Works"
+  scope="module"
+  trackSlug="track-0"
+  moduleSlug="module-2"
+  lessonSlug="pow-vs-pos"
+  questions={[
+    {
+      question: "Why does Ethereum PoS slash a validator's 32 ETH?",
+      options: [
+        "Whenever their home internet disconnects for 5 minutes",
+        "When they commit provable cheating, such as signing two conflicting blocks",
+        "When gas prices drop below 10 gwei"
+      ],
+      correctIndex: 1,
+      explanation: "Slashing punishes provable malicious behavior (double-signing). Brief downtime only causes minor missed rewards / inactivity leak.",
+      topic: "PoW vs PoS"
+    },
+    {
+      question: "Which field inside a block header physically chains blocks together against tampering?",
+      options: [
+        "Timestamp",
+        "Previous Block Hash",
+        "Gas Limit"
+      ],
+      correctIndex: 1,
+      explanation: "Embedding the previous block's hash means altering any historical block breaks every subsequent block.",
+      topic: "Blocks & Hashing"
+    },
+    {
+      question: "Why do transactions with higher priority fees get picked from the mempool faster?",
+      options: [
+        "Validators keep the priority fee tip and sort pending transactions to maximize revenue",
+        "Higher tips bypass signature verification",
+        "MetaMask only sends high-tip transactions to mainnet"
+      ],
+      correctIndex: 0,
+      explanation: "Block space is limited, so validators prioritize transactions that pay a higher tip.",
+      topic: "Transactions & Mempool"
+    },
+    {
+      question: "If you're prompting an AI agent to simulate PoS rewards and slashing in TypeScript, what should you enforce?",
+      options: [
+        "Use regular JS floats for 32 ETH balances",
+        "Use BigInt (wei) and keep slashing strictly for double-signing",
+        "Store validator private keys in a public JSON file"
+      ],
+      correctIndex: 1,
+      explanation: "BigInt avoids precision bugs on 18-decimal ETH values, and accurate slashing rules keep your mental model clean.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
