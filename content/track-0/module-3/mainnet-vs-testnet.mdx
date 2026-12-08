@@ -153,7 +153,20 @@ contract Faucet {
 // and testnet tokens have no market value
 ```
 
-Popular faucets: Alchemy Sepolia Faucet, Infura Sepolia Faucet, Google Cloud Sepolia Faucet. All free, all limited to prevent abuse.
+Popular faucets: Alchemy Sepolia Faucet, Infura Sepolia Faucet, and Google Cloud Web3 Faucet. All free, all rate-limited so bots don't drain them.
+
+<AIAgentPlaybook
+  title="Set Up Safe Testnet Config with AI"
+  prompt="Create a Hardhat/Foundry or viem network config file that reads SEPOLIA_RPC_URL and PRIVATE_KEY from .env.local, asserts chainId === 11155111 before sending any tx, and fails fast if .env.local is missing."
+  watchFor={[
+    "Confirm the AI never writes a fallback hardcoded private key or real RPC API key in the TypeScript file.",
+    "Make sure .env.local is listed in .gitignore before running any script."
+  ]}
+  deployChecks={[
+    "Run `git status` to verify `.env.local` is untracked.",
+    "Check the target chainId (11155111 for Sepolia, 84532 for Base Sepolia) before broadcasting."
+  ]}
+/>
 
 ---
 
@@ -186,3 +199,45 @@ Popular faucets: Alchemy Sepolia Faucet, Infura Sepolia Faucet, Google Cloud Sep
 <HeroProject name="Visual Blockchain Simulator" track="0">
   The Visual Blockchain Simulator includes a Network Comparator panel showing Ethereum vs Polygon vs Testnet side-by-side: block times, gas costs, validator counts, and economic security. This lesson's value mental model is the conceptual backbone of that comparison widget.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Set Up Safe Chain ID & Env Guards with AI"
+  prompt="Create a TypeScript config helper that reads RPC_URL and EXPECTED_CHAIN_ID from process.env, queries eth_chainId via JSON-RPC before any deployment script runs, and throws immediately if the connected network doesn't match Sepolia (11155111)."
+  watchFor={[
+    "Never let your AI agent reuse a wallet holding real mainnet ETH for testnet scripts—generate a dedicated burner key for testnets.",
+    "Make sure RPC keys stay in .env.local and never in NEXT_PUBLIC_* client bundles."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-3/mainnet-vs-testnet"
+  title="Chapter Check: Mainnet vs Testnet Safety"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-3"
+  lessonSlug="mainnet-vs-testnet"
+  questions={[
+    {
+      question: "Tejas gets 0.5 Sepolia ETH from a faucet. Why can't he swap it for real USDT on Uniswap?",
+      options: [
+        "Sepolia ETH is capped at 10 transactions",
+        "Testnet tokens have zero economic stake, unlimited faucet supply, and no market value",
+        "Uniswap only works on Sundays"
+      ],
+      correctIndex: 1,
+      explanation: "Testnets are sandboxes with free monopoly money. They mirror mainnet behavior without risking real capital.",
+      topic: "RPC & Testnets"
+    },
+    {
+      question: "What is the safest way to prevent accidentally deploying a test script to Ethereum Mainnet?",
+      options: [
+        "Assert the expected chainId (e.g., 11155111 for Sepolia) at startup and use a separate testnet-only burner wallet",
+        "Keep your real mainnet private key in .env so it works everywhere",
+        "Skip checking chainId if the RPC URL has 'test' in the name"
+      ],
+      correctIndex: 0,
+      explanation: "Checking chainId programmatically and isolating testnet keys from real funds stops costly misconfiguration.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

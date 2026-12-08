@@ -40,13 +40,13 @@ To scale, we build **Layer 2 (L2) networks** on top of Ethereum.
 
 ---
 
-### 2. Layman Explanation: The Train vs. The Bus
+### 2. Private Cars vs. The Chartered Bus
 
-Imagine you and 50 other people want to travel from Mumbai to Pune.
+Imagine Atharva, Tejas, Esha, and 47 other builders heading from Pune to Mumbai:
 
-* **Ethereum L1 is like private cars.** Everyone drives their own car (transaction) on the highway. This is highly secure and customizable, but the highway gets congested. Because space is limited, the toll fee (gas) spikes. Only rich drivers can afford to use the highway.
+* **Ethereum L1 is like 50 separate cars.** Everyone drives their own car on the highway. Maximum independence, but the highway clogs up and the toll (gas) spikes so high that only high-value trips make sense.
 
-* **Layer 2 Rollups (like Base or Arbitrum) are like a chartered bus.** Instead of 50 people driving 50 cars, they all get on one bus. The bus driver drives down the highway, pays a single toll fee, and splits the cost among all 50 passengers. The passengers get to their destination just as safely, but for a fraction of the price.
+* **Layer 2 Rollups (like Base or Arbitrum) are like a chartered bus.** All 50 people ride one bus, pay one highway toll, and split the cost 50 ways. You still settle onto the same Ethereum highway, just for pennies per person.
 
 L2s bundle (rollup) hundreds of transactions together, compress them, and settle them on Ethereum L1 in a single transaction, splitting Ethereum's gas fee among all users.
 
@@ -105,3 +105,56 @@ When starting a project, select your network based on use case:
 <HeroProject name="Visual Blockchain Simulator" track="0">
   In the Visual Blockchain Simulator, we build the chain selector config. Testing transactions across simulated L1 and L2 endpoints will show you how gas parameters shift dynamically, reinforcing your deployment architecture decisions.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Add Multi-Chain Network Config (Sepolia vs Base Sepolia)"
+  prompt="Create a clean chains.ts config using viem/chains for Ethereum Sepolia and Base Sepolia. Export a getClient(chainKey) helper that reads separate RPC URLs from .env.local and throws a clear error if the env var is missing."
+  watchFor={[
+    "Never reuse the same contract address across different chains unless you deployed deterministically with CREATE2.",
+    "Confirm your AI agent checks chainId before signing or sending transactions."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-3"
+  title="Module 3 Mastery Check: Networks, RPCs & L2s"
+  scope="module"
+  trackSlug="track-0"
+  moduleSlug="module-3"
+  lessonSlug="ethereum-vs-polygon"
+  questions={[
+    {
+      question: "How do Optimistic Rollups (like Base or Arbitrum) make transactions dramatically cheaper than Ethereum L1?",
+      options: [
+        "They delete transaction history every 24 hours",
+        "They batch hundreds of transactions off-chain and post compressed data to Ethereum L1, splitting the L1 cost",
+        "They run without any validators or sequencers"
+      ],
+      correctIndex: 1,
+      explanation: "Rollups amortize one L1 settlement cost across hundreds of bundled user transactions.",
+      topic: "L1 vs L2 Architecture"
+    },
+    {
+      question: "Esha's dApp throws 'Invalid function' when calling a deployed contract. Which layer is most likely mismatched?",
+      options: [
+        "The ABI JSON doesn't match the deployed contract",
+        "Her MetaMask theme is in dark mode",
+        "Ethereum L1 block time changed"
+      ],
+      correctIndex: 0,
+      explanation: "The ABI is the menu/translator. If it's stale or from the wrong contract version, the encoded 4-byte selector won't match.",
+      topic: "RPC & Testnets"
+    },
+    {
+      question: "Why should you never paste a production Alchemy/Infura API key directly into client-side React code?",
+      options: [
+        "Anyone inspecting the browser bundle can steal your key and exhaust your rate limits",
+        "React doesn't support HTTPS URLs",
+        "It makes Sepolia ETH cost real money"
+      ],
+      correctIndex: 0,
+      explanation: "Keep sensitive RPC keys on the server (Next.js Route Handlers / API proxy) or restrict origins.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

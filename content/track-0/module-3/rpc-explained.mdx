@@ -141,11 +141,24 @@ When a transaction fails in production, this 3-layer model tells you exactly whe
 
 | Symptom | Layer | Likely Cause |
 |---------|-------|-------------|
-| "Invalid function" error | ABI | Wrong ABI version or mismatched contract |
+| "Invalid function" or "Cannot estimate gas" | ABI | Recompiled contract, forgot to copy the updated ABI JSON or address to the frontend |
 | "Network error" or timeout | RPC | RPC endpoint down, rate limited, or wrong URL |
 | "Out of gas" revert | EVM | Gas limit too low for the computation |
 | "Execution reverted" | EVM | require() check failed in the contract |
 | Wrong return data | ABI | ABI doesn't match deployed contract version |
+
+<AIAgentPlaybook
+  title="Wire a Safe RPC + ABI Reader Script with AI"
+  prompt="Write a 30-line TypeScript script using viem or ethers v6 that connects to an RPC URL from process.env.RPC_URL, calls eth_blockNumber and a read-only contract function (eth_call), and prints the decoded result with clear error handling if the ABI or address is wrong."
+  watchFor={[
+    "Verify read-only calls use readContract / eth_call—never a gas-spending write transaction.",
+    "Check that the ABI file is imported from your latest build artifact so function selectors match."
+  ]}
+  deployChecks={[
+    "Keep paid Alchemy/Infura API keys on the server or in .env.local—never expose private keys in client components.",
+    "Add a fallback RPC URL for production resilience."
+  ]}
+/>
 
 ---
 
@@ -178,3 +191,56 @@ When a transaction fails in production, this 3-layer model tells you exactly whe
 <HeroProject name="Visual Blockchain Simulator" track="0">
   The Visual Blockchain Simulator includes an RPC Call Visualizer panel that shows the JSON-RPC request/response cycle in real-time as you interact with simulated contracts. The ABI encoding step is animated to show exactly how human-readable function calls transform into hex calldata.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Wire a Resilient RPC Client with Fallback"
+  prompt="Write a minimal viem or ethers v6 helper that reads RPC_PRIMARY_URL and RPC_FALLBACK_URL from .env.local, calls getBlockNumber() with a 5-second timeout, and automatically falls back to the secondary RPC on 429 rate-limit or network errors."
+  watchFor={[
+    "Do not hardcode public RPC URLs for production apps—they throttle quickly with 429 Too Many Requests.",
+    "Check that the AI doesn't mix ethers v5 syntax (providers.JsonRpcProvider) with ethers v6 (JsonRpcProvider)."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-3/rpc-explained"
+  title="Chapter Check: ABI, RPC & EVM"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-3"
+  lessonSlug="rpc-explained"
+  questions={[
+    {
+      question: "You see '429 Too Many Requests' when running a deployment or indexing script. Which layer failed?",
+      options: [
+        "The Solidity compiler",
+        "The RPC node endpoint (rate-limiting a free/public URL)",
+        "The Ethereum Virtual Machine opcode table"
+      ],
+      correctIndex: 1,
+      explanation: "Public RPC endpoints heavily rate-limit requests. Use a dedicated Alchemy/Infura/QuickNode URL with a fallback.",
+      topic: "RPC & Testnets"
+    },
+    {
+      question: "Which JSON-RPC method reads contract data for free without spending gas?",
+      options: [
+        "eth_call",
+        "eth_sendTransaction",
+        "eth_burnGas"
+      ],
+      correctIndex: 0,
+      explanation: "eth_call simulates execution on a single node and returns the result for free; eth_sendTransaction broadcasts a state change and costs gas.",
+      topic: "RPC & Testnets"
+    },
+    {
+      question: "When prompting Cursor/Claude to write RPC code, why should you specify 'ethers v6' or 'viem' explicitly?",
+      options: [
+        "Otherwise the AI often mixes ethers v5 and v6 syntax, causing broken imports and runtime errors",
+        "Because ethers v6 only runs on Polygon",
+        "To disable TypeScript checking"
+      ],
+      correctIndex: 0,
+      explanation: "Specifying exact library versions in your prompt or .cursorrules stops the AI from hallucinating hybrid v5/v6 code.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
