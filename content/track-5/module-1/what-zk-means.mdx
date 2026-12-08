@@ -1,6 +1,6 @@
 ---
 title: "What zero-knowledge actually means"
-description: "Completeness, soundness, and zero-knowledge without hand-waving—plus how Groth16 fits on-chain."
+description: "Prove something is true without showing the underlying private data—and what to check when AI writes ZK."
 track: 5
 trackName: "Zero Knowledge & Privacy Engineering"
 trackColor: "#ec4899"
@@ -8,34 +8,42 @@ module: 1
 moduleName: "ZK Foundations"
 lesson: 1
 difficulty: "intermediate"
-estimatedMinutes: 12
+estimatedMinutes: 4
 tags: ["zk", "cryptography", "diagram"]
-hasDiagram: false
+hasDiagram: true
 hasMistake: false
 hasProject: false
 ---
 
-Zero-knowledge proofs (ZKPs) let a **Prover** convince a **Verifier** that a computation $f(x, w) = y$ ran honestly—**without revealing the private witness $w$**.
+# What Zero-Knowledge Actually Means
 
-<RealityCheck>
-Zero-knowledge is **not** encryption. Encryption hides data so only a keyholder can read it. A ZK proof proves a mathematical statement about hidden data to anyone with the public verification key.
-</RealityCheck>
+**One-Sentence Truth:** A zero-knowledge proof lets you prove *"I meet the rule"* (like being over 18 or owning a degree) **without revealing your actual private data** to the blockchain.
 
-## The Three Non-Negotiable Properties
+<LessonImage
+  src="/images/chapters/zk-privacy-shield.jpg"
+  alt="Zero-Knowledge cryptographic prism verifying hidden data"
+  caption="The blockchain only sees a tiny ~200-byte mathematical proof and a green verified signal—never your raw private inputs."
+/>
 
-Every valid ZK proof system must satisfy:
+## 3 Things to Remember (Zero Jargon)
 
-1. **Completeness:** If the statement is true and the Prover knows a valid witness $w$, an honest Verifier will always accept.
-2. **Soundness:** If the statement is false (or the Prover lacks $w$), no cheating Prover can forge an accepted proof (except with negligible probability).
-3. **Zero-Knowledge:** The Verifier learns *nothing* about $w$ beyond the fact that the statement is true.
+- **Not Encryption:** Encryption scrambles data for one recipient. A ZK proof proves a *fact* about hidden data to *everyone*.
+- **Tiny On-Chain Cost:** Even if the private check is huge, the proof sent to Ethereum is ~200 bytes and verifies in constant gas.
+- **The #1 Trap:** If a circuit forgets to constrain a rule (`<--` instead of `<==` in Circom), a cheater can forge a valid proof from thin air.
 
-## Why Blockchains Care About SNARKs
-
-On Ethereum, every node re-executes every transaction. With a **zkSNARK** (Succinct Non-interactive Argument of Knowledge):
-
-- **Succinct:** Proof size is ~200 bytes (3 elliptic curve points in Groth16), regardless of how huge the computation was.
-- **Constant-Time Verification:** The Solidity `Verifier.sol` contract checks a few pairing equations (~250k gas) instead of re-running the computation.
+<AIAgentPlaybook
+  title="Generate & Verify a Simple ZK Proof with AI"
+  prompt="Create a minimal Circom 2.1 circuit that proves a user knows a secret preimage whose Poseidon hash matches a public commitment, without revealing the preimage. Include a snarkjs script to generate and verify the Groth16 proof."
+  watchFor={[
+    "Ensure the AI uses Poseidon (ZK-friendly) instead of SHA-256 so proof generation doesn't crash mobile browsers.",
+    "Check that every intermediate signal uses `<==` (constraint + assignment) rather than bare `<--`."
+  ]}
+  deployChecks={[
+    "Run witness generation and proof verification locally before deploying Verifier.sol.",
+    "Keep client-side circuits under ~50k constraints if targeting mobile browsers."
+  ]}
+/>
 
 <LessonChallenge id="zk-three-properties">
-If a Circom circuit is missing a constraint on an intermediate signal, which of the three properties (Completeness, Soundness, or Zero-Knowledge) breaks first?
+If you want to verify a user's university degree on-chain without exposing their name or GPA, why is storing an encrypted PDF on-chain still worse than a ZK proof?
 </LessonChallenge>
