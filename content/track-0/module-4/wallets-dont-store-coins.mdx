@@ -122,3 +122,45 @@ At no point did any coins enter or leave your browser's memory.
 <LessonChallenge>
   Explain the mailbox analogy to a non-technical friend. Make sure to emphasize the difference between their public address (what they share) and their seed phrase (what they must protect).
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Check On-Chain Balances Without Holding User Private Keys"
+  prompt="Build a Next.js / viem helper that reads a user's ETH balance and transaction count from a public RPC given only their 0x public address. Never ask for or store a private key or seed phrase in backend code."
+  watchFor={[
+    "A dApp only needs the user's public address to read balances—if an AI agent asks for a private key in a frontend form, reject that immediately.",
+    "Make sure all read calls go through a configured RPC URL in .env.local so public endpoints don't rate-limit your UI."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-4/wallets-dont-store-coins"
+  title="Chapter Check: Keychains vs Vaults"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-4"
+  lessonSlug="wallets-dont-store-coins"
+  questions={[
+    {
+      question: "Radhika accidentally uninstalls MetaMask from her browser. What happened to her ETH?",
+      options: [
+        "It was deleted with the browser extension",
+        "It is still on-chain; importing her 12-word seed phrase restores full access",
+        "It moved to Coinbase custody"
+      ],
+      correctIndex: 1,
+      explanation: "Wallets store keys, not coins. Re-importing the seed phrase regenerates the exact same private key and address.",
+      topic: "Wallets & Keys"
+    },
+    {
+      question: "Does a hardware wallet (like Ledger) store coins offline inside the USB device?",
+      options: [
+        "No—it keeps your private key isolated offline and signs transactions inside the chip",
+        "Yes—it downloads the Ethereum blockchain onto the USB drive",
+        "Yes—it stores ERC-20 tokens as local JSON files"
+      ],
+      correctIndex: 0,
+      explanation: "Even hardware wallets only guard your private key; balances always remain on the public ledger.",
+      topic: "Wallet Security"
+    }
+  ]}
+/>

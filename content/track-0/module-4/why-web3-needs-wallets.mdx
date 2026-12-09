@@ -87,10 +87,6 @@ Public Address (0x71C...397) broadcast globally
   caption="Web2 identity is granted by a server that creates a record. Web3 identity is generated locally from a keypair — your address exists mathematically before any server ever sees it."
 />
 
-> [!TIP]
-> **VISUAL TRIGGER FOR FRONTEND:**
-> Animate this as two parallel identity flows side by side. In the Web2 path, highlight the server as a central dependency node. In the Web3 path, show the keypair generating locally with no external connection — then the address broadcasting outward to the chain.
-
 ---
 
 ### 4. Technical Explanation: What an Address Actually Is
@@ -130,3 +126,45 @@ You prove you own that coordinate by having the private key that generated it �
 <LessonChallenge>
   Open MetaMask (or use the Remix in-browser wallet). Look at your wallet address — the 42-character hex string starting with `0x`. Now look at your private key (Settings → Security → Reveal Private Key). Notice that the address is publicly shareable, while the private key must never leave your control. Can you articulate why these two strings are mathematically related but one is safe to share and the other is not?
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Generate an Isolated Testnet Keypair Locally"
+  prompt="Write a 15-line Node script using viem/accounts (generatePrivateKey + privateKeyToAccount) that prints a fresh testnet-only address. Remind me never to use this key on mainnet or commit it to git."
+  watchFor={[
+    "Generate test keys locally—never paste a real wallet's seed phrase into an AI chat or browser tool.",
+    "Never save generated private keys inside src/ or public/."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-4/why-web3-needs-wallets"
+  title="Chapter Check: Identity Without a Server"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-4"
+  lessonSlug="why-web3-needs-wallets"
+  questions={[
+    {
+      question: "Why does a testnet faucet ask for a 0x wallet address instead of your email?",
+      options: [
+        "Blockchains don't have user email tables—they only track balances at cryptographic addresses",
+        "Faucets send emails to MetaMask's servers",
+        "Addresses are chosen like Instagram usernames"
+      ],
+      correctIndex: 0,
+      explanation: "Your address is a 20-byte coordinate derived locally from your keypair. No server registration exists on-chain.",
+      topic: "Wallets & Keys"
+    },
+    {
+      question: "When setting up a local Web3 dev environment with an AI agent, what should you NEVER paste into the chat?",
+      options: [
+        "Your public 0x address",
+        "Your real 12-word seed phrase or mainnet private key",
+        "A Sepolia chain ID"
+      ],
+      correctIndex: 1,
+      explanation: "Your public address is safe to share; your seed phrase or private key gives full control of your funds.",
+      topic: "Wallet Security"
+    }
+  ]}
+/>
