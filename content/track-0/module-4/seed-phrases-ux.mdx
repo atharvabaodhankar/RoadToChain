@@ -191,3 +191,45 @@ This is the **entire motivation** for Track 4 of this curriculum.
 <HeroProject name="Visual Blockchain Simulator" track="0">
   The Visual Blockchain Simulator includes a Wallet UX Comparison panel: on the left, a simulated MetaMask onboarding flow with each step visualized as a friction point; on the right, a simulated Privy embedded wallet flow showing the same end result (signed transaction) achieved in two clicks. This lesson's mobile pain analysis drives the comparison logic.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Scaffold a Privy Embedded Wallet Login Button"
+  prompt="Write a minimal Next.js client component using @privy-io/react-auth (usePrivy) that lets users sign in with Google/email, displays their embedded wallet address, and includes a logout button. Keep NEXT_PUBLIC_PRIVY_APP_ID in .env.local."
+  watchFor={[
+    "Always wrap PrivyProvider in a 'use client' component and read NEXT_PUBLIC_PRIVY_APP_ID from env.",
+    "Remember: embedded wallets trade pure self-custody for 10x better consumer onboarding."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-4/seed-phrases-ux"
+  title="Chapter Check: Seed Phrases & Embedded Wallets"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-4"
+  lessonSlug="seed-phrases-ux"
+  questions={[
+    {
+      question: "What is the #1 mistake beginners make with a 12-word seed phrase?",
+      options: [
+        "Writing it on paper",
+        "Taking a screenshot or saving it in cloud notes (Google Keep / iCloud)",
+        "Using it to restore a wallet on a new device"
+      ],
+      correctIndex: 1,
+      explanation: "Screenshots and cloud notes sync online—if your cloud account or phone is compromised, your wallet is drained.",
+      topic: "Wallet Security"
+    },
+    {
+      question: "How does one 12-word seed phrase recreate multiple accounts across different devices?",
+      options: [
+        "MetaMask stores your accounts in a cloud database",
+        "BIP-39 + BIP-32 deterministically derive the exact same private keys from the same 12 words and derivation path",
+        "It guesses random keys until one has a balance"
+      ],
+      correctIndex: 1,
+      explanation: "HD wallets are deterministic: same mnemonic + same derivation path = exact same keys every time.",
+      topic: "Wallets & Keys"
+    }
+  ]}
+/>

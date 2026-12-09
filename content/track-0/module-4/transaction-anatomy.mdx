@@ -31,7 +31,7 @@ In a database like Postgres, when you want to change data, you send a SQL query 
 
 But on a public blockchain, there are no session cookies. The nodes processing your requests are run by strangers. Anyone can intercept your network requests. 
 
-We need a way to request state changes (like "transfer 5 tokens to Bob") such that:
+We need a way to request state changes (like "transfer 5 tokens from Atharva to Tejas") such that:
 1. The sender is verified beyond doubt (Identity).
 2. The transaction cannot be modified en route (Integrity).
 3. The sender cannot deny sending it (Non-repudiation).
@@ -41,14 +41,14 @@ We need a way to request state changes (like "transfer 5 tokens to Bob") such th
 
 ### 2. Layman Explanation: The Sealed Wax Letter
 
-Imagine living in medieval times and needing to send a royal decree to a remote castle saying "Give Bob 100 gold coins from my vault."
+Imagine living in medieval times and needing to send a royal decree to a remote castle saying "Give Tejas 100 gold coins from Atharva's vault."
 
-You can't just write it on a piece of paper and hand it to a random messenger; the messenger could alter the number to "1000," or Bob could write the letter himself and fake your name.
+You can't just write it on a piece of paper and hand it to a random messenger; the messenger could alter the number to "1000," or Manas could write the letter himself and fake Atharva's name.
 
-To solve this, you write the letter and seal it with your **personal signet ring** pressed into hot red wax. 
-* Anyone who receives the letter can look at the wax seal and confirm it was pressed by your unique ring.
+To solve this, Atharva writes the letter and seals it with his **personal signet ring** pressed into hot red wax. 
+* Anyone who receives the letter can look at the wax seal and confirm it was pressed by Atharva's unique ring.
 * If anyone tries to open the envelope or change the text en route, the wax seal breaks.
-* The letter also includes a **sequence number** (e.g. "Decree #42"). If Bob receives another copy of the same letter next week, he'll see it has the same sequence number, realize it's a duplicate, and refuse to pay Bob twice.
+* The letter also includes a **sequence number** (e.g. "Decree #42"). If Tejas receives another copy of the same letter next week, he'll see it has the same sequence number, realize it's a duplicate, and refuse to pay twice.
 
 A blockchain transaction is that sealed wax letter.
 
@@ -114,3 +114,67 @@ In production, when you interact with a smart contract, you aren't sending text.
 <HeroProject name="Visual Blockchain Simulator" track="0">
   In the transaction flow simulator, we will render raw transactions as visual envelopes moving from the client wallet to the mempool node. The fields we learned in this lesson will be mapped directly onto the SVG envelope overlays!
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Build a Safe Transaction Builder Without Hardcoding Nonces or Gas"
+  prompt="Write a viem script that prepares and simulates an ERC-20 transfer on Sepolia. Let the wallet/RPC fetch the next nonce and estimate gas dynamically—do NOT hardcode gasLimit: 21000 or manual nonces. Read the private key from process.env.PRIVATE_KEY."
+  watchFor={[
+    "Never let the AI hardcode gasLimit: 21000 for contract calls—token transfers and mints need 45,000+ gas.",
+    "Verify chainId is explicitly checked (11155111 for Sepolia) so a test script never signs for mainnet."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-4"
+  title="Module 4 Mastery Check: Wallets, Keys & Signatures"
+  scope="module"
+  trackSlug="track-0"
+  moduleSlug="module-4"
+  lessonSlug="transaction-anatomy"
+  questions={[
+    {
+      question: "Manas hardcodes gasLimit: 21000 for a smart contract call. What happens?",
+      options: [
+        "It succeeds and saves gas",
+        "It reverts immediately with 'intrinsic gas too low' or 'out of gas' because 21,000 only covers a plain ETH transfer",
+        "MetaMask automatically doubles it"
+      ],
+      correctIndex: 1,
+      explanation: "21,000 gas is only for simple ETH transfers. Contract calls need gas estimation via ethers/viem.",
+      topic: "Gas & Fee Estimation"
+    },
+    {
+      question: "Why is it dangerous to screenshot your 12-word seed phrase?",
+      options: [
+        "Screenshots blur the 12th word",
+        "Cloud photo sync or malware can read your camera roll and drain every account derived from that seed",
+        "MetaMask blocks screenshots"
+      ],
+      correctIndex: 1,
+      explanation: "Anyone with your 12 words controls all derived private keys forever.",
+      topic: "Wallet Security"
+    },
+    {
+      question: "What is the cleanest rule to put in .cursorrules for wallet handling in a new dApp?",
+      options: [
+        "Never hardcode private keys; read signer/RPC from env or wallet provider and always check chainId",
+        "Store a fallback private key in utils/constants.ts",
+        "Disable signature verification during local dev"
+      ],
+      correctIndex: 0,
+      explanation: "Strict .cursorrules prevent AI agents from casually pasting test or real keys into source files.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "What is the difference between signing a message and broadcasting a transaction?",
+      options: [
+        "Signing is free and offline; broadcasting submits a signed payload to an RPC node to change on-chain state and costs gas",
+        "Broadcasting is free; signing costs gas",
+        "They are identical"
+      ],
+      correctIndex: 0,
+      explanation: "Decoupling offline signatures from on-chain execution powers login, EIP-712 permits, and Account Abstraction.",
+      topic: "Signing & Security"
+    }
+  ]}
+/>

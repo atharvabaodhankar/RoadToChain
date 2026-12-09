@@ -39,7 +39,7 @@ On a public blockchain, there is no bank. There is no login server. There are no
 
 Your private key is like a one-of-a-kind rubber stamp carved in a way that is impossible to duplicate. Anyone in the world can *verify* the stamp's imprint matches your stamp, but only *you* can make the imprint.
 
-When you want to authorize a blockchain transaction — like sending 0.1 ETH to Bob — you press your private key rubber stamp onto the transaction document. Every node in the world can then verify "yes, this stamp matches the expected stamp for this address."
+When Atharva wants to authorize a blockchain transaction — like sending 0.1 ETH to Tejas — he presses his private key rubber stamp onto the transaction document. Every node in the world can then verify "yes, this stamp matches the expected stamp for Atharva's address."
 
 MetaMask is the **secure box you keep your rubber stamp in**. It:
 - Stores your private key (encrypted, with a password)
@@ -79,7 +79,7 @@ const accounts = await window.ethereum.request({
 // When sending a transaction:
 const tx = await window.ethereum.request({
   method: 'eth_sendTransaction',
-  params: [{ from: accounts[0], to: '0xBob...', value: '0x38D7EA4C68000' }]
+  params: [{ from: accounts[0], to: '0xTejas...', value: '0x38D7EA4C68000' }]
 });
 // MetaMask: signs with private key → sends signed bytes to Infura → propagates to network
 ```
@@ -94,6 +94,19 @@ MetaMask is powerful for developers and early adopters. But for real consumer ap
 - **Network Switching:** Your users shouldn't need to know the difference between Polygon Mainnet and Ethereum Mainnet. Yet MetaMask forces them to manually switch.
 
 This is exactly why Track 4 of this curriculum covers **Account Abstraction and Embedded Wallets** — where users log in with Google and never see a seed phrase or MetaMask popup.
+
+<AIAgentPlaybook
+  title="Build a Safe Connect-Wallet Button with AI"
+  prompt="Build a minimal React ConnectWallet button using window.ethereum (eth_requestAccounts) and viem/ethers that displays the connected 0x address, checks the current chainId against Sepolia (11155111), and prompts wallet_switchEthereumChain if the user is on the wrong network."
+  watchFor={[
+    "Make sure the component never asks for a private key or seed phrase.",
+    "Verify it handles missing window.ethereum gracefully for mobile Safari users."
+  ]}
+  deployChecks={[
+    "Test both 'wrong network' and 'MetaMask locked' states before shipping.",
+    "Never auto-trigger eth_sendTransaction on page load."
+  ]}
+/>
 
 ---
 
@@ -118,3 +131,36 @@ This is exactly why Track 4 of this curriculum covers **Account Abstraction and 
 <HeroProject name="Visual Blockchain Simulator" track="0">
   The simulator includes a "Key Manager" panel showing how a private key signs a transaction locally, and how a different address receives it. This lesson's mental model — keys live in browser, funds live on-chain — is visualized directly in this interactive panel.
 </HeroProject>
+
+<LessonQuiz
+  quizId="track-0/module-4/what-metamask-does"
+  title="Chapter Check: What MetaMask Actually Does"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-4"
+  lessonSlug="what-metamask-does"
+  questions={[
+    {
+      question: "How does MetaMask know your ETH balance?",
+      options: [
+        "It reads a local balance file saved on your laptop",
+        "It sends an eth_getBalance JSON-RPC request to an RPC node like Infura or Alchemy",
+        "It asks Google OAuth"
+      ],
+      correctIndex: 1,
+      explanation: "MetaMask is a local key manager + RPC client; it queries public chain state via RPC.",
+      topic: "Wallets & Keys"
+    },
+    {
+      question: "Why do many consumer apps pair embedded wallets (like Privy) instead of requiring MetaMask?",
+      options: [
+        "MetaMask extensions don't work in mobile Safari/Chrome, causing huge user drop-off",
+        "MetaMask doesn't support Ethereum",
+        "Embedded wallets eliminate cryptography"
+      ],
+      correctIndex: 0,
+      explanation: "Mobile browsers lack extension support, so seed-phrase + in-app-browser onboarding loses most non-crypto users.",
+      topic: "Wallet UX & Embedded Wallets"
+    }
+  ]}
+/>
