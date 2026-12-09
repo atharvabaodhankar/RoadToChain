@@ -112,3 +112,45 @@ By charging gas up to the point of failure, the attacker's wallet is drained of 
 <HeroProject name="Visual Blockchain Simulator" track="0">
   In the Visual Blockchain Simulator, we code transaction failure alerts. You will implement the state handler that subtracts gas fees from the user's simulated wallet when a transaction hits an invalid require check, reinforcing how gas security operates.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Simulate Before Sending to Avoid Wasted Gas"
+  prompt="Update my contract write flow in viem so it always calls publicClient.simulateContract() before walletClient.writeContract(). If simulation reverts (e.g. 'Sold Out' or 'Insufficient allowance'), show a clean UI error without opening MetaMask or wasting gas."
+  watchFor={[
+    "Simulation runs via free eth_call on an RPC node—if it fails, the user pays $0 in gas.",
+    "Never blindly resend a stuck or reverted transaction without reading the revert reason first."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-5/failed-transaction-gas"
+  title="Chapter Check: Failed Transactions & Gas"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-5"
+  lessonSlug="failed-transaction-gas"
+  questions={[
+    {
+      question: "Sakshi's token swap reverts with 'Insufficient output amount', yet she still paid $4 in gas. Why?",
+      options: [
+        "Validators already executed the EVM opcodes up to the revert check and must be paid for that computation",
+        "Etherscan charges a $4 lookup fee",
+        "Her wallet sent the gas twice"
+      ],
+      correctIndex: 0,
+      explanation: "State changes roll back on revert, but the EVM still ran code up to the failure point—so gas up to that step is charged.",
+      topic: "Gas & Fee Estimation"
+    },
+    {
+      question: "How can your frontend catch most reverting transactions BEFORE the user spends any gas?",
+      options: [
+        "Run a free eth_call simulation (e.g. viem simulateContract) before calling writeContract",
+        "Set gasLimit to 0",
+        "Disable MetaMask popups"
+      ],
+      correctIndex: 0,
+      explanation: "Simulating locally via eth_call catches require() reverts for free before broadcasting.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
