@@ -131,3 +131,45 @@ This decouple is incredibly powerful. It is the foundation of:
 <LessonChallenge>
   Use your browser dev tools next time you log into a Web3 app via a signature prompt. Look at the network tab to see the signed payload (`(r, s, v)` or a long hex string starting with `0x`) and notice that no transaction was sent to a blockchain explorer like Etherscan.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Sign & Verify a Message Off-Chain with Viem"
+  prompt="Write a 20-line TypeScript script using viem that signs 'Atharva logs into RoadToChain' with a test account and verifies the signature with verifyMessage(), proving zero gas and zero RPC calls are needed for login signatures."
+  watchFor={[
+    "Verify that signing happens offline—never broadcast a login signature as a transaction.",
+    "For token approvals (EIP-712 Permit), always display human-readable spender and amount fields, never blind hex."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-4/how-signing-actually-works"
+  title="Chapter Check: Signing vs Broadcasting"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-4"
+  lessonSlug="how-signing-actually-works"
+  questions={[
+    {
+      question: "Does signing a 'Sign In with Ethereum' message in MetaMask cost gas?",
+      options: [
+        "Yes, it always costs 21,000 gas",
+        "No—signing is an offline cryptographic operation; only broadcasting a transaction on-chain costs gas",
+        "Only on Mondays"
+      ],
+      correctIndex: 1,
+      explanation: "Signing happens locally in your wallet. Gas is only spent when a signed transaction is broadcast and executed by validators.",
+      topic: "Signing & Security"
+    },
+    {
+      question: "When should you immediately reject a MetaMask signature popup?",
+      options: [
+        "When a random site asks you to sign raw unreadable hex or an unexpected EIP-712 Permit token approval",
+        "Whenever the popup shows your own 0x address",
+        "When there is no gas fee shown for a login message"
+      ],
+      correctIndex: 0,
+      explanation: "Phishers disguise EIP-712 token approvals as harmless login signatures. Never blind-sign raw hex or unknown spender approvals.",
+      topic: "Wallet Security"
+    }
+  ]}
+/>
