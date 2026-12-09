@@ -87,3 +87,45 @@ This creates a predictable pricing mechanism. If there is no sudden spike in dem
 <HeroProject name="Visual Blockchain Simulator" track="0">
   In the Visual Blockchain Simulator, we build an EIP-1559 gas price simulator. You will write the javascript logic that expands block capacities and burns base fees dynamically as transaction volume changes, illustrating the deflationary mechanics of Ethereum.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Build an EIP-1559 Fee Estimator with AI"
+  prompt="Write a 25-line TypeScript script using viem that fetches the latest block's baseFeePerGas and estimateFeesPerGas(), then logs maxFeePerGas, maxPriorityFeePerGas, and the exact formula (baseFee + priorityFee) * gasUsed."
+  watchFor={[
+    "Remember that baseFee is burned by the protocol, while priorityFee goes to the validator.",
+    "Use formatGwei / formatEther from viem instead of manual 1e9/1e18 division."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-5/base-fee-priority-fee"
+  title="Chapter Check: EIP-1559 Gas Mechanics"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-5"
+  lessonSlug="base-fee-priority-fee"
+  questions={[
+    {
+      question: "Under EIP-1559, what happens to the Base Fee portion of your transaction fee?",
+      options: [
+        "It goes to MetaMask",
+        "It is burned (permanently removed from ETH supply)",
+        "It is refunded to the sender"
+      ],
+      correctIndex: 1,
+      explanation: "The protocol burns the Base Fee and gives the Priority Fee (tip) to the validator.",
+      topic: "Gas & Fee Estimation"
+    },
+    {
+      question: "If your maxFeePerGas is 30 gwei, but (baseFee + priorityFee) is only 18 gwei, what do you pay?",
+      options: [
+        "30 gwei",
+        "18 gwei—the unused 12 gwei difference stays in your wallet",
+        "48 gwei"
+      ],
+      correctIndex: 1,
+      explanation: "maxFeePerGas is a ceiling, not a flat charge. You only pay the actual block baseFee + your priority tip.",
+      topic: "Gas & Fee Estimation"
+    }
+  ]}
+/>

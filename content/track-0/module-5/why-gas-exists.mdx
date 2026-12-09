@@ -114,7 +114,7 @@ In production contracts, gas optimization is often more important than code eleg
 ---
 
 <RealityCheck>
-  On Polygon Mainnet, gas fees are typically fractions of a penny. But on Ethereum Mainnet during peak usage (like NFT mints), gas fees for a simple swap can exceed $50-100. Production apps need to consider which chain to deploy based on expected gas costs for user operations — this is why platforms like Uniswap and OpenSea deployed on Polygon and other L2s.
+  On Polygon Mainnet, gas fees are typically fractions of a penny. But on Ethereum Mainnet during peak usage, a simple swap can cost $20–$100. And here is a mistake that trips up almost every beginner: <strong>even if you are sending an ERC-20 token like USDC, gas is still paid in the native token (ETH on Ethereum/Base, POL on Polygon).</strong> Having 500 USDC with 0 ETH in your wallet will fail with "Insufficient funds for gas."
 </RealityCheck>
 
 ---
@@ -142,3 +142,45 @@ In production contracts, gas optimization is often more important than code eleg
 <HeroProject name="Visual Blockchain Simulator" track="0">
   The Visual Blockchain Simulator includes a real-time gas meter widget. As you build and "submit" simulated transactions in the browser, the meter animates to show gas consumption for different operation types. This lesson's opcode table maps directly to the meter's display logic.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Estimate Gas Before Sending Any Transaction"
+  prompt="Write a TypeScript helper using viem's publicClient.estimateContractGas() + getGasPrice() that prints the estimated gas units and ETH cost before submitting a write transaction, and aborts if gas exceeds a safety threshold."
+  watchFor={[
+    "Never let your AI agent hardcode gasLimit: 21000 for smart contract calls.",
+    "Always use estimateGas / simulateContract first so reverting calls are caught for free before spending gas."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-5/why-gas-exists"
+  title="Chapter Check: Why Gas Exists"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-5"
+  lessonSlug="why-gas-exists"
+  questions={[
+    {
+      question: "Why does Ethereum charge gas for every EVM opcode?",
+      options: [
+        "To prevent infinite loops and Denial-of-Service spam across thousands of validator nodes",
+        "To pay MetaMask's hosting bill",
+        "Because JavaScript is slow"
+      ],
+      correctIndex: 0,
+      explanation: "Gas meters every CPU and storage step so attackers cannot freeze the global EVM with infinite loops.",
+      topic: "Gas & Fee Estimation"
+    },
+    {
+      question: "Which Solidity operation is far more expensive in gas?",
+      options: [
+        "Adding two numbers (ADD)",
+        "Writing a new value to permanent contract storage (SSTORE)",
+        "Reading calldata"
+      ],
+      correctIndex: 1,
+      explanation: "SSTORE writes permanently to every full node's disk (~20,000 gas), whereas ADD costs 3 gas.",
+      topic: "Gas & Fee Estimation"
+    }
+  ]}
+/>
