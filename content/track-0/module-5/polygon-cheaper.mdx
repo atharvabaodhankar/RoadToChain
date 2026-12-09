@@ -19,11 +19,11 @@ heroProjectContribution: "Prerequisite for optimizing contract gas fees and unde
 
 # Why Polygon is Cheaper Than Ethereum
 
-When developers first build on EVM-compatible chains, they are shocked by the differences in gas fees. A simple token transfer that costs $1.50 in gas on Ethereum Mainnet costs less than $0.005 on Polygon.
+When I first deployed the exact same smart contract to Ethereum Mainnet and then to Polygon, I thought my gas estimator was broken. A token transfer that cost me $1.50 on Ethereum cost less than $0.005 on Polygon.
 
-Why is the price difference so massive? Both networks use the same Ethereum Virtual Machine, both execute the same bytecode, and both process transactions similarly.
+Both networks run the exact same Ethereum Virtual Machine, execute the same bytecode, and use the same Solidity code. So why is the price difference 300x?
 
-The difference comes down to two major factors: **Block Space Supply and Demand**, and **Consensus Architecture**.
+The difference comes down to two things: **Block Space Supply & Demand**, and **Consensus Architecture**.
 
 ---
 
@@ -92,3 +92,67 @@ Polygon is cheaper because it trades off a degree of decentralization (100 valid
 <HeroProject name="Visual Blockchain Simulator" track="0">
   In the Visual Blockchain Simulator, we build a multi-chain gas selector. Coding this visualizer will show you how choosing Polygon PoS lowers simulated gas estimates to fractions of a cent, preparing you for real multi-chain product launches.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Compare Multi-Chain Gas Costs Before Deploying"
+  prompt="Add a chain config helper using viem that supports Ethereum Sepolia and Polygon Amoy testnet. Fetch live gasPrice with publicClient.getGasPrice() and estimate the cost of a contract call in native token + USD before prompting the user's wallet."
+  watchFor={[
+    "Make sure your AI agent uses the right native token symbol (ETH on Ethereum/L2s vs POL/MATIC on Polygon) in the UI.",
+    "Never hardcode gas prices—always query live base fee and priority fee from the RPC."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-5"
+  title="Module 5 Mastery Check: Gas, EIP-1559 & Multi-Chain Costs"
+  scope="module"
+  trackSlug="track-0"
+  moduleSlug="module-5"
+  lessonSlug="polygon-cheaper"
+  questions={[
+    {
+      question: "Why is Polygon PoS dramatically cheaper than Ethereum L1 even though both run EVM bytecode?",
+      options: [
+        "Polygon produces blocks faster with much more block space supply and lower demand, plus fewer validators (100 vs thousands)",
+        "Polygon doesn't use gas",
+        "Ethereum artificially doubles gas prices on weekends"
+      ],
+      correctIndex: 0,
+      explanation: "More block space per minute + lower congestion = much cheaper gas, trading off some decentralization.",
+      topic: "L1 vs L2 Architecture"
+    },
+    {
+      question: "Atharva's transaction fails with 'Out of Gas' because his AI agent hardcoded gasLimit: 21000 on a mint call. What's the fix?",
+      options: [
+        "Let ethers/viem estimate gas dynamically and simulate the call first",
+        "Hardcode gasLimit: 21001",
+        "Switch to a different browser"
+      ],
+      correctIndex: 0,
+      explanation: "21,000 only covers a plain ETH transfer. Contract calls need dynamic gas estimation.",
+      topic: "Gas & Fee Estimation"
+    },
+    {
+      question: "When is a transaction NOT charged any gas at all?",
+      options: [
+        "When it fails inside a smart contract require() check",
+        "When it is rejected before inclusion (bad signature or balance below gas cost) or run as a read-only eth_call",
+        "Whenever you click Cancel after it's mined"
+      ],
+      correctIndex: 1,
+      explanation: "Only transactions included in a block and executed by the EVM consume gas.",
+      topic: "Gas & Fee Estimation"
+    },
+    {
+      question: "Which prompting habit prevents wasted gas and broken deployments when building with Cursor or Claude Code?",
+      options: [
+        "Test on a local Anvil/Hardhat node or Sepolia testnet first, simulate writes with eth_call, and check chainId",
+        "Deploy straight to Ethereum Mainnet to get real-world feedback faster",
+        "Hardcode private keys in deployment scripts"
+      ],
+      correctIndex: 0,
+      explanation: "Local test -> Sepolia testnet -> simulateContract -> mainnet keeps you safe from expensive mistakes.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
