@@ -19,7 +19,9 @@ heroProjectContribution: "Core mental model for on-chain storage vs temporary me
 
 # Variables and State: The Public Stone Ledger
 
-**One-Sentence Truth:** Smart contract variables are not stored in cheap RAM—they are **carved permanently onto thousands of computers worldwide**, and every write costs real gas.
+When I first started writing Solidity, I treated state variables like regular JavaScript `let` declarations. I put user bios, timestamps, and strings right at the top of my contract—and watched a single test transaction burn $12 in gas.
+
+Smart contract state variables are not stored in cheap RAM. They are **carved permanently onto thousands of computers worldwide**, and every write costs real money.
 
 <LessonImage
   src="/images/chapters/smart-contract-vault.jpg"
@@ -28,10 +30,10 @@ heroProjectContribution: "Core mental model for on-chain storage vs temporary me
 />
 
 <RealityCheck>
-Marking a Solidity variable `private` does **not** hide it! It only stops *other contracts* from reading it. Any user can read raw storage slots off-chain in 1 second. Never store passwords, API keys, or secrets in a smart contract.
+  Marking a Solidity variable `private` does **not** hide it! It only stops *other contracts* from reading it. Any user can read raw storage slots off-chain in 1 second. Never store passwords, API keys, or secrets in a smart contract.
 </RealityCheck>
 
-## 3 Things to Remember (Zero Jargon)
+## 3 Things I Keep in Mind
 
 - **State Variables = Expensive & Permanent:** Saved on-chain forever. Keep them tiny (IDs, balances, hashes—never paragraphs or images).
 - **Local Variables = Free & Temporary:** Exist only while a function runs, then vanish.
@@ -61,5 +63,49 @@ contract ScoreRegistry {
   deployChecks={[
     "Compile with `forge build` and run `forge test --gas-report` to verify storage write costs.",
     "Deploy to a testnet (Sepolia / Base Sepolia) first and verify the contract on the explorer."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-1/module-1/variables-and-state"
+  title="Chapter Check: Variables & State"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-1"
+  lessonSlug="variables-and-state"
+  questions={[
+    {
+      question: "Atharva marks a `secretKey` variable as `private` in Solidity. Can anyone still read it?",
+      options: [
+        "No, `private` encrypts the value on Ethereum",
+        "Yes, anyone can read raw storage slots off-chain from an RPC node",
+        "Only if they have the contract owner's wallet"
+      ],
+      correctIndex: 1,
+      explanation: "`private` only restricts other smart contracts from calling a getter. All storage slots on a public blockchain are readable off-chain.",
+      topic: "State Visibility"
+    },
+    {
+      question: "When prompting Cursor or Claude Code to store user profile metadata for a Solidity contract, what should you specify?",
+      options: [
+        "Store the full JSON bio and avatar image inside a `string` state variable",
+        "Store a compact `bytes32` IPFS/content hash on-chain and keep large text off-chain",
+        "Make every local variable a state variable so it persists"
+      ],
+      correctIndex: 1,
+      explanation: "On-chain storage is brutally expensive. Store only a tiny 32-byte hash on-chain and keep bulky content off-chain.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "What is the key difference between a state variable and a local variable inside a `pure` function?",
+      options: [
+        "State variables persist on-chain and cost gas to write; local variables vanish after the call",
+        "Local variables are stored permanently on IPFS",
+        "State variables are always cheaper than local variables"
+      ],
+      correctIndex: 0,
+      explanation: "State variables mutate persistent blockchain storage (SSTORE), while local variables live only for the duration of the execution.",
+      topic: "State vs Local"
+    }
   ]}
 />

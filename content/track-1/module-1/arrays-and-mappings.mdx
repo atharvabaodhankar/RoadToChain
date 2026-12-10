@@ -8,7 +8,7 @@ module: 1
 moduleName: "Solidity Fundamentals"
 lesson: 3
 difficulty: "beginner"
-estimatedMinutes: 12
+estimatedMinutes: 10
 tags: ["arrays", "mappings", "iteration"]
 hasDiagram: true
 hasMistake: true
@@ -19,30 +19,23 @@ heroProjectContribution: "Core data structures required to prevent out-of-gas lo
 
 # Arrays and Mappings: Locker Rooms and Checklists
 
-Let's trace a classic Web2 database problem:
-
-Imagine you are building a registry of authorized accounts. In PostgreSQL, you would create a `users` table and check if a user is authorized by running `SELECT EXISTS(SELECT 1 FROM users WHERE wallet_address = '0x71C...')`. Behind the scenes, the database queries an index, or shuffles through rows.
-
-When developers learn Solidity, they try to do this by creating a dynamic array `address[] public authorizedUsers;` and checking access by writing a `for` loop that iterates over the entire array list:
+In my early Solidity contracts, I treated `address[]` arrays like a Postgres table. To check if a user was whitelisted, I wrote a `for` loop:
 
 ```solidity
-// ❌ HIGH-RISK ANTI-PATTERN: Loops scale gas linearly!
-for (uint i = 0; i < authorizedUsers.length; i++) {
+// ❌ HIGH-RISK ANTI-PATTERN: Gas grows with every new user!
+for (uint256 i = 0; i < authorizedUsers.length; i++) {
     if (authorizedUsers[i] == msg.sender) return true;
 }
 ```
 
-I genuinely thought this was the only way to manage lists. But as the array scales, this simple access check will consume more gas than the block limit allows, permanently freezing your contract!
-
-To build secure, scalable smart contracts, you must master the differences between **Arrays** and **Mappings**.
+It worked fine with 5 test wallets. Then I realized: if 5,000 users register, that loop hits the block gas limit and **permanently bricks the contract**.
 
 ---
 
-### 1. The Metaphor: The Clipboard Checklist and the Locker Wall
+### 1. The Checklist vs. The Locker Wall
 
-Think of these two structures as completely different physical storage systems:
-* **Arrays (The Clipboard Checklist):** Imagine a long sheet of paper on a clipboard hanging on the wall. Every time you add a user, you write their name at the bottom of the list. If you want to check if a specific person is on the list, you must take the clipboard, start at line 1, and read line-by-line until you find the name or hit the bottom. If the checklist has 10,000 names, your eyes will fall out before you reach the end.
-* **Mappings (The Locker Wall):** Imagine a giant wall of security lockers. Every locker has a label that matches the hash of a wallet address. If you want to check if someone is authorized, you don't look through lists. You go directly to the locker door marked with their address. You put your hand on it—if the locker is unlocked (returns `true`), they are authorized. It takes **exactly one second**, whether there are 5 lockers or 5 million lockers on the wall.
+- **Arrays (The Clipboard Checklist):** Preserves order and knows its `.length`, but searching it means reading line-by-line—**O(N)** cost.
+- **Mappings (The Locker Wall):** Hashes the key (`msg.sender`) directly to a unique storage slot. Whether you have 5 users or 5 million, checking `isAuthorized[msg.sender]` takes **O(1)** constant time.
 
 <LessonImage
   src="/images/track-1/arrays_vs_mappings_1780577155868.png"
@@ -50,64 +43,101 @@ Think of these two structures as completely different physical storage systems:
   caption="Arrays preserve index order but require expensive linear searches, while mappings use direct slot hashing to deliver instant constant-time lookups."
 />
 
----
-
 <RealityCheck>
-  Mappings in Solidity have **exactly O(1) constant-time lookup complexity**. The EVM hashes the key (`msg.sender`) using Keccak256 math to find the exact, unique storage slot coordinate where the value lives. The size of your mapping has zero impact on transaction gas costs!
+  Mappings have **O(1) lookup complexity**, but they have no `.length` and cannot be looped over. If you need both instant checks *and* a count of users, pair a `mapping` with an `address[]` array—and never loop over that array inside a state-changing transaction.
 </RealityCheck>
 
 ---
 
-### 2. Technical Breakdown: Mappings vs Arrays
-
-Let's compare the two code styles directly:
+### 2. The Hybrid Pattern That Scales
 
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.20;
 
 contract AccessControlRegistry {
-    // 1. ARRAY: Ordered list. Great for counting and index list retrieval.
-    address[] public userList;
-
-    // 2. MAPPING: Unordered hash map. Great for instant access checking.
-    mapping(address => bool) public isAuthorized;
+    address[] public userList;                  // Ordered list for counting / off-chain reads
+    mapping(address => bool) public isAuthorized; // O(1) instant lookup
 
     function registerUser() public {
-        require(!isAuthorized[msg.sender], "Already registered"); // O(1) Check!
-        
-        isAuthorized[msg.sender] = true; // Sets slot to true instantly
-        userList.push(msg.sender); // Appends to list for historical tracking
+        require(!isAuthorized[msg.sender], "Already registered");
+        isAuthorized[msg.sender] = true;
+        userList.push(msg.sender);
     }
-    
+
     function getUserCount() public view returns (uint256) {
-        return userList.length; // Arrays know their size!
+        return userList.length;
     }
 }
 ```
 
-* **Arrays:** Can be resized, support dynamic iteration, and preserve order. However, searching them takes O(N) linear time and is extremely expensive in gas if iterated on-chain.
-* **Mappings:** Act like global hash maps. They take any key type and link it to a value. However, **mappings have no concept of size, length, or iteration**. You cannot loop over a mapping, and you cannot ask a mapping to list all its keys.
-
----
-
 <MistakeCallout>
-  **The Loop Disaster Trap:** Never write a write transaction that loops over an array whose size can be inflated by users. This is a critical security vulnerability. If an attacker fills your array with 1,000 dummy entries, your loop will run out of gas, permanently blocking legitimate users from executing the function. This is the exact mistake analyzed in [How I Broke My First Voting System](/learn/track-1/module-4/how-i-broke-my-first-voting-system).
+  **The Unbounded Loop Trap:** Never loop over a user-growable array inside a write function. An attacker can spam dummy entries until your loop exceeds the block gas limit, locking everyone out. This is the exact bug I hit in [How I Broke My First Voting System](/learn/track-1/module-4/how-i-broke-my-first-voting-system).
 </MistakeCallout>
-
----
-
-### 3. Summary of Core Differences
 
 | Feature | Dynamic Array (`type[]`) | Mapping (`mapping(key => val)`) |
 | :--- | :--- | :--- |
-| **Lookup Cost** | O(N) (Linear search required) | **O(1) (Instant)** |
-| **Can Loop/Iterate?** | **Yes** | No |
-| **Has `length` field?** | **Yes** | No |
-| **Key/Index Type** | strictly sequential `uint256` | almost any type (address, bytes32, etc.) |
+| **Lookup Cost** | O(N) linear scan | **O(1) instant** |
+| **Can Loop / Iterate?** | **Yes** | No |
+| **Has `.length`?** | **Yes** | No |
 
----
+<AIAgentPlaybook
+  title="Eliminate Unbounded Loops With Your AI Agent"
+  prompt="Refactor this Solidity registry to replace any `for` loops over user arrays with an O(1) `mapping(address => bool)`. If we still need to count or paginate users off-chain, keep an append-only array or emit an event—never iterate over it in a write function. Add a Foundry fuzz test with 500 users."
+  watchFor={[
+    "Ensure the AI didn't leave a hidden `for` loop inside `withdraw()`, `vote()`, or `isMember()`.",
+    "Check that duplicate registrations are blocked with `require(!isRegistered[msg.sender])` before pushing to any array."
+  ]}
+  deployChecks={[
+    "Run `forge test --gas-report` and verify registration gas stays flat regardless of user count.",
+    "Verify off-chain pagination or event indexing is used instead of returning huge arrays in one call."
+  ]}
+/>
 
 <LessonChallenge>
-  Think about how you would design a system that needs *both* instant access authorization checks and the ability to list all registered users. Hint: look at the hybrid setup inside the `AccessControlRegistry` code above. How do they complement each other?
+  Look at `AccessControlRegistry` above: why does `registerUser()` check `isAuthorized[msg.sender]` before calling `userList.push(msg.sender)`? What would break if that `require` were missing?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-1/arrays-and-mappings"
+  title="Chapter Check: Arrays & Mappings"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-1"
+  lessonSlug="arrays-and-mappings"
+  questions={[
+    {
+      question: "Why is looping through an `address[]` array to check membership dangerous in production?",
+      options: [
+        "Solidity does not support `for` loops",
+        "As the array grows, gas cost scales linearly until transactions hit the block gas limit and revert",
+        "Arrays automatically delete elements after 100 entries"
+      ],
+      correctIndex: 1,
+      explanation: "Unbounded loops create a Denial-of-Service vector: once the array is large enough, every call runs out of gas.",
+      topic: "Arrays vs Mappings"
+    },
+    {
+      question: "What is the lookup cost of `mapping(address => bool)` when you have 1,000,000 users?",
+      options: [
+        "O(1) constant time—same gas as 1 user",
+        "O(N) linear time",
+        "O(log N) binary search"
+      ],
+      correctIndex: 0,
+      explanation: "Mappings compute a Keccak256 hash of the key to jump straight to the storage slot in O(1) time.",
+      topic: "Arrays vs Mappings"
+    },
+    {
+      question: "When asking Cursor or Claude Code to track both membership and total user count, what pattern should you request?",
+      options: [
+        "Use only an array and loop over it for every check",
+        "Pair a `mapping(address => bool)` for O(1) checks with an array or counter for total count",
+        "Use `mapping.length` directly"
+      ],
+      correctIndex: 1,
+      explanation: "Mappings don't have `.length`, so pairing a mapping with a counter or append-only array gives you O(1) checks plus a count.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

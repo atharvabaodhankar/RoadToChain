@@ -8,7 +8,7 @@ module: 1
 moduleName: "Solidity Fundamentals"
 lesson: 5
 difficulty: "beginner"
-estimatedMinutes: 11
+estimatedMinutes: 9
 tags: ["events", "logs", "indexing"]
 hasDiagram: true
 hasMistake: false
@@ -19,26 +19,17 @@ heroProjectContribution: "Core logging primitive required for tracking real-time
 
 # Events Explained: The Public Megaphone
 
-Let's address the most common architectural confusion every Web3 frontend developer hits:
+When I built my first Web3 dashboard, I wanted to show a user's payment history. My Web2 instinct screamed: *"Just store an array of all payment receipts in the contract and read them!"*
 
-You want to display a history of all payments made to your contract on a React dashboard. In Web2, you would simply query `SELECT * FROM payments WHERE user_address = '0x71C...'`. 
-
-But in Solidity, you realize you can't search through historical transactions, and storing a list of all payment structs inside a state array costs users immense gas fees. You ask yourself in frustration: 
-
-*"If all transaction data is already written to the blockchain, why do I need to explicitly define and emit **Events**? Can't my frontend just read the history?"*
-
-I genuinely struggled with this too. The breakthrough is realizing that **blockchain nodes are optimized to store current state, not query historical transaction details.** Events are the solution.
+Then I saw the gas bill. Blockchain nodes are built to track **current state**, not serve SQL history queries. That is why **Events** exist.
 
 ---
 
-### 1. The Metaphor: The Megaphone and the Bank Vault
+### 1. The Vault vs. The Megaphone
 
-Imagine a busy central bank:
-* **Storage (The Vault Ledger):** Changing a state variable is like walking into the vault and carving a new number onto the vault door. It is highly secure and durable, but the bank staff charges a massive fee (gas) to verify it, and you can only fit a few lines of text on the vault door.
-* **Events (The Megaphone Broadcast):** Emitting an event is like standing in the lobby of the bank, picking up a megaphone, and shouting: *"Alice just deposited $10!"*
-  * It costs **virtually nothing** to shout. The bank guards don't charge you for checking it.
-  * Off-chain observers (like your frontend web application or indexing servers) are sitting in the lobby with clipboards, writing down everything you shout into their local journals (databases) for instant searching.
-  * **The Catch:** The people inside the bank vault (your smart contract's actual code) are wearing heavy earmuffs. **A smart contract cannot hear its own emitted events** or read historical logs during execution!
+- **State Storage (The Vault):** Carving a number onto the vault door—permanent and readable by other contracts, but costs up to 20,000 gas per write.
+- **Events (The Megaphone):** Shouting *"Atharva just donated 1 ETH!"* into the lobby. It costs ~375 gas, and off-chain indexers (your frontend, The Graph, Alchemy) write it down for instant searching.
+- **The Catch:** Smart contracts cannot read their own past events—only off-chain apps can.
 
 <LessonImage
   src="/images/track-1/events_vs_storage_1780577203417.png"
@@ -46,27 +37,23 @@ Imagine a busy central bank:
   caption="Writing to storage changes the EVM state but is highly expensive; emitting events logs parameters to cheaper, indexable off-chain receipts that contracts cannot read."
 />
 
----
-
 <RealityCheck>
-  Emitting an event costs up to 100x less gas than writing to a state variable. Standard event emission (the `LOG` opcode) costs a flat 375 gas, plus 8 gas per byte of log data. By contrast, writing a single variable to storage (SSTORE) costs up to 20,000 gas. In production systems, you should emit events for history tracking and keep state variables strictly minimal!
+  Emitting an event (`LOG` opcode) costs ~375 gas + 8 gas/byte—up to **50x–100x cheaper** than writing to storage (`SSTORE`). Use state variables only for data the contract itself needs to enforce rules; use events for everything your UI needs to display.
 </RealityCheck>
 
 ---
 
-### 2. Technical Breakdown: Log Structures & Indexed Parameters
-
-Let's look at how events are implemented in Solidity:
+### 2. Indexed Topics vs. Log Data
 
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.20;
 
 contract DonationRegistry {
-    // 1. EVENT DEFINITION: We flag key fields as "indexed" for fast searching
+    // Up to 3 parameters can be `indexed` for fast off-chain filtering
     event DonationReceived(
-        address indexed donor, 
-        uint256 amount, 
+        address indexed donor,
+        uint256 amount,
         uint256 indexed timestamp
     );
 
@@ -74,37 +61,76 @@ contract DonationRegistry {
 
     function donate() public payable {
         require(msg.value > 0, "Must send value");
-        
-        totalDonations += msg.value; // Minimal state update
-
-        // 2. EMISSION: Broadcasts the payload off-chain
+        totalDonations += msg.value;
         emit DonationReceived(msg.sender, msg.value, block.timestamp);
     }
 }
 ```
 
-* **Indexed Parameters (`topics`):** By marking parameters as `indexed` (up to 3 per event), the EVM stores them in a specialized search index header called **Topics**. This allows frontends and indexers (like The Graph) to filter transactions matching specific values (e.g., *"Find all events where `donor` is Alice"*) instantly, without downloading block headers.
-* **Non-indexed Parameters:** Placed in the `data` portion of the log. They are packed together, highly compressed, and cheap to store, but they cannot be filtered directly in queries.
-
----
+- **`indexed` parameters (Topics):** Searchable by wallet address or ID in frontends and indexers (max 3 per event).
+- **Non-indexed parameters:** Cheaper and stored in the log's `data` blob, great for amounts or timestamps you only display after filtering.
 
 <MistakeCallout>
-  **The Silent Storage Trap:** A common anti-pattern is pushing transaction details (like logs, timestamps, or receipts) to on-chain state arrays just to display them on a website dashboard. Always push those records to off-chain event logs instead. Pushing them to state arrays drains users' wallets on gas for zero functional benefit.
+  **The Silent Storage Trap:** Never push historical receipts, logs, or activity feeds into on-chain arrays just to render a UI table. Emit events and let your frontend or indexer query them.
 </MistakeCallout>
 
----
-
-### 3. Summary of State vs. Events
-
-| Feature | State Variables | Event Logs |
-| :--- | :--- | :--- |
-| **Readable by Contracts?** | **Yes** (during transaction) | **No** (Strictly off-chain) |
-| **Searchable by Frontends?** | No (only individual lookups) | **Yes** (via indexed topics / subgraphs) |
-| **Gas Cost** | **Extremely Expensive** | **Ultra Cheap** |
-| **Lifecycle** | Permanent state memory | Appended to transaction receipts |
-
----
+<AIAgentPlaybook
+  title="Add Clean Event Logging With Your AI Agent"
+  prompt="Audit this Solidity contract and add `event` declarations + `emit` statements for every state-changing function. Mark key lookup fields (like `user`, `proposalId`) as `indexed` (max 3 per event), and remove any storage arrays that only exist for UI history. Add a Foundry `vm.expectEmit` test."
+  watchFor={[
+    "Check that the AI did NOT exceed 3 `indexed` parameters per event (Solidity compiler error).",
+    "Ensure events are emitted *after* state updates, not skipped on early returns."
+  ]}
+  deployChecks={[
+    "Run `forge test` with `vm.expectEmit` to verify event signatures and indexed topics.",
+    "Test your frontend event listener or viem `getLogs` query on a local Anvil node or testnet."
+  ]}
+/>
 
 <LessonChallenge>
-  Think about how an NFT marketplace (like OpenSea) displays a chronological list of bid updates, sales history, and price trends. Where does that history come from? Does the smart contract store all those bids in a massive array, or does it emit events that are indexable off-chain?
+  How does an NFT marketplace show a token's full bid and sale history without burning massive gas? Does the contract store an array of every past bid, or does it emit events?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-1/events-explained"
+  title="Module 1 Mastery Check: Solidity Fundamentals"
+  scope="module"
+  trackSlug="track-1"
+  moduleSlug="module-1"
+  lessonSlug="events-explained"
+  questions={[
+    {
+      question: "Can a Solidity smart contract read an `event` it emitted in a previous transaction?",
+      options: [
+        "Yes, using `getLogs()` inside Solidity",
+        "No—events are strictly for off-chain apps and indexers; contracts cannot read them",
+        "Only if the event parameters are marked `indexed`"
+      ],
+      correctIndex: 1,
+      explanation: "Events live in transaction receipts off-chain from the EVM's perspective. If a contract needs a value later, it must be in `storage`.",
+      topic: "Events & Logs"
+    },
+    {
+      question: "Esha asks Cursor to add 4 `indexed` parameters to a Solidity event. What happens?",
+      options: [
+        "It compiles and makes queries 4x faster",
+        "The Solidity compiler rejects it—non-anonymous events allow at most 3 `indexed` parameters",
+        "It automatically converts the 4th parameter into a storage variable"
+      ],
+      correctIndex: 1,
+      explanation: "EVM logs support up to 4 topics total, and topic 0 is the event signature hash, leaving at most 3 `indexed` parameters.",
+      topic: "Events & Logs"
+    },
+    {
+      question: "Which Foundry cheatcode should you ask your AI agent to use when testing that a function emits the right event?",
+      options: [
+        "`vm.expectEmit`",
+        "`vm.store`",
+        "`console.log`"
+      ],
+      correctIndex: 0,
+      explanation: "`vm.expectEmit` lets Foundry assert both the event signature and its indexed/data arguments.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
