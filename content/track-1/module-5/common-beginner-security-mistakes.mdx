@@ -8,7 +8,7 @@ module: 5
 moduleName: "Security & Production Reality"
 lesson: 3
 difficulty: "intermediate"
-estimatedMinutes: 12
+estimatedMinutes: 9
 tags: ["security", "origin", "auth", "mistakes"]
 hasDiagram: true
 hasMistake: true
@@ -19,32 +19,9 @@ heroProjectContribution: "Essential security validations required to pass initia
 
 # Common Beginner Security Mistakes: Spoofed Caller IDs
 
-Let's address the most common access control exploit in Solidity:
+Early on, I saw `tx.origin` in Solidity docs and thought: *"Great! `tx.origin` always gives me the human MetaMask wallet that started the transaction, even if a contract sits in the middle."*
 
-You are writing an authentication check to verify if the caller is the owner. You read the Solidity documentation and see there are two variables representing the sender: `msg.sender` and `tx.origin`. You think: *`tx.origin` is awesome because it always reflects the physical person who clicked sign in MetaMask, rather than an intermediate contract. I'll use it for my ownership checks!*
-
-I genuinely made this exact mistake early on. I was shocked to find out that this simple decision leaves your contract wide open to **phishing draining exploits**.
-
-Understanding the difference between `tx.origin` and `msg.sender` is critical to securing your contracts.
-
----
-
-### 1. The Metaphor: The Spoofed Caller ID and the Proxy Agent
-
-Imagine you have a secure voice-activated home security system:
-* **`msg.sender` (Direct Caller):** The security system looks at the person standing directly in front of the door holding the microphone. If your friend is standing there repeating commands for you, the system recognizes *your friend's voice* and rejects them.
-* **`tx.origin` (Original Caller ID):** The system ignores the person holding the microphone and checks the caller ID of the telephone line that initiated the connection. 
-* **The Phishing Attack:** 
-  1. An attacker builds a shiny phishing website offering a "Free NFT Claim." 
-  2. You open the website and click "Claim" (you initiate transaction `tx.origin`).
-  3. The website's smart contract intercepts your call, acts as your intermediary proxy, and immediately calls the withdraw function of your home vault contract.
-  4. Your home vault contract checks `tx.origin`. It sees the call originally came from *your* MetaMask wallet, thinks everything is fine, and releases all your funds to the phishing contract!
-
----
-
-<RealityCheck>
-  `tx.origin` should **never be used for access control or authentication check-ins**. It is strictly a transaction tracing variable. If you use `tx.origin` for authorization, any user who interacts with a malicious smart contract can have their assets completely drained by that contract on your platform!
-</RealityCheck>
+That single assumption opens a classic **phishing drain**: if an owner clicks "Claim Free NFT" on a malicious site, that phishing contract can call `vault.withdrawAll(attacker)`—and inside your vault, `tx.origin` is *still* the owner!
 
 <LessonImage
   src="/images/track-1/beginner_security_mistakes.png"
@@ -52,11 +29,13 @@ Imagine you have a secure voice-activated home security system:
   caption="Using tx.origin for access control opens a phishing vulnerability where a malicious contract can proxy the owner's signature; always use msg.sender instead."
 />
 
+<RealityCheck>
+  **Never** use `tx.origin` for authentication or access control. Always use `msg.sender`, which checks the immediate caller.
+</RealityCheck>
+
 ---
 
-### 2. Technical Breakdown: `tx.origin` Phishing Exploit
-
-Let's look at the vulnerable authentication vault code side-by-side with the phishing contract that exploits it:
+### 1. The `tx.origin` Phishing Exploit
 
 ```solidity
 // SPDX-License-Identifier: MIT
@@ -64,12 +43,9 @@ pragma solidity 0.8.20;
 
 contract VulnerableVault {
     address public owner;
+    constructor() { owner = msg.sender; }
 
-    constructor() {
-        owner = msg.sender;
-    }
-
-    // ❌ VULNERABLE: Uses tx.origin for authorization checks!
+    // ❌ VULNERABLE: Phishing contract can proxy the owner's tx.origin!
     function withdrawAll(address payable _to) public {
         require(tx.origin == owner, "Not owner");
         _to.transfer(address(this).balance);
@@ -80,36 +56,78 @@ contract AttackPhishingContract {
     VulnerableVault public vault;
     address payable public attacker;
 
-    constructor(address _vaultAddress) {
-        vault = VulnerableVault(_vaultAddress);
+    constructor(address _vault) {
+        vault = VulnerableVault(_vault);
         attacker = payable(msg.sender);
     }
 
-    // The trap: Attacker tricks the vault owner into calling this function!
     fallback() external payable {
-        vault.withdrawAll(attacker); // Exploits the tx.origin check!
+        vault.withdrawAll(attacker); // tx.origin is still the victim owner!
     }
 }
 ```
 
-* **The Phishing Exploit:** When the vault owner sends a transaction to `AttackPhishingContract` (for example, thinking they are claiming a free token), the fallback function executes. It calls `vault.withdrawAll(attacker)`. Inside the vault, `tx.origin` is the owner's MetaMask address, so the require check passes, and all funds are sent to the attacker!
-
----
-
 <MistakeCallout>
-  **The Unchecked Return Value Trap:** Another common beginner security mistake is failing to verify the success return values of raw ETH transfers (like `msg.sender.send()`). In Solidity, if `send()` fails, it does not throw a revert; it simply returns `false`. If you don't check it, the contract will continue executing its state changes as if the transfer succeeded, leading to massive accounting discrepancies!
+  **The Unchecked Return Value Trap:** Never ignore the `bool` returned by `.call` or `.send`. If `.send()` fails, it returns `false` *without reverting*—so always use `(bool ok, ) = to.call{value: amt}(""); require(ok);` or OpenZeppelin `Address.sendValue`.
 </MistakeCallout>
 
----
-
-### 3. Core Rules of Smart Contract Authentication
-
-1. **Always use `msg.sender`:** It represents the immediate caller (which could be a contract or a wallet), shielding you from intermediate phishing proxies.
-2. **Never trust external inputs blindly:** Always sanitize variables, check bounds, and verify return values.
-3. **Keep validations local:** Validate state parameters immediately at the entrance of your functions.
-
----
+<AIAgentPlaybook
+  title="Scan for Beginner Security Bugs With Your AI Agent"
+  prompt="Audit this Solidity codebase for: (1) any use of `tx.origin` for auth, (2) unchecked low-level `.call` / `.send` return values, (3) missing zero-address checks in constructors/setters, and (4) missing `nonReentrant` on ETH/token withdrawals. Fix each and add Foundry regression tests."
+  watchFor={[
+    "Ensure the AI replaces `tx.origin` with `msg.sender` (never just add a comment).",
+    "Check that every `.call{value: ...}` checks `require(success)`."
+  ]}
+  deployChecks={[
+    "Run `forge test` with an adversarial proxy-call test proving intermediate contracts cannot bypass `onlyOwner`.",
+    "Run static analysis (`slither .`) before testnet deployment."
+  ]}
+/>
 
 <LessonChallenge>
-  Trace the execution: If a user calls a contract `ContractA`, which in turn calls `ContractB`, identify what `msg.sender` and `tx.origin` will evaluate to inside `ContractB`. Who is the immediate caller and who is the transaction initiator?
+  If Atharva calls `ContractA`, which calls `ContractB`, what are `msg.sender` and `tx.origin` inside `ContractB`?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-5/common-beginner-security-mistakes"
+  title="Chapter Check: Auth & Return-Value Hygiene"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-5"
+  lessonSlug="common-beginner-security-mistakes"
+  questions={[
+    {
+      question: "Atharva's wallet calls `PhishingContract`, which calls `Vault.withdraw()`. Inside `Vault`, what are `msg.sender` and `tx.origin`?",
+      options: [
+        "Both are Atharva's wallet",
+        "`msg.sender` is `PhishingContract`; `tx.origin` is Atharva's wallet",
+        "`msg.sender` is Atharva; `tx.origin` is `PhishingContract`"
+      ],
+      correctIndex: 1,
+      explanation: "`msg.sender` is the immediate caller (`PhishingContract`), while `tx.origin` is the original EOA that signed the transaction.",
+      topic: "tx.origin vs msg.sender"
+    },
+    {
+      question: "Why is ignoring the `bool` return value of `payable(user).send(amount)` dangerous?",
+      options: [
+        "`.send()` does not revert on failure—it returns `false`, letting the rest of your function run as if payment succeeded",
+        "`.send()` always reverts with no error message",
+        "`.send()` sends double the ETH"
+      ],
+      correctIndex: 0,
+      explanation: "Always check the `bool` success return value (or use `Address.sendValue`) so failed transfers revert the transaction.",
+      topic: "Unchecked Calls"
+    },
+    {
+      question: "What should you include in your AI security review prompt before deploying a contract?",
+      options: [
+        "Ask the AI to check for `tx.origin` auth, unchecked `.call`/`.send` returns, and missing zero-address checks",
+        "Ask the AI to skip `require` checks to save gas",
+        "Ask the AI to mark all functions `payable`"
+      ],
+      correctIndex: 0,
+      explanation: "Explicitly naming common vulnerability classes gives your AI agent a concrete checklist to audit against.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

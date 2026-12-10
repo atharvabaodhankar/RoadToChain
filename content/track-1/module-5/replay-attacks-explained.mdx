@@ -8,7 +8,7 @@ module: 5
 moduleName: "Security & Production Reality"
 lesson: 2
 difficulty: "advanced"
-estimatedMinutes: 13
+estimatedMinutes: 10
 tags: ["security", "signatures", "replays"]
 hasDiagram: true
 hasMistake: true
@@ -19,32 +19,7 @@ heroProjectContribution: "Core signature security foundations required to protec
 
 # Replay Attacks: The Photocopied Bank Check
 
-Let's address the silent cryptographic hazard of offline signature verification:
-
-Imagine you run a multi-signature wallet. To execute a withdrawal of $1,000, you sign an offline approval voucher message using your MetaMask private key, and hand the signed hex string to a co-signer who broadcasts it to execute the transaction. The transaction finishes successfully.
-
-But the next day, you open your wallet dashboard and realize **the co-signer called the withdrawal function 10 more times, pocketing $10,000 in the process.**
-
-You panic: *"Wait! I only clicked 'Approve' once! How did they execute 10 separate withdrawals using my signature?"*
-
-I genuinely made this mistake during early research. This is the classic **Signature Replay Attack**.
-
----
-
-### 1. The Metaphor: The Photocopied Bank Check
-
-To understand why this is possible, imagine writing a traditional paper bank check:
-* **The Check (The Cryptographic Signature):** You write a check: *"Pay Bob $100."* You sign it with your unique pen signature.
-* **The Vulnerability (No Nonces):** Bob takes the check, walks into a bank branch, and gets $100 cash. But instead of the teller tearing up the check, Bob walks out, goes to the photocopier machine, prints 10 identical copies of the check, and submits them to 10 different bank branches. Because the pen signature on every copy is mathematically identical and valid, the tellers keep paying out.
-* **The Security Guard (Nonces and Chain IDs):** To prevent this, you print a unique, sequential check serial number (**Nonce**) on the paper check, and write the name of the bank branch location (**Chain ID**). If Bob tries to present the same serial number twice, the teller rejects it. If he tries to use it at a completely different bank, that teller rejects it.
-
-Cryptographic signatures are infinitely duplicable. You must explicitly build sequential serial number check-ins to make them single-use!
-
----
-
-<RealityCheck>
-  A signature is strictly offline data. It does not contain an internal "spent" flag, it does not exist on the blockchain state until broadcasted, and the same signature remains mathematically valid forever unless your smart contract explicitly records and invalidates its unique hash coordinates in state after first use!
-</RealityCheck>
+When I first built an off-chain voucher/signature check, I thought signing `"Pay Tejas 1 ETH"` once meant Tejas could claim 1 ETH once. Instead, Tejas could submit that exact same signature **ten times**—or replay it on another chain—because an off-chain signature has no built-in "spent" flag.
 
 <LessonImage
   src="/images/track-1/replay_attack_nonce.png"
@@ -52,84 +27,115 @@ Cryptographic signatures are infinitely duplicable. You must explicitly build se
   caption="Without unique nonces and chain IDs in signature hashes, an offline approval signature can be copied and replayed multiple times on the same or forks of the network."
 />
 
+<RealityCheck>
+  A cryptographic signature is infinitely copyable offline data. Unless your contract binds it to a **per-user nonce**, **`block.chainid`**, and **`address(this)`** (ideally via EIP-712), it can be replayed.
+</RealityCheck>
+
 ---
 
-### 2. Technical Breakdown: Replay Exploits vs Nonce Protection
-
-Let's look at a vulnerable multi-sig validator contract versus an audit-safe version that implements nonces:
+### 1. Vulnerable vs. Replay-Safe Signature Verification
 
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.20;
 
-contract VulnerableValidator {
-    address public signer;
-
-    // Mapping to track if a signature has been spent
-    mapping(bytes => bool) public isSignatureSpent;
-
-    constructor(address _signer) {
-        signer = _signer;
-    }
-
-    // ❌ VULNERABLE: The signature can be replayed on other networks!
-    function claimFunds(uint256 _amount, bytes memory _signature) public {
-        require(!isSignatureSpent[_signature], "Signature already spent");
-
-        bytes32 messageHash = keccak256(abi.encodePacked(msg.sender, _amount));
-        bytes32 ethSignedMessageHash = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", messageHash));
-
-        address recovered = ecrecover(ethSignedMessageHash, _signature);
-        require(recovered == signer, "Invalid signature");
-
-        isSignatureSpent[_signature] = true; // Marks spent, but only on this specific network!
-        payable(msg.sender).transfer(_amount);
-    }
-}
+import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
 contract SecureValidator {
+    using ECDSA for bytes32;
+    using MessageHashUtils for bytes32;
+
     address public signer;
-    mapping(address => uint256) public nonces; // Tracks user nonces sequentially
+    mapping(address => uint256) public nonces;
 
     constructor(address _signer) {
+        require(_signer != address(0), "Zero signer");
         signer = _signer;
     }
 
-    // ✅ SECURE: Incorporates Nonce, Chain ID, and Contract Address to prevent replays!
-    function claimFundsSecure(uint256 _amount, uint256 _nonce, bytes memory _signature) public {
+    function claimFundsSecure(uint256 _amount, uint256 _nonce, bytes calldata _signature) public {
         require(_nonce == nonces[msg.sender], "Invalid nonce");
 
-        // Hash includes Nonce, Chain ID (block.chainid) and target contract address!
+        // Bind to user, amount, nonce, chainId, and THIS contract address
         bytes32 messageHash = keccak256(abi.encodePacked(
-            msg.sender, 
-            _amount, 
-            _nonce, 
-            block.chainid, 
+            msg.sender,
+            _amount,
+            _nonce,
+            block.chainid,
             address(this)
         ));
-        
-        bytes32 ethSignedMessageHash = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", messageHash));
 
-        address recovered = ecrecover(ethSignedMessageHash, _signature);
+        address recovered = messageHash.toEthSignedMessageHash().recover(_signature);
         require(recovered == signer, "Invalid signature");
 
-        nonces[msg.sender] += 1; // Increment nonce to invalidate the signature forever!
+        nonces[msg.sender] += 1; // Invalidate signature forever
         payable(msg.sender).transfer(_amount);
     }
 }
 ```
 
-* **Vulnerable Replays:** In `VulnerableValidator`, if a hard fork occurs (e.g. Ethereum split into ETH and ETC), an attacker can take your valid signature from Ethereum and submit it to the contract on the fork network. The signature spent mapping is clean there, so it will payout again!
-* **Secure Replays:** In `SecureValidator`, we bind the signature hash to the sequential user `_nonce`, `block.chainid`, and the target `address(this)`. It cannot be replayed on other networks, other contracts, or repeated sequentially on the same account.
-
----
-
 <MistakeCallout>
-  **The ecrecover Zero Signature Attack:** In Solidity, `ecrecover` returns the `0x000...000` (zero address) if the signature is invalid or malformed. If your contract doesn't explicitly check `require(recovered != address(0))` and has a default uninitialized signer variable, any junk signature will recover as `address(0)` and pass the authentication check!
+  **The `ecrecover` Zero-Address Trap:** Raw `ecrecover` returns `address(0)` on malformed signatures—if `signer` was ever `address(0)`, any junk bytes would pass! Use OpenZeppelin's `ECDSA.recover` (which reverts on `address(0)`) and check `_signer != address(0)`.
 </MistakeCallout>
 
----
+<AIAgentPlaybook
+  title="Implement EIP-712 Replay-Proof Signatures With AI"
+  prompt="Implement signature verification using OpenZeppelin `EIP712` and `ECDSA` with a per-user `nonces[user]++` mapping. Include `block.chainid` and `address(this)` in the domain separator. Write Foundry tests proving: (1) valid signature succeeds, (2) replaying the same signature reverts."
+  watchFor={[
+    "Check that the AI uses OpenZeppelin `ECDSA.recover` (not raw `ecrecover` without a `!= address(0)` check).",
+    "Verify `nonces[user]` is incremented *before* any external transfer (CEI)."
+  ]}
+  deployChecks={[
+    "Run `forge test` with a replay test that calls the claim function twice with the same signature.",
+    "Confirm your frontend `signTypedData` domain (`name`, `version`, `chainId`, `verifyingContract`) matches the Solidity `EIP712` constructor."
+  ]}
+/>
 
 <LessonChallenge>
-  Trace the variables hashed inside `SecureValidator`. If the target contract `address(this)` was left out of the hash, explain how an attacker could replay your signature to drain funds from a completely different contract address that you deployed on the same network.
+  If you omitted `address(this)` from the signed hash in `SecureValidator`, how could an attacker replay Tejas's signature if you deployed a second copy of the contract on the same chain?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-5/replay-attacks-explained"
+  title="Chapter Check: Signature Replay Protection"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-5"
+  lessonSlug="replay-attacks-explained"
+  questions={[
+    {
+      question: "Which three fields must a signed message include to prevent same-chain, cross-chain, and cross-contract replays?",
+      options: [
+        "Only `msg.sender` and `amount`",
+        "A sequential `nonce`, `block.chainid`, and `address(this)`",
+        "The user's email and timestamp"
+      ],
+      correctIndex: 1,
+      explanation: "The nonce blocks repeats on the same contract, `block.chainid` blocks cross-chain replays, and `address(this)` blocks replays on other contracts.",
+      topic: "Signature Replay"
+    },
+    {
+      question: "Why is raw `ecrecover` dangerous if you don't check `recovered != address(0)`?",
+      options: [
+        "Malformed signatures return `address(0)`, which can bypass checks if `signer` is uninitialized",
+        "`ecrecover` costs 1 million gas",
+        "`ecrecover` leaks the user's private key"
+      ],
+      correctIndex: 0,
+      explanation: "Always use OpenZeppelin's `ECDSA.recover`, which rejects zero-address recoveries and signature malleability.",
+      topic: "Signature Replay"
+    },
+    {
+      question: "What test should you ask Antigravity or Kiro to write for any signature-gated function?",
+      options: [
+        "Only test a valid signature once",
+        "Submit the exact same valid signature a second time and assert it reverts",
+        "Skip signature tests on local Anvil"
+      ],
+      correctIndex: 1,
+      explanation: "A replay test immediately proves your nonce or spent-hash invalidation actually works.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
