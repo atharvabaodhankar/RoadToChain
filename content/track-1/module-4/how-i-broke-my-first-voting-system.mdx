@@ -9,7 +9,7 @@ module: 4
 moduleName: "Evolutionary Voting System"
 lesson: 2
 difficulty: "intermediate"
-estimatedMinutes: 16
+estimatedMinutes: 11
 tags: ["gas", "reverts", "mistake", "loops", "diagram"]
 hasDiagram: true
 hasMistake: true
@@ -20,62 +20,29 @@ heroProjectContribution: "Primary anti-pattern case study that motivates our ent
 
 # How I Broke My First Voting System: A Gas Disaster
 
-Let's address the single most common execution vulnerability in early smart contracts:
+When I launched my first voting contract for a 400-person developer hackathon, everything worked in Hardhat with 5 candidates and 3 test voters.
 
-**Writing a simple, logical loop that behaves beautifully in your test environment, but completely locks up under production load.**
-
-I was building my first "production" smart contract: a decentralized voting system for a local developer hackathon with a few hundred participants. I wanted everything to be perfectly decentralized, transparent, and completely immutable.
-
-But within minutes of opening the polls, users began swarming our support desk. Etherscan showed a sea of red transaction alerts: `Fail [Out of Gas]`. Worse of all, **voters were still charged real Polygon gas fees for their failed attempts.** They were losing real money, their votes weren't registering, and eventually, critical functions became practically unusable due to gas costs—meaning no one could cast a vote or tally the results. 
+Then 400 developers opened the app at once. By vote #200, gas hit $15 on Polygon. By vote #350, MetaMask warned that transactions would fail—and users who forced them through burned real gas only to watch their votes revert with `Out of Gas`. We had to finish tallying the hackathon on a whiteboard.
 
 ---
 
-### 1. The Story: The Sweat in the Corner of the Room
-
-I was sitting in the corner of the hackathon room, sweating profusely, watching our dApp fail in real-time. We had completely bricked the hackathon voting system.
-
-During local testing with Hardhat, I had populated the system with 5 candidates and 3 voters. Everything worked flawlessly. The transactions took milliseconds and cost virtually zero gas. 
-
-But when the hackathon started, over 400 developers rushed to vote at the same time. As the voter list grew, the transaction fees climbed. By the time the 200th vote was cast, casting a new vote cost $15 in Polygon gas. By the 350th vote, MetaMask began throwing warning alerts saying the transaction would fail. 
-
-When users forced the transactions through anyway, they lost their gas fees and the contract state rolled back. The voting was dead, and we had to tally the remaining votes manually on a whiteboard.
-
----
-
-### 2. The Metaphor: The Delivery Truck with a Fixed Tank
-
-To understand why this disaster happens, let's look at the mechanical limit of gas (restricted to a tight 20% of our lesson volume):
-
-Think of a validator processing your transactions as a **delivery truck driver with a fixed fuel tank limit (the Block Gas Limit)** and a **cargo checklist (the loops)**:
-
-* **Short Route (Local Testing):** You ask the driver to deliver 5 packages to candidates. They complete the route instantly, using only 5% of their fuel tank. The operation is safe and cheap.
-* **Infinite Route (Production Load):** You ask the driver to check *every single voter in the entire city* to verify if they have voted before casting a new vote. As the city grows, the driver must visit every door. 
-* **The Crash:** Halfway through the route, the truck's fuel runs completely dry. The driver stops immediately, dumps all the cargo on the road (transaction state reverts), and walks away with your delivery fee anyway.
-* **The Permanent Block:** No matter how much priority fee you offer, a truck cannot carry more fuel than its physical tank size. The route is simply too long.
-
----
-
-### 3. The Visual Loop Limit Diagram
-
-Our frontend represents this transaction path dynamically. Notice how as the voter dynamic array size ($N$) increases, the gas consumption climbs linearly until it hits the hard Block Gas Limit brick wall:
+### 1. Why the Contract Hit a Brick Wall
 
 ```
-  [ Voter registers & calls vote() ]
-                 │
-                 ▼ (Loop execution)
-  [ Iterate voterList (O(N) operations) ]
-                 │
-                 ├───────────────────────────────┐
-                 ▼ (N <= 50)                     ▼ (N >= 800)
-  [ Fits in Block Gas Limit ]         [ Exceeds Block Gas Limit ]
-                 │                               │
-                 ▼ (Success!)                    ▼ (Out of Gas Failure)
-  State written permanently to ledger.    State rolls back, gas fee burned!
+  [ Voter calls vote() ]
+         │
+         ▼
+  [ Loop over voterList (O(N)) ]
+         │
+         ├───────────────────────────┐
+         ▼ (N <= 50)                 ▼ (N >= 800)
+  [ Fits in Block Gas Limit ]   [ Exceeds Block Gas Limit ]
+         │                           │
+         ▼                           ▼
+     Confirmed!               Reverts — gas burned!
 ```
 
-> [!TIP]
-> **VISUAL TRIGGER FOR FRONTEND:**
-> This diagram illustrates the linear complexity bottleneck of dynamic loops. When rendering this in the dApp UI, animate the dynamic growth of $N$. As $N$ exceeds the safety margin, transition the signal path from a green success node to a flashing red revert node representing the block gas threshold.
+Every block has a hard **Block Gas Limit** (~30M gas on Ethereum). Inside an unbounded loop, each `SLOAD` costs 100–2,100 gas. Once `N` grows large enough, **no amount of gas fee can make the transaction fit in a block**.
 
 <LessonImage
   src="/images/track-1/gas_disaster_antipatterns_1780577437441.png"
@@ -83,107 +50,104 @@ Our frontend represents this transaction path dynamically. Notice how as the vot
   caption="Iterating over unbounded dynamic arrays inside write functions causes gas consumption to grow linearly until it hits the Block Gas Limit, bricking the contract."
 />
 
----
-
-### 4. Technical Explanation: The Physics of Block Gas Limits & Mappings
-
-Let's dive into the technical execution mechanics (forming 80% of our content) to understand the physics of gas in Solidity.
-
-#### 1. The Block Gas Limit Brick Wall
-Every block on an EVM chain has a **Block Gas Limit** (currently around 30 million gas on Ethereum mainnet). This is the maximum amount of gas that *all* transactions included in a single block are allowed to consume combined.
-
-This is a physical consensus constraint. It exists to ensure that blocks remain small enough for standard consumer hardware nodes to process quickly, preventing centralization. If a single transaction tries to consume more than the block gas limit, **it is mathematically impossible to include it in a block.** The network will reject it instantly.
-
-#### 2. The Linear Cost of Loops (O(N) Complexity)
-Let's look at the vulnerable code that triggered our hackathon disaster:
-
-```solidity
-// ❌ THE ANTI-PATTERN CODE — DO NOT USE IN PRODUCTION!
-contract BrokenVoting {
-    struct Candidate {
-        string name;
-        uint256 voteCount;
-    }
-
-    Candidate[] public candidates;
-    mapping(address => bool) public hasVoted;
-    address[] public voterList; // Dynamic array that grows forever
-
-    // Unbounded loop! Iterates over every voter to tally results
-    function getTotalVoters() public view returns (uint256) {
-        uint256 total = 0;
-        for (uint256 i = 0; i < voterList.length; i++) {
-            total++; // SLOAD instruction executed inside a loop!
-        }
-        return total;
-    }
-}
-```
-
-Every time the EVM runs `voterList.length` inside a loop, it executes an `SLOAD` (State Load) opcode. Reading from state storage inside a loop is a massive gas drain:
-* Reading a cold storage slot for the first time in a transaction costs **2,100 gas**.
-* Reading it subsequently costs **100 gas**.
-
-As `voterList` grows to 800 addresses, the EVM must perform 800 loop iterations, loading addresses from disk, executing comparisons, and shifting stack pointers. The gas cost scales linearly ($O(N)$) with the number of voters. Once $N$ is large enough, the gas needed for that loop exceeds the Block Gas Limit. The function is locked forever.
-
----
+<RealityCheck>
+  Many beginners assume `view` functions are always free. They are only free when called *externally* by a user client—when called *internally* by another contract during a write transaction, they **cost full gas**.
+</RealityCheck>
 
 <RealityCheck>
-  Many beginners assume that `view` functions are always free to execute. While `view` calls are free when called *externally* by a user client (because they run locally on an RPC node), they **cost full transaction gas** when called *internally* by another smart contract during write execution. Never run heavy array iterations inside any helper function that write operations rely on.
+  Unbounded loops in write functions are a Denial-of-Service vulnerability: an attacker can spam dummy entries until legitimate users can never execute the function again.
 </RealityCheck>
 
 ---
 
-#### 3. The Scale-Safe Fix: Constant Time O(1) Design
-To resolve the disaster, we must design contracts where execution costs are independent of the number of users ($O(1)$ constant time). We replace the array loops entirely with **constant-time lookup mappings** and **off-chain indexing**:
+### 2. The Scale-Safe O(1) Fix
 
 ```solidity
 // ✅ THE SCALE-SAFE ARCHITECTURE
 contract ScalableVoting {
-    // 1. Keep strings off-chain! Reference candidates via bytes32 identifiers
     mapping(bytes32 => uint256) public votesReceived;
-    
-    // 2. O(1) verification mappings - no arrays to loop!
     mapping(address => bool) public hasVoted;
-    
-    // 3. Keep a simple counter to track total voters - no loops needed!
     uint256 public totalVotersCount;
 
-    // Emitting events is cheap and allows indexers to sync voter counts
     event VoteCast(address indexed voter, bytes32 indexed candidateId);
 
     function vote(bytes32 _candidateId) public {
         require(!hasVoted[msg.sender], "Already voted");
-        
+
         hasVoted[msg.sender] = true;
         votesReceived[_candidateId] += 1;
-        totalVotersCount += 1; // Constant time increment!
+        totalVotersCount += 1;
 
         emit VoteCast(msg.sender, _candidateId);
     }
 }
 ```
 
-##### Why is this scale-safe?
-* **Zero Loops:** The `vote` function executes in exact constant time ($O(1)$) regardless of whether 10 or 10,000,000 people have voted. The gas cost remains completely flat.
-* **Strings Removed:** Candidate names are stored in a cheap Web2 Firebase database or indexed in a Subgraph mapping bytes32 IDs to strings.
-* **Rich Queries Indexed:** Total voters and chronological vote feeds are read instantly via **The Graph** by listening to the `VoteCast` events, saving validators from ever having to do search lookups.
-
----
-
-<RealityCheck>
-  In high-throughput smart contracts, iterating over dynamic arrays inside write operations is a critical vulnerability. An attacker can intentionally register thousands of junk records, inflating the array size until the function hits the block gas limit and can never be executed again (Denial of Service).
-</RealityCheck>
-
----
+- **Zero loops:** Gas is identical for voter #1 and voter #10,000,000.
+- **No on-chain strings:** Candidate names live off-chain mapped to `bytes32` IDs.
+- **Event-driven UI:** Frontends and indexers listen to `VoteCast` for history.
 
 <MistakeCallout>
-  **The Off-Chain Indexing Blindspot:**
-  Solidity is built for verification, not search. Trying to query and filter historical transactions inside your Solidity contract is a design flaw. Always emit lightweight events (`event`) and offload complex queries to decentralized subgraphs or synced Web2 read caches.
+  **The Off-Chain Indexing Blindspot:** Solidity is for verification, not search. Emit lightweight events for dashboards and keep contract state strictly `O(1)`.
 </MistakeCallout>
 
----
+<AIAgentPlaybook
+  title="Refactor O(N) Loops to O(1) Mappings With AI"
+  prompt="Audit this Solidity contract for any O(N) loops over user-growable arrays. Replace them with O(1) mappings, running counters (`totalVotersCount`), and indexed events. Add a Foundry test verifying `vote()` gas stays constant at 10 vs 1,000 voters."
+  watchFor={[
+    "Check that the AI didn't replace one loop with another hidden loop inside a modifier or helper.",
+    "Verify candidate names or descriptions aren't still stored as `string` in contract state."
+  ]}
+  deployChecks={[
+    "Run `forge test --gas-report` and confirm `min` and `max` gas for `vote()` are nearly identical.",
+    "Verify your frontend reads candidate metadata off-chain and logs via `VoteCast` events."
+  ]}
+/>
 
 <LessonChallenge>
-  Analyze the `ScalableVoting` code above. Identify the gas cost difference between storing a name as `string` vs referencing it as `bytes32`. Why does the `totalVotersCount` state variable eliminate the need for an array length loop?
+  Compare `ScalableVoting` to `NaiveVoting`: why does `totalVotersCount += 1` completely eliminate the need to store `address[] voterList` on-chain?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-4/how-i-broke-my-first-voting-system"
+  title="Chapter Check: Gas Disasters & O(1)"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-4"
+  lessonSlug="how-i-broke-my-first-voting-system"
+  questions={[
+    {
+      question: "What happens when a single transaction requires more gas than the network's Block Gas Limit?",
+      options: [
+        "It splits across two blocks automatically",
+        "It is impossible to include in a block—the transaction reverts and burns gas",
+        "The validator pays the extra gas"
+      ],
+      correctIndex: 1,
+      explanation: "A transaction must fit inside one block's gas limit. Exceeding it permanently bricks that function.",
+      topic: "Block Gas Limit"
+    },
+    {
+      question: "In `ScalableVoting`, how do you know how many people voted without looping over an array?",
+      options: [
+        "Maintain a `uint256 public totalVotersCount` counter incremented in O(1) time on each vote",
+        "Call `mapping.length`",
+        "Store every voter in a `string`"
+      ],
+      correctIndex: 0,
+      explanation: "A simple `uint256` counter gives you instant O(1) reads with flat gas.",
+      topic: "O(1) Design"
+    },
+    {
+      question: "When asking Antigravity or Kiro to prove a contract has no O(N) gas scaling, what should `forge test --gas-report` show?",
+      options: [
+        "Gas grows by 50% after 500 users",
+        "`min` and `max` gas for `vote()` remain flat regardless of total voter count",
+        "Gas is 0"
+      ],
+      correctIndex: 1,
+      explanation: "Flat min/max gas across small and large states proves O(1) execution.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

@@ -8,7 +8,7 @@ module: 4
 moduleName: "Evolutionary Voting System"
 lesson: 4
 difficulty: "intermediate"
-estimatedMinutes: 14
+estimatedMinutes: 10
 tags: ["gas", "packing", "optimization"]
 hasDiagram: true
 hasMistake: false
@@ -19,31 +19,7 @@ heroProjectContribution: "Final optimized version of our capstone voting contrac
 
 # Optimizing Smart Contract Storage: The Swiss Clock
 
-Let's address the final architectural phase of our Evolutionary Voting System:
-
-We started with a naive contract that stored strings, looped over voter arrays, and triggered out-of-gas errors. We discovered that a PostgreSQL mindset leads to a frozen ledger. We realized that blockchain is not a database, but a trust primitive.
-
-Now, we are ready to write the **production-grade version** of our contract. 
-
-I genuinely felt a huge sense of relief when I completed this final refactoring pass early on. By discarding the loose variables, packaging storage slots, and shifting query indices off-chain, we dropped transaction gas consumption by over 85%!
-
-To write production-ready Solidity, you must learn to model your contract like a **precision Swiss clock**.
-
----
-
-### 1. The Metaphor: The Precision Swiss Clockwork
-
-Imagine the internal mechanics of a high-end luxury clock:
-* **The Naive System (The Plastic Gearbox):** You build a clock using thick, loose plastic gears. It takes up a massive amount of case space, requires a heavy spring to turn, and grinds to a halt if you try to make it run faster.
-* **The Optimized System (The Jewel Movement):** A Swiss watchmaker carves tiny, precise gold gears, fits them together with zero gaps, and mounts them on ruby pivot bearings. The mechanism occupies a fraction of the space, turns with a microscopic touch of energy, and runs flawlessly for decades.
-
-Optimizing your storage slot layout, replacing dynamic variables with 32-byte hashes, and grouping types sequentially is the watchmaking of Solidity engineering.
-
----
-
-<RealityCheck>
-  Every single state variable write (SSTORE) in Solidity costs between 5,000 and 20,000 gas. If your contract reads or writes variables inefficiently inside a loop, it will bleed user capital on every transaction. In production, gas optimization is not just a game; it is a **mandatory security discipline** to prevent block exhaust attacks.
-</RealityCheck>
+We started Module 4 with a naive voting contract that stored `string` names, looped over `address[]`, and bricked under real load. By packing storage slots, using `bytes32` IDs, and moving queries to events, I cut gas consumption on that contract by **over 85%**.
 
 <LessonImage
   src="/images/track-1/storage_slot_packing.png"
@@ -51,45 +27,38 @@ Optimizing your storage slot layout, replacing dynamic variables with 32-byte ha
   caption="Packing struct variables sequentially to fit within single 32-byte slots reduces on-chain storage SSTORE operations, saving up to 50% in transaction gas fees."
 />
 
+<RealityCheck>
+  Every `SSTORE` costs 5,000–20,000 gas. Packing adjacent fields into a single 32-byte slot isn't micro-optimization—it's how you keep user fees affordable and avoid block gas limits.
+</RealityCheck>
+
 ---
 
-### 2. The Optimized Code: The Production Standard
-
-Here is the final, fully optimized, production-ready version of our Evolutionary Voting contract:
+### 1. The Production-Grade `OptimizedVoting`
 
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.20;
 
-// ✅ THE PRODUCTION-GRADE IMPLEMENTATION
 contract OptimizedVoting {
-    // 1. Pack Struct sequential variables to squeeze into 1 storage slot!
+    // 1. Packed into ONE 32-byte slot (31 bytes + 1 byte)
     struct Candidate {
-        uint248 voteCount; // 31 bytes (Slot 0 - Packed!)
-        bool isActive;      // 1 byte  (Slot 0 - Packed!)
+        uint248 voteCount;
+        bool isActive;
     }
 
-    // 2. Remove strings! Reference candidates via 32-byte unique hash keys
+    // 2. bytes32 IDs instead of on-chain strings
     mapping(bytes32 => Candidate) public candidates;
-    
-    // 3. Constant-time O(1) voting validation mapping
     mapping(address => bool) public hasVoted;
-    
-    // 4. Lightweight counter eliminates loops entirely!
     uint256 public totalVotersCount;
 
     error AlreadyVoted();
     error CandidateNotActive();
 
-    // Broadcasts historical feeds cheap to off-chain subgraphs
     event VoteCast(address indexed voter, bytes32 indexed candidateId);
     event CandidateRegistered(bytes32 indexed candidateId);
 
     function registerCandidate(bytes32 _candidateId) public {
-        candidates[_candidateId] = Candidate({
-            voteCount: 0,
-            isActive: true
-        });
+        candidates[_candidateId] = Candidate({ voteCount: 0, isActive: true });
         emit CandidateRegistered(_candidateId);
     }
 
@@ -98,22 +67,76 @@ contract OptimizedVoting {
         if (!candidates[_candidateId].isActive) revert CandidateNotActive();
 
         hasVoted[msg.sender] = true;
-        candidates[_candidateId].voteCount += 1; // Constant time write!
-        totalVotersCount += 1; // Constant time increment!
+        candidates[_candidateId].voteCount += 1;
+        totalVotersCount += 1;
 
         emit VoteCast(msg.sender, _candidateId);
     }
 }
 ```
 
-#### Why is this precision clockwork?
-1. **Packed Struct:** `uint248` takes 31 bytes, and `bool` takes 1 byte. The compiler packs them sequentially into a single 32-byte storage slot (Slot 0). Initializing a candidate takes exactly **one SSTORE** call instead of two!
-2. **`bytes32 _candidateId`:** We replaced dynamic `string` names with 32-byte cryptographic identifier hashes. The strings are stored off-chain in a Web2 database or in a Subgraph registry mapping candidate hashes to names.
-3. **No loops:** We deleted `address[] voterList` and the unbounded loop. We check authorization using the O(1) `hasVoted` mapping and track total participants using the simple `totalVotersCount` counter.
-4. **Megaphone Events:** We emit `VoteCast` events so off-chain indexes can sync and display real-time chronological feeds to our website dashboard instantly.
+Why this works at any scale:
+- **1-slot `Candidate`:** `uint248` (31B) + `bool` (1B) = 32B -> single `SSTORE`.
+- **O(1) everywhere:** No loops, no dynamic voter array.
+- **Custom errors:** Cheaper deployment and revert gas than string messages.
 
----
+<AIAgentPlaybook
+  title="Run a Gas-Optimization Pass With Your AI Agent"
+  prompt="Optimize this Solidity contract's storage layout: pack adjacent struct fields into 32-byte slots, replace on-chain `string` identifiers with `bytes32`, replace `require(..., 'string')` with custom `error`s, and eliminate any unbounded loops. Show `forge test --gas-report` before and after."
+  watchFor={[
+    "Make sure shrinking integer types (like `uint248` or `uint64`) won't overflow in your use case.",
+    "Verify you didn't break frontend/ABI compatibility without updating your TypeScript ABI."
+  ]}
+  deployChecks={[
+    "Run `forge inspect <Contract> storage-layout --pretty` to confirm zero wasted slots.",
+    "Run `forge test --gas-report` to verify real gas savings."
+  ]}
+/>
 
 <LessonChallenge>
-  Analyze the gas cost difference between `NaiveVoting` and `OptimizedVoting` when 1,000 votes have been cast. Why does the gas cost of calling `vote` in the optimized version remain exactly the same for the 1st voter and the 1,000th voter, while the naive version's cost increases with every vote?
+  Compare `NaiveVoting` vs `OptimizedVoting` at 1,000 votes: why does `vote()` in `OptimizedVoting` cost the exact same gas for voter #1 and voter #1,000?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-4/optimizing-smart-contract-storage"
+  title="Module 4 Mastery Check: Scalable Web3 Architecture"
+  scope="module"
+  trackSlug="track-1"
+  moduleSlug="module-4"
+  lessonSlug="optimizing-smart-contract-storage"
+  questions={[
+    {
+      question: "In `OptimizedVoting`, why do `uint248 voteCount` and `bool isActive` fit into a single storage slot?",
+      options: [
+        "31 bytes + 1 byte = 32 bytes, matching the EVM's 32-byte slot width",
+        "Solidity always ignores `bool` size",
+        "Because `Candidate` is stored in `memory`"
+      ],
+      correctIndex: 0,
+      explanation: "Sequential fields totaling <= 32 bytes are packed into one slot, cutting `SSTORE` costs in half.",
+      topic: "Storage Packing"
+    },
+    {
+      question: "Why does `OptimizedVoting` use `bytes32 _candidateId` instead of `string _name`?",
+      options: [
+        "`bytes32` fits in one slot and keeps names/bios off-chain where storage is cheap",
+        "Solidity cannot pass `string` into functions",
+        "`bytes32` encrypts the candidate name"
+      ],
+      correctIndex: 0,
+      explanation: "Off-chain metadata mapped to a 32-byte ID avoids paying 20,000 gas per 32 bytes of text.",
+      topic: "Hybrid Architecture"
+    },
+    {
+      question: "After asking your AI agent to pack a struct, which Foundry command confirms the exact slot layout?",
+      options: [
+        "`forge inspect <Contract> storage-layout --pretty`",
+        "`forge fmt`",
+        "`cast balance`"
+      ],
+      correctIndex: 0,
+      explanation: "`forge inspect ... storage-layout` shows every variable's slot and byte offset.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

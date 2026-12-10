@@ -9,7 +9,7 @@ module: 4
 moduleName: "Evolutionary Voting System"
 lesson: 3
 difficulty: "advanced"
-estimatedMinutes: 15
+estimatedMinutes: 10
 tags: ["hybrid", "storage", "gas", "database"]
 hasDiagram: true
 hasMistake: true
@@ -20,51 +20,9 @@ heroProjectContribution: "Core architectural pattern utilized in the capstone Pr
 
 # Blockchain is NOT Your Database: Gas Cost & Storage Mistakes
 
-Let's begin with the ultimate Solidity developer trap:
+When I designed my first dApp, I tried to store user bios, blog posts, and a 10 KB profile image directly in Solidity state. In MetaMask, that single upload asked for **0.25 ETH (~$500)** in gas.
 
-**Assuming that because you can store a variable in a contract, you should.**
-
-When I designed my first Web3 dApp, I treated my smart contract like a standard PostgreSQL database. I thought: *Awesome! I'll store the user's profile pictures, their bios, their full blog posts, and their string usernames directly inside a Solidity struct! Everything is decentralized, safe, and immutable!*
-
-My app worked beautifully in local Hardhat testing. But when I tried to deploy it on a live network under real load, my transactions started reverting, gas fees went vertical, and my users abandoned the platform. 
-
----
-
-### 1. The Confusion: The $500 Profile Picture
-
-In Web2, storing a 10KB string in a database costs a tiny fraction of a cent. If you use PostgreSQL or MongoDB, you don't even think about the byte size of a username.
-
-So when I tried to upload a simple 10KB profile image avatar into my contract state, I was expecting a fraction of a penny in fees.
-
-Instead, my MetaMask popup showed a transaction fee of **over 0.25 ETH (about $500 at the time)**.
-
-"Wait, what?" I muttered. "Did I write an infinite loop? Is the gas price spiking?"
-
-No. The gas price was normal. I had simply hit the physics engine of decentralized storage. Every single byte chiseled into contract state must be copied and stored on tens of thousands of active validator nodes worldwide forever. You aren't renting a small hard drive; you are buying a permanent spot in global consensus memory.
-
----
-
-### 2. The Metaphor: The Safe Deposit Box
-
-Imagine you run a logistics company and want to record your cargo manifest.
-
-If you try to store all your actual heavy cardboard shipping boxes, the delivery trucks, and giant employee paper records inside a **bank safe deposit box (the Blockchain)**:
-* You will run out of space in seconds.
-* The vault storage fees will bankrupt you.
-* To check if a specific package is loaded, you have to drive to the bank, open the box, and manually shuffle through physical papers.
-
-Instead, the correct hybrid architecture is:
-1. You keep the heavy cargo boxes in your **off-site warehouse (IPFS)**.
-2. You write the shipping logs, employee profiles, and routing tables on your **office computer (Firebase/PostgreSQL)** for fast search.
-3. You take the **cryptographic seal hash (SHA-256 fingerprint)** of the shipping manifest, print it on a tiny slip of paper, and put *only* that slip of paper inside the **bank safe deposit box (the Blockchain)**.
-
-If anyone tries to tamper with the cargo in your warehouse or change the logs on your office computer, the signature hashes won't match the slip of paper in the bank vault. You get 100% security at virtually zero cost.
-
----
-
-<RealityCheck>
-  "Fully decentralized" does not mean storing everything on-chain. Storing strings, descriptions, or heavy structs in Solidity is a production anti-pattern. If a state does not require mathematical consensus, double-spend protection, or absolute validation rules, it does not belong in a smart contract.
-</RealityCheck>
+Every byte written via `SSTORE` is replicated across thousands of validator nodes forever: **20,000 gas per 32-byte slot**. A 1,000-character bio eats ~32 slots = **640,000 gas**.
 
 <LessonImage
   src="/images/track-1/blockchain_not_database_1780577385959.png"
@@ -72,98 +30,91 @@ If anyone tries to tamper with the cargo in your warehouse or change the logs on
   caption="Storing raw files or dynamic arrays on-chain wastes massive gas; the correct pattern stores data on IPFS/Web2 and registers only a 32-byte cryptographic hash proof on-chain."
 />
 
----
-
-### 3. Technical Explanation: The Cost of an SSTORE
-
-To understand why on-chain storage is so expensive, we have to look at how the EVM charges gas for writes.
-
-In the EVM, the opcode used to write to state is called `SSTORE` (Store State).
-
-* **Storage Slot System:** The EVM allocates storage in 32-byte chunks (slots).
-* **The SSTORE Toll:**
-  * Writing a value to a storage slot for the first time (changing a slot from `0` to a non-zero value) costs **20,000 gas**.
-  * Modifying an existing storage slot costs **5,000 gas**.
-  * Storing a 256-bit integer (like a token balance) fits in one slot (20,000 gas).
-  * Storing a long string (like a username or blog post) requires multiple dynamic slots, costing 20,000 gas for *every 32 bytes* of text!
-
-If you store a 1,000-character bio:
-```
-1000 bytes / 32 bytes per slot ≈ 32 slots
-32 slots * 20,000 gas per slot = 640,000 gas!
-```
-At a modest 50 gwei gas price, that single string write costs over $25. If the network gets congested, it scales to hundreds of dollars.
-
----
-
-<MistakeCallout>
-  **The Dynamic Array Ticking Time Bomb:**
-  A common beginner pattern is trying to filter and query state inside a smart contract using a dynamic array. Developers write a function that loops over all items to find ones matching a criteria. Since Solidity does not have database indexes, this loop is an O(N) operation. Under real load, the array grows, the loop gas cost climbs, and eventually, the transaction hits the Block Gas Limit—rendering critical functions practically unusable due to gas costs!
-</MistakeCallout>
-
----
-
-### 4. Technical Explanation: The Hash Proof Solution
-
-How do we build a secure system if we can't write our data to the blockchain?
-
-We use **cryptographic hashing**.
-
-A hash function (like SHA-256 or Keccak-256) takes an input of *any* size (a 10KB profile image, a 10MB PDF, or a 1GB video) and compresses it into a fixed **32-byte hex fingerprint**:
-
-```
-Keccak256("10MB PDF File Data...") = 0x8fa3f8...
-```
-
-Instead of sending the heavy file to your contract, you write a hybrid workflow:
-
-```
-           [ Client Uploads 10MB PDF Document ]
-                           │
-                           ▼ (Browser-side hashing)
-             1. Calculate SHA-256 Hash -> 32 Bytes Hex
-                           │
-             ┌─────────────┴────────────────────────────────┐
-             ▼ (Upload File)                                ▼ (Submit Proof Tx)
- 2. Send PDF to IPFS Gateway                      3. Call Smart Contract:
-             │                                       `registerProof(0x8fa3f8...)`
-             ▼                                              │
- 4. IPFS Returns CID -> "QmXyZ..."                          ▼
-             │                                4. EVM Writes 32-Byte Hash
-             ▼                                   to Storage (20k Gas!)
- 5. Write Metadata JSON to DB                               │
-    { "cid": "QmXyZ", "hash": "0x8fa3f8" }                   ▼
-                                              5. Emit Event: `ProofRegistered`
-```
-
-By hashing the file inside the browser *before* sending the transaction, your transaction payload remains exactly 32 bytes. The gas fee is cheap, flat, and completely predictable.
-
-If anyone modifies a single pixel of the PDF on IPFS, their hash will change, immediately violating the immutable proof chiseled on-chain!
-
----
-
 <RealityCheck>
-  **The Query Fallacy:**
-  Do not design your Solidity contracts to support rich search queries. You cannot easily run sorting, search, or filtering logic inside Solidity without exhausting gas. Instead, emit **Solidity Events** whenever state changes, and use an off-chain indexing service like **The Graph** to compile those events into a searchable GraphQL database.
+  "Decentralized" does not mean putting every byte on Ethereum. Store heavy files on IPFS/S3, keep searchable metadata in Postgres, and put **only a 32-byte `bytes32` hash proof** on-chain.
 </RealityCheck>
 
 ---
 
-### 5. The Reality: The Off-Chain Sync
+### 1. The Hybrid Hash-Proof Architecture
 
-In production, your dApp's frontend should almost *never* read descriptive state directly from an Ethereum RPC node.
+```
+[ 10 MB PDF ] ──► Browser hashes (SHA-256 / Keccak-256) ──► 32-byte fingerprint
+      │                                                           │
+      ▼                                                           ▼
+[ Upload to IPFS ]                                  [ registerProof(bytes32 hash) ]
+      │                                                   (1 SSTORE = 20,000 gas!)
+      ▼                                                           │
+[ Save CID + metadata in Postgres ] ◄──── Emit ProofRegistered ───┘
+```
 
-Reading raw state directly from the chain to populate a UI:
-1. Causes high latency (waiting seconds for RPC node roundtrips).
-2. Rate-limits your servers.
-3. Fails when filters or pagination are required.
+If anyone alters a single pixel of the file on IPFS or a row in Postgres, its hash no longer matches the 32-byte fingerprint locked on-chain.
 
-The reality is that **95% of Web3 production dApps read from an off-chain SQL cache or indexing subgraph**, fallback-checking the blockchain directly *only* when validating cryptographic proofs or signing transactions.
+<MistakeCallout>
+  **The Off-Chain Indexing Blindspot:** Don't build search, sorting, or pagination inside Solidity. Emit events and query an off-chain database or subgraph; hit the chain only to verify proofs or sign transactions.
+</MistakeCallout>
 
-Your smart contract is not a database. It is a secure, decentralized referee that validates the state, leaving the heavy lifting of storage and indexing to the off-chain stack.
+<RealityCheck>
+  **The Query Fallacy:** You cannot run sorting, full-text search, or filtering inside Solidity without exhausting gas. Emit lightweight events whenever state changes, and let an off-chain indexer or Postgres cache serve fast queries.
+</RealityCheck>
 
----
+<AIAgentPlaybook
+  title="Split On-Chain Proofs From Off-Chain Data With AI"
+  prompt="Refactor this feature using a hybrid architecture: store the file/JSON off-chain (IPFS/Postgres) and write a minimal Solidity contract `ProofRegistry` that stores only `mapping(bytes32 => address) public proofOwner` and emits `ProofRegistered(bytes32 indexed hash, address indexed owner, uint256 timestamp)`. Include a Foundry test."
+  watchFor={[
+    "Make sure the AI didn't sneak `string ipfsUrl` or `string metadata` into contract storage when `bytes32` + an event works.",
+    "Check that duplicate proof registration is handled intentionally (revert or allow)."
+  ]}
+  deployChecks={[
+    "Run `forge test --gas-report` and confirm `registerProof` uses ~45k–50k gas total, regardless of file size.",
+    "Verify your frontend computes the exact same hash algorithm (Keccak-256 or SHA-256) as your verification UI."
+  ]}
+/>
 
 <LessonChallenge>
-  Analyze an NFT project like Bored Ape Yacht Club. Look at its smart contract on Etherscan. Does it store the actual ape image bytes on-chain? Search for the `tokenURI(uint256)` function and identify what kind of URL format it returns.
+  Inspect an NFT contract like Bored Ape Yacht Club on Etherscan: does it store the actual image bytes on-chain, or does `tokenURI(uint256)` return an `ipfs://` pointer?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-4/blockchain-is-not-your-database"
+  title="Chapter Check: Hybrid Storage Architecture"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-4"
+  lessonSlug="blockchain-is-not-your-database"
+  questions={[
+    {
+      question: "How much does it cost to store a 10 MB PDF proof on-chain using the hybrid hash pattern?",
+      options: [
+        "10 MB worth of SSTORE slots (thousands of dollars)",
+        "Only 1 storage slot (~20,000 gas) for the 32-byte cryptographic hash, regardless of file size",
+        "Zero gas"
+      ],
+      correctIndex: 1,
+      explanation: "A cryptographic hash compresses any file size into 32 bytes, keeping on-chain gas flat and tiny.",
+      topic: "Hybrid Architecture"
+    },
+    {
+      question: "If someone alters one word in an off-chain document whose hash is registered on-chain, what happens?",
+      options: [
+        "The hash changes completely and no longer matches the on-chain proof",
+        "The blockchain updates the hash automatically",
+        "Nothing—hashes ignore small edits"
+      ],
+      correctIndex: 0,
+      explanation: "Cryptographic hashes are collision-resistant and avalanche-sensitive: a 1-bit change produces a completely different 32-byte hash.",
+      topic: "Hybrid Architecture"
+    },
+    {
+      question: "Where should fast search, filtering, and pagination live in a production Web3 app?",
+      options: [
+        "Inside a Solidity `for` loop",
+        "In an off-chain SQL/indexer cache fed by contract events",
+        "Inside MetaMask"
+      ],
+      correctIndex: 1,
+      explanation: "Off-chain indexers and Postgres give instant queries while the blockchain remains the source of truth for proofs.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

@@ -8,7 +8,7 @@ module: 4
 moduleName: "Evolutionary Voting System"
 lesson: 1
 difficulty: "beginner"
-estimatedMinutes: 12
+estimatedMinutes: 9
 tags: ["architecture", "voting", "project"]
 hasDiagram: true
 hasMistake: false
@@ -19,30 +19,9 @@ heroProjectContribution: "Initial implementation of the naive voting contract th
 
 # Building First Voting System: The Cardboard Shelf
 
-Let's start with a classic feeling of builder success:
+When I built my first decentralized voting system in Remix, I felt like a genius. I stored candidate `string` names in a `Candidate[]` array, pushed voters to `address[] voterRegistry`, and wrote a `for` loop to tally votes.
 
-You are sitting in Remix. You want to build a decentralized voting system. You think: *Solidity struct is easy! I'll store candidates as a struct with a string name and a uint256 vote count, and put them inside a candidate array. Then I'll iterate through them when someone wants to see the winner. Simple, clear, and perfectly readable!*
-
-I genuinely felt like a genius when I wrote this exact architecture early on. My test suite with 3 candidates and 5 votes completed in milliseconds, consuming virtually zero mock gas. 
-
-The hard reality is that **writing code that compiles is easy; writing code that remains secure and runnable under production scale is the actual challenge.**
-
----
-
-### 1. The Metaphor: The Cardboard Bookshelf
-
-To understand why this simple design represents an architectural hazard, imagine building a bookshelf:
-* **The Shelf (Naive Struct Array):** You buy a light, cheap corrugated cardboard bookshelf. You place 5 paperbacks on it. It holds them beautifully, looks neat in your room, and cost you almost nothing to set up.
-* **The Production Weight (Scale):** A giant delivery truck backs up to your house and unloads a complete 30-volume heavy leather encyclopedia. You stack the volumes on the cardboard shelf.
-* **The Collapse:** With a loud rip, the cardboard bends, tears, and the entire shelf collapses into a heap of rubble. 
-
-In Solidity, dynamic arrays and heavy on-chain strings are that cardboard shelf. They hold light local test data beautifully, but buckle and collapse under real-world load.
-
----
-
-<RealityCheck>
-  A clean, green local test suite (like Hardhat or Foundry running on a local hardhat node) is **not a production validation**. Local nodes run with infinite gas ceilings and zero network latency. If you validate your contracts strictly based on "it worked in local testing," you are setting yourself up for live network disaster!
-</RealityCheck>
+With 3 candidates and 5 test votes, it ran in milliseconds. I didn't realize I had built a **cardboard bookshelf** that would collapse the moment real users showed up.
 
 <LessonImage
   src="/images/track-1/voting_system_architecture_1780577426517.png"
@@ -50,17 +29,19 @@ In Solidity, dynamic arrays and heavy on-chain strings are that cardboard shelf.
   caption="The architecture maps the naive setup where voting logic, voter registry, and candidate stats live in unified, unbounded storage structures."
 />
 
+<RealityCheck>
+  A green local Hardhat or Foundry test suite with 3 users is **not** scale validation. Local nodes have huge gas ceilings and zero network contention.
+</RealityCheck>
+
 ---
 
-### 2. The Naive Code: The Ticking Time Bomb
-
-Let's look at the exact code of our naive, first-version voting system. This code compiles cleanly and works perfectly for a small test group:
+### 1. The Naive Code (What Not to Ship)
 
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.20;
 
-// ❌ THE INITIAL NAIVE IMPLEMENTATION — FOR EDUCATIONAL MISTAKE STUDIES ONLY!
+// ❌ NAIVE V1 — Breaks under real voter scale
 contract NaiveVoting {
     struct Candidate {
         string name; // Gas hazard: storing strings on-chain
@@ -69,13 +50,10 @@ contract NaiveVoting {
 
     Candidate[] public candidates;
     mapping(address => bool) public hasVoted;
-    address[] public voterRegistry; // Loop hazard: tracking voter list on-chain
+    address[] public voterRegistry; // Unbounded array hazard
 
     function addCandidate(string memory _name) public {
-        candidates.push(Candidate({
-            name: _name,
-            voteCount: 0
-        }));
+        candidates.push(Candidate({ name: _name, voteCount: 0 }));
     }
 
     function vote(uint256 _candidateIndex) public {
@@ -84,10 +62,10 @@ contract NaiveVoting {
 
         hasVoted[msg.sender] = true;
         candidates[_candidateIndex].voteCount += 1;
-        voterRegistry.push(msg.sender); // Appends address to register
+        voterRegistry.push(msg.sender);
     }
 
-    // ❌ DANGER: Dynamic loop that traverses the array to count totals
+    // ❌ DANGER: O(N) loop over voterRegistry
     function tallyTotalVotes() public view returns (uint256) {
         uint256 total = 0;
         for (uint256 i = 0; i < voterRegistry.length; i++) {
@@ -98,27 +76,72 @@ contract NaiveVoting {
 }
 ```
 
-Can you trace why this code compiles but represents a major hazard?
-1. **`string name`:** Storing candidate names directly inside state arrays requires dynamic memory expansion opcodes, draining users' gas.
-2. **`voterRegistry.push`:** Appending to a dynamic list scales state writes sequentially.
-3. **`tallyTotalVotes` Loop:** The `for` loop iterates O(N) over `voterRegistry`. When 1,000 users have voted, this check will hit the block gas limit, permanently freezing the total count query!
-
----
+Why this breaks in production:
+1. **`string name`:** Storing text on-chain burns extra 32-byte slots.
+2. **`voterRegistry.push`:** Appends forever with no upper bound.
+3. **`tallyTotalVotes` loop:** Scales linearly `O(N)` until it hits the block gas limit.
 
 <MistakeCallout>
-  **The View Loop Trap:** Many beginners assume that since `tallyTotalVotes` is a `view` function, the loop has no gas cost. While external client calls are free, if another *write* transaction inside your system ever calls `tallyTotalVotes` internally during state updates, it will charge the full loop execution gas fee, bricking the transaction!
+  **The View Loop Trap:** Even though `tallyTotalVotes` is `view` (free when called from a frontend), if any *write* function ever calls it internally, that transaction pays full gas for every loop iteration.
 </MistakeCallout>
 
----
-
-### 3. Summary of Naive Hazards
-
-* **O(N) Scaling:** The cost to execute queries scales linearly with the number of participants.
-* **On-Chain Text Storing:** Wastes precious storage slots.
-* **Unbounded State Mutations:** Increases gas overhead on every transaction.
-
----
+<AIAgentPlaybook
+  title="Stress-Test Your Prototype With Your AI Agent"
+  prompt="Write a Foundry stress test for `NaiveVoting` that simulates 1,000 voters calling `vote()` and then calls `tallyTotalVotes()`. Measure the gas used at 10 voters vs 1,000 voters using `gasleft()` and flag any O(N) scaling."
+  watchFor={[
+    "Don't stop at a 2-voter happy-path test—always ask the AI to test at 500–1,000+ entries.",
+    "Check for `string` storage fields that could be `bytes32` IDs or off-chain metadata."
+  ]}
+  deployChecks={[
+    "Run `forge test --gas-report` and inspect max gas across your stress test.",
+    "Never deploy a contract whose core functions grow in gas cost as users join."
+  ]}
+/>
 
 <LessonChallenge>
-  Deploy the `NaiveVoting` contract in Remix. Add 2 candidates. Call `vote` once and look at the transaction gas cost. In next lesson, we will see what happens when the voter list grows to hundreds of active participants and why the system completely collapses!
+  Deploy `NaiveVoting` in Remix, add 2 candidates, and cast 1 vote. Note the gas cost—then think about what happens when 1,000 people vote in the next lesson.
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-4/building-first-voting-system"
+  title="Chapter Check: Naive Voting Risks"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-4"
+  lessonSlug="building-first-voting-system"
+  questions={[
+    {
+      question: "Why did `NaiveVoting` pass all local tests with 5 voters yet fail at scale?",
+      options: [
+        "Local tests didn't expose O(N) gas growth in `tallyTotalVotes` and on-chain `string` storage costs",
+        "Solidity disables mappings after 50 votes",
+        "Remix only supports 2 candidates"
+      ],
+      correctIndex: 0,
+      explanation: "Small test fixtures hide linear O(N) loops and heavy storage patterns until real users arrive.",
+      topic: "Scale & Gas Traps"
+    },
+    {
+      question: "If a `view` function has an unbounded `for` loop, when does it actually cost gas?",
+      options: [
+        "Never",
+        "Whenever a state-changing (write) contract function calls it internally",
+        "Only when called from React"
+      ],
+      correctIndex: 1,
+      explanation: "External `view` calls are free on an RPC node, but internal calls during a transaction consume real gas.",
+      topic: "Scale & Gas Traps"
+    },
+    {
+      question: "What should you ask Cursor or Claude Code to include when testing a new registry or voting contract?",
+      options: [
+        "A 1,000-user scale test measuring gas growth with `gasleft()`",
+        "Only a 1-user happy-path test",
+        "Skip tests and check Remix warnings"
+      ],
+      correctIndex: 0,
+      explanation: "Testing with hundreds of entries immediately exposes O(N) gas bottlenecks before deployment.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
