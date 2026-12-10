@@ -8,7 +8,7 @@ module: 3
 moduleName: "Deployment & Blockchain State"
 lesson: 5
 difficulty: "intermediate"
-estimatedMinutes: 10
+estimatedMinutes: 8
 tags: ["lifecycle", "compilation", "state"]
 hasDiagram: true
 hasMistake: false
@@ -17,63 +17,17 @@ realProjectSource: ""
 heroProjectContribution: "Core process path understanding required for building continuous integration pipelines."
 ---
 
-# Contract Lifecycle: The Space Rocket Launch
+# Contract Lifecycle: From Local File to Global State
 
-Let's trace the physical transition of your code:
-
-You are sitting in your dark office, typing character keys inside Visual Studio Code. You hit save, run your deploy script, watch a hex hash print in your terminal, and five seconds later, a user in Tokyo opens their browser and interacts with your app.
-
-How did your local keystrokes transform into a globally synchronized digital system?
-
-I genuinely thought of this as a simple upload early on. The reality is that **a smart contract's lifecycle is a high-gravity process, much like building and launching a space rocket.** Once it clears the atmosphere, it enters a state of zero gravity where its course is completely locked.
+When I first hit deploy, I pictured my `.sol` file being uploaded to a cloud server. In reality, a smart contract's lifecycle is closer to a **rocket launch**: you assemble it on the ground, fire the booster once, and once it enters orbit, it is frozen in place.
 
 ---
 
-### 1. The Metaphor: The Rocket Assembly and Orbit
-
-Let's map the steps of your code to the lifecycle of a space exploration mission:
-* **1. Design and Assembly (Solidity):** You build the rocket boosters and cabin blueprints inside your hangar (writing Solidity code in VS Code). 
-* **2. The Metal Mold Casting (Compilation):** The blueprints are translated into raw, physical metal molds (**Bytecode**) and a translation blueprint (**ABI**) for the mission control team on Earth.
-* **3. The Null Cargo Payload (The Transaction):** You package the metal molds into a cargo box. The box has no destination coordinates (`to: null`) and is marked: *"Deploy Cargo"* (deployment transaction).
-* **4. Mempool Ignition (Propagation):** You load the box on the launchpad. The booster fires (broadcasting the transaction to the P2P mempool), and the cargo rises through the network clouds.
-* **5. Orbit Instantiation (Constructor Execution):** A validator node catches the cargo, spins up a sterile engine sandbox (the EVM execution stack), runs the setting code once (**the constructor**), and drops the runtime hull (runtime bytecode) into a designated parking orbit coordinate (**the contract address**).
-* **6. Frozen Passivity (Orbit Lifecycle):** The rocket engine shuts off. The contract floats in the void, completely silent and passive. It uses zero electricity and consumes no CPU. Only when a visitor walks up and calls a function does the satellite momentarily wake up, execute instructions, update its internal state telemetry log, and go back to sleep.
-
----
-
-<RealityCheck>
-  A contract's bytecode is 100% frozen in orbit. If your rocket launch has a tiny calculation error in the engine code (a logic vulnerability), you cannot send a repair crew. It will remain in orbit, executing its faulty code exactly as built, until it crashes or gets drained.
-</RealityCheck>
-
----
-
-### 2. The Step-by-Step Lifecycle Pipeline
-
-Here is the exact structural sequence of code transitions:
+### 1. The 5-Stage Lifecycle
 
 ```
-    [ Write Solidity ] (Local .sol file)
-           │
-           ▼
-    [ Compile via solc ] (Produces JSON ABI & Opcodes Hex String)
-           │
-           ▼
-   [ Sign Deploy Transaction ] (to: null, data: initCode + constructorArgs)
-           │
-           ▼
-    [ Broadcast P2P ] (Mempool propagation to all node players)
-           │
-           ▼
-   [ Block Extraction ] (Validator selects transaction, charges Gas Fee)
-           │
-           ▼
-  [ Sandbox Constructor ] (InitCode executes once, sets initial state slots)
-           │
-           ▼
-  [ Address Coordinate ] (Deterministic Address generated: CREATE/CREATE2)
-           │
-           ▼
-  [ Permanent Storage ] (Runtime code chiseled permanently in Node states)
+[1. Write .sol] -> [2. Compile ABI + Bytecode] -> [3. Sign Deploy Tx (to: null)]
+       -> [4. Constructor Runs Once] -> [5. Runtime Bytecode Frozen at Address]
 ```
 
 <LessonImage
@@ -82,32 +36,79 @@ Here is the exact structural sequence of code transitions:
   caption="A smart contract progresses from local Solidity code, through compilation to bytecode, mempool propagation, constructor instantiation, to permanent, passive runtime storage."
 />
 
-1. **Local Assembly:** You write code.
-2. **Solc Compilation:** The compiler translates Solidity to EVM-understandable bytecode.
-3. **The Cargo Box:** You broadcast a signed transaction payload.
-4. **Validation Sandbox:** The constructor executes on the validator's sandbox EVM.
-5. **Freeze State:** The constructor is peeled off, and the remaining runtime bytecode is stored inside the contract's permanent address coordinate.
+| Stage | Form | Cost |
+| :--- | :--- | :--- |
+| **1. Development** | `.sol` source text | Free |
+| **2. Compilation** | Bytecode + JSON ABI | Free (local) |
+| **3. Mempool** | Signed `to: null` tx | Free until mined |
+| **4. Constructor** | Sandbox `initCode` run | Highest gas |
+| **5. Runtime** | Passive bytecode on-chain | Zero when idle |
 
----
+<RealityCheck>
+  Once runtime bytecode is stored at an address, **zero bytes can be edited**. If your constructor sets a wrong registry address or your code has a bug, you have to deploy a brand-new contract (unless you intentionally used an upgradeable proxy).
+</RealityCheck>
 
 <MistakeCallout>
-  **The Uninitialized State Trap:** A common beginner mistake is writing code in the constructor that initializes variables that are only needed temporarily during deployment, or failing to verify variables that the contract depends on. If your constructor sets an invalid registry address state, that state is chiseled in concrete. You will have to pay full gas fees to burn that contract and launch a completely new one!
+  **The Uninitialized Constructor Trap:** Always validate constructor arguments (like `require(_treasury != address(0))`). Deploying with a zero address or wrong token address wastes deployment gas and forces a redeploy.
 </MistakeCallout>
 
----
-
-### 3. Summary of Execution Phase Transitions
-
-| Stage | Data Form | Active/Passive? | Cost |
-| :--- | :--- | :--- | :--- |
-| **1. Development** | human-readable `.sol` text | Passive (Editor) | Free |
-| **2. Compilation** | Bytecode Hex & JSON ABI | Passive (Local Compiler) | Free |
-| **3. Propagation** | Signed transaction in mempool | Active (Network routing) | Free (for networks, paid on extraction) |
-| **4. Instantiation** | EVM sandbox constructor run | Active (Validator execution) | **Deployment Gas** (Highest fee) |
-| **5. Runtime** | Opcodes chiseled in state slot | Passive (State replica) | Zero when idle, flat gas on call |
-
----
+<AIAgentPlaybook
+  title="Build a Pre-Deploy CI Checklist With Your AI Agent"
+  prompt="Create a GitHub Actions workflow (`.github/workflows/ci.yml`) for this Foundry project that runs `forge fmt --check`, `forge build`, and `forge test -vvv` on every push. Never put deployment private keys in CI unless explicitly gated behind manual approval."
+  watchFor={[
+    "Ensure constructor zero-address checks (`if (_arg == address(0)) revert`) exist before deploying.",
+    "Verify the CI workflow does NOT auto-deploy to mainnet on push."
+  ]}
+  deployChecks={[
+    "Run `forge test` and `forge build --sizes` locally before any testnet broadcast.",
+    "Save deployed addresses and constructor args in `deployments/` so frontends never lose track."
+  ]}
+/>
 
 <LessonChallenge>
-  Trace the logic: If a smart contract's constructor is chiseled *once* during the instantiation phase, why is the constructor code *never* stored inside the final runtime bytecode at the contract's address? Hint: check the difference between "Init/Creation Code" and "Runtime Code".
+  Why is constructor code *not* stored in the final runtime bytecode at the contract's address? (Hint: check the difference between Creation Code / `initCode` and Runtime Code.)
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-3/contract-lifecycle"
+  title="Module 3 Mastery Check: Deployment & EVM"
+  scope="module"
+  trackSlug="track-1"
+  moduleSlug="module-3"
+  lessonSlug="contract-lifecycle"
+  questions={[
+    {
+      question: "When nobody is calling your deployed smart contract, how much CPU/gas does it consume to stay alive?",
+      options: [
+        "A monthly ETH rent fee",
+        "Zero—idle contracts are passive bytecode sitting in state",
+        "100 gas per block"
+      ],
+      correctIndex: 1,
+      explanation: "Smart contracts are completely passive when idle; users pay gas only when they send a transaction calling a function.",
+      topic: "Contract Lifecycle"
+    },
+    {
+      question: "Sakshi's constructor accidentally sets `treasury = address(0)` on mainnet. Can she edit the deployed contract's bytecode to fix it?",
+      options: [
+        "No—runtime bytecode is immutable; she must deploy a new contract",
+        "Yes, by re-running `forge build`",
+        "Yes, if she asks Etherscan support"
+      ],
+      correctIndex: 0,
+      explanation: "Deployed bytecode cannot be modified. Always validate constructor inputs and test on testnet first.",
+      topic: "Contract Lifecycle"
+    },
+    {
+      question: "What should every Foundry CI pipeline run before anyone deploys a contract?",
+      options: [
+        "`forge fmt --check`, `forge build`, and `forge test`",
+        "`forge script --broadcast` straight to mainnet",
+        "Only `npm run lint`"
+      ],
+      correctIndex: 0,
+      explanation: "Formatting, compilation, and full test execution catch bugs before any gas or mainnet state is touched.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
