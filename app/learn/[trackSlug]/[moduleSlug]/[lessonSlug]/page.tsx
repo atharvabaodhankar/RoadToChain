@@ -415,60 +415,21 @@ export default async function LessonPage({ params }: Props) {
       <LessonNavigationShortcuts prevUrl={prevUrl} nextUrl={nextUrl} />
       
       <LessonSidebarLayout
-        sidebarContent={
-          <div className="space-y-6">
-            <div>
-              <Link 
-                href={`/learn/${trackSlug}`}
-                className="inline-flex items-center gap-1.5 font-mono text-[10px] text-muted hover:text-text uppercase tracking-widest transition-colors mb-2"
-              >
-                <ArrowLeft className="h-3 w-3" /> Track Overview
-              </Link>
-              <h4 className="text-sm font-bold tracking-tight text-text font-sans mt-1">
-                {currentTrack.number}: {currentTrack.name}
-              </h4>
-            </div>
-
-            <hr className="border-border/60" />
-
-            <nav className="space-y-4">
-              {currentTrack.modules.map((mod) => {
-                const mSlug = `module-${mod.number.split(".")[1]}`;
-                return (
-                  <div key={mod.id} className="space-y-1.5">
-                    <div className="flex items-center gap-1 font-mono text-[9px] font-bold text-dim uppercase tracking-wider">
-                      <span>{mod.number}</span>
-                      <ChevronRight className="h-2.5 w-2.5" />
-                      <span className="truncate max-w-[130px]">{mod.name}</span>
-                    </div>
-                    
-                    <ul className="space-y-1 pl-2 border-l border-border/40">
-                      {mod.lessons.map((les) => {
-                        const isCurrent = les.slug === lessonSlug;
-                        const lessonUrl = `/learn/${trackSlug}/${mSlug}/${les.slug}`;
-                        
-                        return (
-                          <li key={les.slug}>
-                            <Link
-                              href={lessonUrl}
-                              className={`block py-1 px-2.5 rounded text-[12px] leading-relaxed transition-colors duration-150 break-words ${
-                                isCurrent
-                                  ? "text-accent bg-accent/5 font-semibold"
-                                  : "text-muted hover:text-text hover:bg-bg3"
-                              }`}
-                            >
-                              {les.title}
-                            </Link>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                );
-              })}
-            </nav>
-          </div>
-        }
+        trackSlug={trackSlug}
+        trackNumber={currentTrack.number}
+        trackName={currentTrack.name}
+        trackColor={currentTrack.color}
+        currentLessonSlug={lessonSlug}
+        modules={currentTrack.modules.map((m) => ({
+          id: m.id,
+          number: m.number,
+          name: m.name,
+          lessons: m.lessons.map((l) => ({
+            slug: l.slug,
+            title: l.title,
+            estimatedMinutes: l.estimatedMinutes,
+          })),
+        }))}
       >
         {/* ── COLUMN 2 & 3: Content Reader + Right TOC ────────────────────────── */}
         <div className="flex-1 flex justify-center min-w-0">
@@ -802,7 +763,7 @@ export default async function LessonPage({ params }: Props) {
             </article>
 
             {/* COLUMN 3: Right Sidebar (Sticky Table of Contents) */}
-            <aside className="w-56 shrink-0 hidden xl:block sticky top-22 h-[calc(100vh-6rem)] overflow-y-auto select-none">
+            <aside className="lesson-toc w-56 shrink-0 hidden xl:block sticky top-22 h-[calc(100vh-6rem)] overflow-y-auto select-none">
               <TableOfContents headings={headings} />
             </aside>
 

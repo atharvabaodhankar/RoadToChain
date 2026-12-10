@@ -727,3 +727,20 @@ html[data-theme="dark"] [data-theme*="light"][data-theme*="dark"] span {
 [data-theme="dark"] .lcb-tok-fn      { color: #d2a8ff; }
 [data-theme="dark"] .lcb-tok-type    { color: #ffa657; }
 
+/* ─── RTC Navigator Right-Side Chat Screen Reflow ───────────────────────────── */
+@media (min-width: 1024px) {
+  html[data-rtc-chat="open"] main,
+  html[data-rtc-chat="open"] footer {
+    padding-right: 390px;
+    transition: padding-right 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  html[data-rtc-chat="wide"] main,
+  html[data-rtc-chat="wide"] footer {
+    padding-right: 600px;
+    transition: padding-right 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  html[data-rtc-chat] .lesson-toc {
+    display: none;
+  }
+}
+

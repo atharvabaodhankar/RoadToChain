@@ -80,7 +80,7 @@ export default function Nav() {
 
   return (
     <>
-      <header className="sticky top-0 z-50 w-full border-b border-border bg-bg/85 backdrop-blur-md transition-all duration-300">
+      <header className="fixed top-0 left-0 right-0 z-50 w-full border-b border-border bg-bg/85 backdrop-blur-md transition-all duration-300">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Brand Logo */}
           <Link href="/" className="flex items-center gap-2 font-mono text-sm font-semibold tracking-tight text-text shrink-0 group">
@@ -286,6 +286,8 @@ export default function Nav() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <div className="h-14 w-full shrink-0" aria-hidden="true" />
 
       <SearchModal
         isOpen={isSearchOpen}

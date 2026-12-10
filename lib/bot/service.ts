@@ -29,6 +29,10 @@ export interface LessonContext {
   moduleSlug?: string;
   lessonSlug?: string;
   title?: string;
+  route?: string;
+  pageTitle?: string;
+  activeHeading?: string;
+  visibleExcerpt?: string;
 }
 
 export interface AssistantStreamOptions {
@@ -192,12 +196,13 @@ export async function createAssistantStream(
     );
   }
 
-  // 2. Vector Search (RAG Context) - enrich with active lesson context when available
-  const ragQuery = lessonContext?.title
-    ? `${lessonContext.title} ${query}`
-    : lessonContext?.lessonSlug
-      ? `${lessonContext.lessonSlug.replace(/-/g, " ")} ${query}`
-      : query;
+  // 2. Vector Search (RAG Context) - enrich with active screen/lesson context when available
+  const ragTopic =
+    lessonContext?.activeHeading ||
+    lessonContext?.title ||
+    lessonContext?.pageTitle ||
+    (lessonContext?.lessonSlug ? lessonContext.lessonSlug.replace(/-/g, " ") : "");
+  const ragQuery = ragTopic ? `${ragTopic} ${query}` : query;
   const { contextText, sources } = await retrieveCurriculumContext(ragQuery, 4);
 
   // 3. Build Bedrock Conversation History
@@ -215,9 +220,24 @@ export async function createAssistantStream(
     });
   }
 
-  const lessonHeader = lessonContext?.lessonSlug
-    ? `[ACTIVE LESSON CONTEXT]\nTrack: ${lessonContext.trackSlug || "unknown"} | Module: ${lessonContext.moduleSlug || "unknown"} | Lesson: ${lessonContext.title || lessonContext.lessonSlug}\n\n`
-    : "";
+  const screenLines: string[] = [];
+  if (lessonContext?.route) screenLines.push(`Route: ${lessonContext.route}`);
+  if (lessonContext?.trackSlug) screenLines.push(`Track: ${lessonContext.trackSlug}`);
+  if (lessonContext?.moduleSlug) screenLines.push(`Module: ${lessonContext.moduleSlug}`);
+  if (lessonContext?.title || lessonContext?.pageTitle) {
+    screenLines.push(`Page: ${lessonContext.title || lessonContext.pageTitle}`);
+  }
+  if (lessonContext?.activeHeading) {
+    screenLines.push(`Visible Section Heading: ${lessonContext.activeHeading}`);
+  }
+  if (lessonContext?.visibleExcerpt) {
+    screenLines.push(`Visible Screen Excerpt: ${lessonContext.visibleExcerpt.slice(0, 400)}`);
+  }
+
+  const lessonHeader =
+    screenLines.length > 0
+      ? `[ACTIVE SCREEN CONTEXT — tailor your answer to what the user is currently viewing]\n${screenLines.join("\n")}\n\n`
+      : "";
 
   // Final user message enriched with RAG context
   const enrichedUserPrompt = `${lessonHeader}[CURRICULUM CONTEXT]\n${contextText}\n\n[STUDENT QUESTION]\n${query}`;

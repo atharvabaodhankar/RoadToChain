@@ -16,6 +16,10 @@ import {
   Sparkles,
   BrainCircuit,
   Code2,
+  Maximize2,
+  Minimize2,
+  PanelRightClose,
+  Eye,
 } from "lucide-react";
 import { tracks } from "@/lib/curriculum";
 import type { AssistantMode, LessonContext } from "@/lib/bot/service";
@@ -354,27 +358,118 @@ export default function RoadToChainAssistant() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [mode, setMode] = useState<AssistantMode>("mentor");
   const [codeSnippet, setCodeSnippet] = useState("");
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [screenInfo, setScreenInfo] = useState<{
+    pageTitle?: string;
+    activeHeading?: string;
+    visibleExcerpt?: string;
+  }>({});
 
   const pathname = usePathname();
 
-  // Detect active lesson from URL (/learn/[trackSlug]/[moduleSlug]/[lessonSlug])
+  // Sync right-side chat state to <html data-rtc-chat="open|wide"> for desktop reflow
+  useEffect(() => {
+    if (!mounted) return;
+    const root = document.documentElement;
+    if (isOpen) {
+      root.setAttribute("data-rtc-chat", isExpanded ? "wide" : "open");
+    } else {
+      root.removeAttribute("data-rtc-chat");
+    }
+    return () => {
+      root.removeAttribute("data-rtc-chat");
+    };
+  }, [isOpen, isExpanded, mounted]);
+
+  // Capture what is currently visible on the user's screen
+  useEffect(() => {
+    if (!mounted) return;
+
+    const scanScreen = () => {
+      const mainEl = document.querySelector("main");
+      if (!mainEl) return;
+
+      const h1 = mainEl.querySelector("h1")?.textContent?.trim();
+      const headings = Array.from(mainEl.querySelectorAll("h2, h3"));
+      let activeHeading: string | undefined;
+      let visibleExcerpt: string | undefined;
+
+      for (const h of headings) {
+        const rect = h.getBoundingClientRect();
+        if (rect.top >= 40 && rect.top <= window.innerHeight * 0.65) {
+          activeHeading = h.textContent?.trim();
+          const nextP = h.nextElementSibling;
+          if (nextP && nextP.textContent) {
+            visibleExcerpt = nextP.textContent.trim().slice(0, 350);
+          }
+          break;
+        }
+      }
+
+      if (!activeHeading && headings.length > 0) {
+        // Fallback to the last heading above the fold
+        for (let i = headings.length - 1; i >= 0; i--) {
+          const rect = headings[i].getBoundingClientRect();
+          if (rect.top < 160) {
+            activeHeading = headings[i].textContent?.trim();
+            const nextP = headings[i].nextElementSibling;
+            if (nextP && nextP.textContent) {
+              visibleExcerpt = nextP.textContent.trim().slice(0, 350);
+            }
+            break;
+          }
+        }
+      }
+
+      setScreenInfo({
+        pageTitle: h1 || document.title.split("·")[0]?.trim(),
+        activeHeading,
+        visibleExcerpt,
+      });
+    };
+
+    const timer = setTimeout(scanScreen, 150);
+    window.addEventListener("scroll", scanScreen, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("scroll", scanScreen);
+    };
+  }, [pathname, mounted, isOpen]);
+
+  // Detect active lesson + screen context
   const lessonContext: LessonContext | undefined = React.useMemo(() => {
     if (!pathname) return undefined;
     const match = pathname.match(/^\/learn\/([^/]+)\/([^/]+)\/([^/]+)/);
-    if (!match) return undefined;
+    if (!match) {
+      return {
+        route: pathname,
+        pageTitle: screenInfo.pageTitle,
+        activeHeading: screenInfo.activeHeading,
+        visibleExcerpt: screenInfo.visibleExcerpt,
+      };
+    }
     const [, trackSlug, moduleSlug, lessonSlug] = match;
     const track = tracks.find((t) => t.slug === trackSlug);
-    const mod = track?.modules.find((m) => m.id === moduleSlug || m.number.toLowerCase().replace(".", "-") === moduleSlug || `module-${moduleSlug.replace("module-", "")}` === moduleSlug);
+    const mod = track?.modules.find(
+      (m) =>
+        m.id === moduleSlug ||
+        m.number.toLowerCase().replace(".", "-") === moduleSlug ||
+        `module-${moduleSlug.replace("module-", "")}` === moduleSlug
+    );
     const lesson =
       mod?.lessons.find((l) => l.slug === lessonSlug) ||
       track?.modules.flatMap((m) => m.lessons).find((l) => l.slug === lessonSlug);
     return {
+      route: pathname,
       trackSlug,
       moduleSlug,
       lessonSlug,
       title: lesson?.title || lessonSlug.replace(/-/g, " "),
+      pageTitle: screenInfo.pageTitle,
+      activeHeading: screenInfo.activeHeading,
+      visibleExcerpt: screenInfo.visibleExcerpt,
     };
-  }, [pathname]);
+  }, [pathname, screenInfo]);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -382,11 +477,6 @@ export default function RoadToChainAssistant() {
   useEffect(() => {
     setMounted(true);
   }, []);
-
-  // Close modal when route changes
-  useEffect(() => {
-    setIsOpen(false);
-  }, [pathname]);
 
   // Auto scroll to bottom
   const scrollToBottom = () => {
@@ -546,96 +636,114 @@ export default function RoadToChainAssistant() {
 
   return (
     <>
-      {/* ─── FLOATING TRIGGER BUTTON ─── */}
-      <button
-        type="button"
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setIsOpen(true);
-        }}
-        aria-label="Open AI Curriculum Navigator"
-        className="fixed bottom-5 right-5 z-[9999] pointer-events-auto cursor-pointer flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white dark:bg-zinc-900/95 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-purple-500/40 hover:border-purple-500/80 shadow-2xl shadow-purple-950/20 dark:shadow-purple-950/40 backdrop-blur-md transition-all duration-200 group focus:outline-none focus:ring-2 focus:ring-purple-500"
-      >
-       
-        <div className="flex items-center gap-2 font-mono text-xs font-semibold tracking-wide text-zinc-800 dark:text-zinc-200">
-          <div className="relative w-4 h-4 rounded overflow-hidden flex-shrink-0 group-hover:scale-110 transition-transform">
-            <Image
-              src="/logo.png?v=4"
-              alt="RoadToChain Logo"
-              fill
-              sizes="32px"
-              className="object-cover"
-            />
-          </div>
-          <span>RTC Navigator</span>
-        </div>
-        <span className="hidden sm:inline-block font-mono text-[10px] text-zinc-500 dark:text-zinc-400 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/60">
-          Ctrl + /
-        </span>
-      </button>
-
-      {/* ─── MODAL DIALOG ─── */}
-      {isOpen && (
-        <div 
-          className="fixed inset-0 z-[10000] flex items-end sm:items-center justify-center sm:p-4 bg-black/50 dark:bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
-          onClick={() => setIsOpen(false)}
+      {/* ─── FLOATING TRIGGER BUTTON (when collapsed) ─── */}
+      {!isOpen && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsOpen(true);
+          }}
+          aria-label="Open AI Curriculum Navigator"
+          className="fixed bottom-5 right-5 z-[9999] pointer-events-auto cursor-pointer flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-white dark:bg-zinc-900/95 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-purple-500/40 hover:border-purple-500/80 shadow-2xl shadow-purple-950/20 dark:shadow-purple-950/40 backdrop-blur-md transition-all duration-200 group focus:outline-none focus:ring-2 focus:ring-purple-500"
         >
-          <div
-            className="w-full sm:max-w-2xl sm:rounded-2xl rounded-t-2xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col h-[85vh] sm:h-[620px] overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50/80 dark:bg-zinc-900/40">
-              <div className="flex items-center gap-2.5">
-                <div className="relative w-7 h-7 rounded-lg overflow-hidden flex-shrink-0">
-                  <Image
-                    src="/logo.png?v=4"
-                    alt="RoadToChain Logo"
-                    fill
-                    sizes="56px"
-                    className="object-cover"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">
-                      RoadToChain Navigator
-                    </h3>
-                   
-                  </div>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {lessonContext
-                      ? `Context: ${lessonContext.title}`
-                      : "Grounded in 40+ MDX lessons & real production autopsies"}
-                  </p>
-                </div>
-              </div>
+          <div className="flex items-center gap-2 font-mono text-xs font-semibold tracking-wide text-zinc-800 dark:text-zinc-200">
+            <div className="relative w-4 h-4 rounded overflow-hidden flex-shrink-0 group-hover:scale-110 transition-transform">
+              <Image
+                src="/logo.png?v=4"
+                alt="RoadToChain Logo"
+                fill
+                sizes="32px"
+                className="object-cover"
+              />
+            </div>
+            <span>RTC Navigator</span>
+          </div>
+          <span className="hidden sm:inline-block font-mono text-[10px] text-zinc-500 dark:text-zinc-400 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700/60">
+            Ctrl + /
+          </span>
+        </button>
+      )}
 
-              <div className="flex items-center gap-2">
-                {messages.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setMessages([])}
-                    className="font-mono text-[10px] px-2 py-1 rounded-md text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 transition-colors cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                )}
-                {remainingQueries !== null && (
-                  <div className="flex items-center gap-1 font-mono text-[10px] text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-900 px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-800">
-                    <Zap className="w-3 h-3 text-emerald-500 dark:text-emerald-400" />
-                    <span>{remainingQueries}/20 left today</span>
-                  </div>
-                )}
-                <button
-                  onClick={() => setIsOpen(false)}
-                  className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+      {/* ─── DOCKED RIGHT-SIDE CHAT SCREEN ─── */}
+      {isOpen && (
+        <aside
+          aria-label="RoadToChain Navigator Chat Panel"
+          className={`fixed top-14 right-0 bottom-0 z-40 bg-white dark:bg-zinc-950 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col transition-all duration-300 ease-in-out ${
+            isExpanded ? "w-full sm:w-[600px]" : "w-full sm:w-[390px]"
+          }`}
+        >
+          {/* Header */}
+          <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50/80 dark:bg-zinc-900/40 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative w-7 h-7 rounded-lg overflow-hidden flex-shrink-0">
+                <Image
+                  src="/logo.png?v=4"
+                  alt="RoadToChain Logo"
+                  fill
+                  sizes="56px"
+                  className="object-cover"
+                />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-semibold text-sm text-zinc-900 dark:text-zinc-100 truncate">
+                  RTC Navigator
+                </h3>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                  {lessonContext?.title || lessonContext?.pageTitle || "Screen-aware Web3 mentor"}
+                </p>
               </div>
             </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMessages([])}
+                  className="font-mono text-[10px] px-2 py-1 rounded-md text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 transition-colors cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+              {remainingQueries !== null && (
+                <div className="hidden sm:flex items-center gap-1 font-mono text-[10px] text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-900 px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-800">
+                  <Zap className="w-3 h-3 text-emerald-500 dark:text-emerald-400" />
+                  <span>{remainingQueries}/20</span>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsExpanded((v) => !v)}
+                title={isExpanded ? "Compact chat width" : "Expand chat width"}
+                className="hidden sm:inline-flex p-1.5 rounded-lg text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
+              >
+                {isExpanded ? (
+                  <Minimize2 className="w-4 h-4" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                title="Collapse chat panel"
+                className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
+              >
+                <PanelRightClose className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Live Screen Context Strip */}
+          {(screenInfo.activeHeading || lessonContext?.title || screenInfo.pageTitle) && (
+            <div className="px-4 py-1.5 border-b border-zinc-200/80 dark:border-zinc-800/80 bg-purple-500/5 flex items-center gap-2 text-[11px] font-mono text-purple-700 dark:text-purple-300 shrink-0">
+              <Eye className="w-3 h-3 shrink-0 text-purple-500" />
+              <span className="truncate">
+                Screen: {screenInfo.activeHeading || lessonContext?.title || screenInfo.pageTitle}
+              </span>
+            </div>
+          )}
 
             {/* Mode Switcher Bar */}
             <div className="px-4 py-2 border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/40 dark:bg-zinc-900/20 flex items-center gap-1.5 overflow-x-auto">
@@ -687,11 +795,11 @@ export default function RoadToChainAssistant() {
                       ? QUIZ_PROMPTS
                       : mode === "review"
                         ? REVIEW_PROMPTS
-                        : lessonContext
+                        : lessonContext?.title || lessonContext?.activeHeading || lessonContext?.pageTitle
                           ? [
-                              `Explain "${lessonContext.title}" under the hood`,
-                              `What breaks in practice for ${lessonContext.title}?`,
-                              `Quiz me on ${lessonContext.title}`,
+                              `Explain "${lessonContext.activeHeading || lessonContext.title || lessonContext.pageTitle}" on my screen`,
+                              `What breaks in practice for ${lessonContext.title || lessonContext.pageTitle}?`,
+                              `Quiz me on ${lessonContext.activeHeading || lessonContext.title || lessonContext.pageTitle}`,
                               ...STARTER_PROMPTS.slice(0, 1),
                             ]
                           : STARTER_PROMPTS
@@ -851,8 +959,7 @@ export default function RoadToChainAssistant() {
                 </div>
               </form>
             </div>
-          </div>
-        </div>
+        </aside>
       )}
     </>
   );
