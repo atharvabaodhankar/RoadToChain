@@ -8,7 +8,7 @@ module: 2
 moduleName: "Ownership & Smart Contract Control"
 lesson: 1
 difficulty: "beginner"
-estimatedMinutes: 10
+estimatedMinutes: 8
 tags: ["ownership", "authorization", "security"]
 hasDiagram: true
 hasMistake: false
@@ -19,28 +19,17 @@ heroProjectContribution: "Core authorization check primitive required for admini
 
 # What onlyOwner Actually Does: The Master Keycard
 
-Let's address the classic administrative security prompt that every smart contract developer encounters:
+When I deployed my first contract, I had a sudden panic: *"If this contract is public on Ethereum, what stops a random stranger from calling `withdraw()` and draining all the funds?"*
 
-You are deploying a contract and realize: *"Wait! If my contract is published on a public blockchain, how do I prevent random strangers from calling my withdraw function and emptying all the funds?"*
-
-I genuinely had this panic early on. I expected the blockchain network to automatically know that *I* was the creator and shield my private functions. 
-
-The hard reality is that **the EVM is blind to authorship. You must explicitly build authentication gates using public address checks.**
-
-The standard way to build this gate is using the `onlyOwner` modifier, usually imported from OpenZeppelin's `Ownable` contract.
+I half-expected the blockchain to magically know I was the creator. It doesn't. **The EVM has no idea who wrote the code—you have to build the lock yourself using `msg.sender`.**
 
 ---
 
-### 1. The Metaphor: The Server Room Keycard Scanner
+### 1. The Server Room Keycard
 
-Imagine your smart contract is a physical office building:
-* **The Lobby (Public Functions):** Anyone can walk in off the street, look at the directories, and talk to reception (read public views).
-* **The Server Room (Protected Functions):** Inside the building, there is a locked room with a keycard reader on the wall.
-* **The Keycard (The Owner Address):** When you declare a contract, the deployment transaction stamps your public address as the designated **Master Keycard** (`owner` state variable).
-* **The Scan Check (`msg.sender`):** When anyone attempts to open the server room door:
-  1. The scanner checks the unique signature chip on the card currently swiped (`msg.sender`).
-  2. If the chip coordinates exactly match the master signature key registered on the wall, the lock clicks open.
-  3. If there is a single digit mismatch, the system triggers an alarm, rolls back the transaction immediately (`revert`), and locks the door shut.
+Think of `onlyOwner` as a keycard scanner on a server room door:
+- **Deployment (`constructor`):** Stamps your wallet address into the `owner` state variable as the master keycard.
+- **Every protected call:** The `onlyOwner` modifier checks if `msg.sender == owner`. If it matches, the function runs; if not, it reverts immediately.
 
 <LessonImage
   src="/images/track-1/onlyowner_msg_sender_1780577240583.png"
@@ -48,17 +37,13 @@ Imagine your smart contract is a physical office building:
   caption="The onlyOwner modifier checks if the swiped caller address (msg.sender) matches the designated owner variable, rejecting unauthorized callers instantly."
 />
 
----
-
 <RealityCheck>
-  Owner privileges are the number one target for Web3 hackers. If an admin's private key is compromised, or if they accidentally leak their seed phrase, the attacker swiping that master keycard gets total control of your contract instantly. In production systems, you should avoid leaving a single EOA (External Owned Account) address as the owner; use a **Multi-Signature Multisig wallet** (like Gnosis Safe) instead!
+  Owner keys are the #1 target in Web3 hacks. If a single EOA (MetaMask) key leaks, the attacker owns the contract. In production, transfer `owner` to a **multi-sig wallet (like Safe)** instead of a personal hot wallet.
 </RealityCheck>
 
 ---
 
-### 2. Technical Breakdown: Ownable Pattern from First Principles
-
-Let's see how ownership verification is written from scratch in Solidity:
+### 2. Ownable From First Principles
 
 ```solidity
 // SPDX-License-Identifier: MIT
@@ -67,60 +52,94 @@ pragma solidity 0.8.20;
 contract SimpleVault {
     address public owner;
 
-    // Custom errors save significant gas over strings!
     error NotOwner();
+    error InvalidOwner();
 
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 
     constructor() {
-        owner = msg.sender; // The deployer becomes the initial owner
+        owner = msg.sender;
         emit OwnershipTransferred(address(0), msg.sender);
     }
 
-    // The keycard check modifier
     modifier onlyOwner() {
-        if (msg.sender != owner) {
-            revert NotOwner(); // Throws alarm and rolls back state!
-        }
-        _; // Continues execution of the original function
+        if (msg.sender != owner) revert NotOwner();
+        _;
     }
 
-    // Protected: Only the swiped keycard can execute this!
     function withdraw() public onlyOwner {
         payable(owner).transfer(address(this).balance);
     }
 
-    // Transferring ownership
     function transferOwnership(address _newOwner) public onlyOwner {
-        require(_newOwner != address(0), "Invalid address");
+        if (_newOwner == address(0)) revert InvalidOwner();
         emit OwnershipTransferred(owner, _newOwner);
-        owner = _newOwner; // Stamps the new master keycard
+        owner = _newOwner;
     }
 }
 ```
 
-* **`msg.sender`:** Reflects the direct caller of the function.
-* **`owner` State Variable:** The registered master keycard coordinate written in state.
-* **`revert NotOwner()`:** If the checks fail, this exits, rolling back any modifications made during the transaction.
-
----
-
 <MistakeCallout>
-  **The Zero Address Trap:** A common vulnerability is transferring ownership to the `0x000...000` address (the zero address) by mistake (for example, by calling `transferOwnership` with an empty or uninitialized argument). This permanently locks the contract out of all administrative actions forever. Always add a safety requirement verifying `newOwner != address(0)`!
+  **The Zero-Address Trap:** If you call `transferOwnership(address(0))` without checking `_newOwner != address(0)`, you permanently burn admin access forever. Even better: use OpenZeppelin's `Ownable2Step` so the new owner must explicitly accept ownership.
 </MistakeCallout>
 
----
-
-### 3. Summary of Ownership Execution
-
-When you call `withdraw()`:
-1. The EVM loads your address as `msg.sender`.
-2. The EVM loads `owner` from state.
-3. The comparison `msg.sender == owner` executes.
-4. If true, the code jumps to the actual payout operations. If false, it reverts.
-
----
+<AIAgentPlaybook
+  title="Add Safe Ownership With Your AI Agent"
+  prompt="Add OpenZeppelin `Ownable2Step` to this Solidity contract so admin functions are gated by `onlyOwner` and ownership transfers require two-step acceptance (preventing typo lockouts). Write two Foundry tests: (1) non-owner calling `withdraw()` reverts, (2) two-step ownership transfer succeeds."
+  watchFor={[
+    "Make sure the AI didn't leave `withdraw()`, `pause()`, or `setFee()` missing the `onlyOwner` modifier.",
+    "Prefer `Ownable2Step` over plain `Ownable` so a mistyped address doesn't brick admin control."
+  ]}
+  deployChecks={[
+    "Run `forge test` with `vm.prank(attacker)` to prove unauthorized callers revert.",
+    "After deploying to testnet, verify `owner()` matches your intended wallet or Safe address."
+  ]}
+/>
 
 <LessonChallenge>
-  Deploy the `SimpleVault` in Remix. Verify that the deployer address can call `withdraw()`. Now switch the active account in Remix to a different address and attempt to call `withdraw()`—inspect the console error and verify that the transaction reverts with the `NotOwner` custom error.
+  Deploy `SimpleVault` in Remix. Verify the deployer can call `withdraw()`, then switch to another account and confirm it reverts with `NotOwner`.
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-2/what-onlyowner-actually-does"
+  title="Chapter Check: onlyOwner & Access"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-2"
+  lessonSlug="what-onlyowner-actually-does"
+  questions={[
+    {
+      question: "What does `onlyOwner` actually check under the hood?",
+      options: [
+        "Whether the caller knows the contract's private password",
+        "Whether `msg.sender` equals the stored `owner` address",
+        "Whether the caller is using a hardware wallet"
+      ],
+      correctIndex: 1,
+      explanation: "`onlyOwner` simply compares `msg.sender` against the `owner` state variable and reverts if they don't match.",
+      topic: "Ownership & msg.sender"
+    },
+    {
+      question: "Why should you ask Cursor or Claude Code for `Ownable2Step` instead of basic `Ownable`?",
+      options: [
+        "It makes gas fees free for the owner",
+        "It prevents permanently locking the contract if you mistype the new owner address",
+        "It hides the owner address from Etherscan"
+      ],
+      correctIndex: 1,
+      explanation: "`Ownable2Step` requires the new owner to call `acceptOwnership()`, catching typos before admin control is lost.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "Which Foundry cheatcode lets you test that a stranger cannot call an `onlyOwner` function?",
+      options: [
+        "`vm.prank(stranger)` followed by `vm.expectRevert()`",
+        "`vm.warp(1000)`",
+        "`console.log(owner)`"
+      ],
+      correctIndex: 0,
+      explanation: "`vm.prank(stranger)` spoofs `msg.sender` for the next call, letting you verify access control reverts.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

@@ -8,7 +8,7 @@ module: 2
 moduleName: "Ownership & Smart Contract Control"
 lesson: 2
 difficulty: "beginner"
-estimatedMinutes: 10
+estimatedMinutes: 8
 tags: ["modifiers", "logic", "validation"]
 hasDiagram: true
 hasMistake: false
@@ -19,33 +19,18 @@ heroProjectContribution: "Core function decorator primitive required for reusabl
 
 # Modifiers Explained: The Security Turnstile
 
-Let's address the classic Web2 refactoring habit:
+In my first few Solidity contracts, I copy-pasted the same three `require` checks at the top of twenty different functions. When one rule changed, I missed updating two functions—and left a hole in the contract.
 
-When you are writing APIs in Node.js or Python, you frequently use middleware to check permissions, validate request parameters, or check session states. You write a clean decorator like `@admin_required` or pass a list of middleware functions to your express route definitions.
-
-When developers start writing Solidity, they often write the same manual check blocks inside every single function:
-
-```solidity
-// ❌ REPETITIVE AND CLUTTERED CODE
-function setPrice(uint256 _price) public {
-    require(msg.sender == owner, "Not owner");
-    require(_price > 0, "Invalid price");
-    price = _price;
-}
-```
-
-I genuinely did this in my early contracts, copying the same three lines of `require` gates across twenty different functions, cluttering the logic and introducing maintenance bugs.
-
-The solution is **Modifiers**—Solidity's native method decoration middleware.
+Solidity's answer to Express/FastAPI middleware is **Modifiers**.
 
 ---
 
-### 1. The Metaphor: The Security Turnstile Gate
+### 1. How the `_;` Turnstile Works
 
-Think of a function modifier as a physical **Security Turnstile Gate** placed at the entrance of a building:
-* **The Target Room (The Function Body):** The room you want to enter to execute work (e.g. transfer funds or change a settings variable).
-* **The Turnstile (The Modifier):** A physical gate placed *before* the door. To pass through, you must swipe your badge, pass an alcohol breathalyzer check, or pay an entry fee.
-* **The Placeholder `_;` (The Door Opening):** In Solidity, the modifier contains a special symbol: a single underscore followed by a semicolon `_;`. This symbol acts as the **release signal for the turnstile lock**. It means: *"If all the checks above passed successfully, unlock the gate now and let the user enter the target room to run the actual function code."*
+A modifier wraps your function like a security turnstile:
+- Code **before `_;`** runs first (pre-condition checks like `onlyOwner` or `whenActive`).
+- **`_;`** is the gate opening—Solidity jumps into the actual function body right there.
+- Code **after `_;`** runs after the function returns (rarely needed, except for reentrancy locks).
 
 <LessonImage
   src="/images/track-1/modifiers_execution_flow_1780577213690.png"
@@ -53,17 +38,13 @@ Think of a function modifier as a physical **Security Turnstile Gate** placed at
   caption="Modifiers wrap function executions, running precondition checks sequentially before executing the core logic signaled by the underscore operator."
 />
 
----
-
 <RealityCheck>
-  Modifiers can execute checks both *before* and *after* your function runs. If you place checks before the `_;` placeholder, they act as precondition gates. If you place code *after* the `_;` placeholder, it executes post-run wrap-ups (like updating internal state metrics or logging executions). However, post-execution modifier states are rarely used and can complicate debugging; keep checks strictly pre-execution!
+  Keep modifiers simple and read-only. Putting external calls or complex state mutations inside a modifier hides critical side effects from anyone auditing the function body.
 </RealityCheck>
 
 ---
 
-### 2. Technical Breakdown: The Turnstile Modifier
-
-Let's look at how modifiers are designed and chained:
+### 2. Chaining Modifiers Cleanly
 
 ```solidity
 // SPDX-License-Identifier: MIT
@@ -71,8 +52,8 @@ pragma solidity 0.8.20;
 
 contract TokenSale {
     address public owner;
-    bool public isSaleActive;
-    uint256 public tokenPrice;
+    bool public isSaleActive = true;
+    uint256 public tokenPrice = 0.01 ether;
 
     error NotOwner();
     error SaleNotActive();
@@ -80,54 +61,91 @@ contract TokenSale {
 
     constructor() {
         owner = msg.sender;
-        isSaleActive = true;
-        tokenPrice = 0.01 ether;
     }
 
-    // 1. MODIFIER: Pre-check gate
     modifier whenActive() {
         if (!isSaleActive) revert SaleNotActive();
-        _; // Release lock: let the function execute!
+        _;
     }
 
-    // 2. MODIFIER WITH ARGUMENTS: Dynamically validates variables
     modifier costs(uint256 _price) {
         if (msg.value < _price) revert Underpaid();
-        _; // Release lock!
+        _;
     }
 
-    // Applying multiple modifiers sequentially!
+    // Runs `whenActive` -> `costs` -> function body
     function buyTokens() public payable whenActive costs(tokenPrice) {
-        // Actual purchase logic here
+        // Purchase logic here
     }
 
     function toggleSale() public {
-        require(msg.sender == owner, "Not owner");
+        if (msg.sender != owner) revert NotOwner();
         isSaleActive = !isSaleActive;
     }
 }
 ```
 
-* **Modifier Chaining:** In `buyTokens`, the EVM executes the decorators sequentially from left to right:
-  1. It runs `whenActive` (checks if sale is live).
-  2. It releases the first lock and jumps to `costs` (verifies value matches price).
-  3. It releases the second lock and executes the actual token purchase code.
-
----
-
 <MistakeCallout>
-  **The Reentrancy Modifier Trap:** A common security anti-pattern is writing modifier gates that call external contract functions or transfer ETH. Because modifiers hide logic outside the main function body, placing complex external contract calls inside them makes your code highly vulnerable to **Reentrancy attacks**. Keep your modifiers strictly bound to cheap, read-only local variable validations!
+  **The Reentrancy Modifier Trap:** Never make external contract calls or ETH transfers inside a modifier. Keep modifiers strictly for fast precondition checks (`msg.sender`, `isPaused`, `msg.value`).
 </MistakeCallout>
 
----
-
-### 3. Summary of Modifiers vs. Helper Functions
-
-* **Modifiers:** Best for access checks, state validations (e.g. `whenNotPaused`), and parameters checks that apply across multiple functions. They make code readable and dry.
-* **Internal Helper Functions:** Best for complex math operations or algorithms. If a verification has complex nested conditions or is only used in a single function, write it inside the function or as an internal helper to save deployment size!
-
----
+<AIAgentPlaybook
+  title="Refactor Repetitive Checks Into Modifiers With AI"
+  prompt="Extract repeated `require` / `if (...) revert` authorization and pause checks in this Solidity contract into clean, reusable modifiers with custom errors. Keep modifiers strictly read-only (no external calls inside modifiers). Add Foundry tests covering both passing and reverting paths."
+  watchFor={[
+    "Check that the AI didn't put external calls or complex loops inside a modifier.",
+    "Verify modifier order on functions (e.g., `nonReentrant` should wrap state-changing checks properly)."
+  ]}
+  deployChecks={[
+    "Run `forge test` to confirm every protected function reverts with the expected custom error.",
+    "Check contract bytecode size with `forge build --sizes` (modifiers inline code at every call site)."
+  ]}
+/>
 
 <LessonChallenge>
-  Deploy `TokenSale` in Remix. Verify that `buyTokens` fails if the contract price parameters are underpaid. Now call `toggleSale` to pause the contract, and verify that any subsequent `buyTokens` calls revert instantly with the `SaleNotActive` custom error!
+  Deploy `TokenSale` in Remix. Confirm `buyTokens()` reverts with `Underpaid` if you send less than `0.01 ether`, then call `toggleSale()` and confirm it reverts with `SaleNotActive`.
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-2/modifiers-explained"
+  title="Chapter Check: Modifiers"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-2"
+  lessonSlug="modifiers-explained"
+  questions={[
+    {
+      question: "What does the `_;` symbol mean inside a Solidity modifier?",
+      options: [
+        "It deletes the caller's balance",
+        "It marks the exact point where the wrapped function body executes",
+        "It ends the transaction immediately"
+      ],
+      correctIndex: 1,
+      explanation: "`_;` is the placeholder where Solidity inserts and runs the target function's code after pre-checks pass.",
+      topic: "Modifiers & Execution Flow"
+    },
+    {
+      question: "What should you watch out for when your AI agent writes custom Solidity modifiers?",
+      options: [
+        "Make sure modifiers don't hide external calls or ETH transfers inside them",
+        "Make sure every modifier uses `string` error messages instead of custom errors",
+        "Make sure modifiers are never used on `public` functions"
+      ],
+      correctIndex: 0,
+      explanation: "Hiding external calls inside modifiers makes reentrancy bugs much harder to spot during review.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "If a function has `whenActive costs(tokenPrice)`, in what order do the checks run?",
+      options: [
+        "`costs` first, then `whenActive`",
+        "`whenActive` first, then `costs`, then the function body",
+        "Both run after the function body finishes"
+      ],
+      correctIndex: 1,
+      explanation: "Solidity evaluates modifiers left-to-right before entering the function body.",
+      topic: "Modifiers & Execution Flow"
+    }
+  ]}
+/>

@@ -8,7 +8,7 @@ module: 2
 moduleName: "Ownership & Smart Contract Control"
 lesson: 3
 difficulty: "intermediate"
-estimatedMinutes: 12
+estimatedMinutes: 10
 tags: ["access-control", "roles", "openzeppelin"]
 hasDiagram: true
 hasMistake: true
@@ -17,30 +17,20 @@ realProjectSource: ""
 heroProjectContribution: "Core decentralized governance architecture required for multi-admin smart contract registries."
 ---
 
-# Role-Based Access Control: The Corporate Badge Levels
+# Role-Based Access Control: Corporate Security Badges
 
-Let's address the classic production architecture bottleneck:
+`onlyOwner` worked great when I was building solo prototypes. Then my backend script needed to mint rewards, and a teammate needed to pause the contract in an emergency.
 
-You have successfully deployed your smart contract using the `Ownable` pattern. The contract works, and your account is the sole designated `owner`. 
-
-But as your project scales, your operations team says: *"Hey, our automated service script needs to mint reward tokens periodically, and our compliance officer needs to pause transactions during audits. We can't share your single deployer private key! If that key leaks, our entire network gets destroyed!"*
-
-I genuinely faced this exact architectural crisis. I realized that **the single-owner model is a high-risk security vulnerability for production systems.**
-
-You must transition from single ownership to granular **Role-Based Access Control (RBAC)**.
+I realized that handing my single `owner` private key to a backend server meant one leaked `.env` file would destroy the entire protocol. That is why I switched to **Role-Based Access Control (RBAC)**.
 
 ---
 
-### 1. The Metaphor: The Corporate Security Badges
+### 1. Master Key vs. Scoped Badges
 
-Imagine a secure headquarters of a modern technological corporation:
-* **The Master Office (Single Owner):** A building with only one massive master key. Whoever holds that key has access to the server rooms, can print company stock, pause elevator flows, and fire the CEO. If the owner drops that key in a coffee shop, the company is doomed.
-* **Granular Badges (RBAC):** Instead of a single key, you build an electronic badge scanner system:
-  * **The Minters (Yellow Badge):** Sweeping this badge opens the printing press room door. They cannot pause elevator flows or edit other employees' badges.
-  * **The Compliance Officers (Blue Badge):** Sweeping this badge triggers a lock on all doors during audits (pauses transactions). They cannot access the printing press.
-  * **The HR Administrator (Master Admin):** They cannot print stock or pause doors themselves. Their only power is to program, issue, and revoke electronic badges for others.
-
-This separation of concerns makes your operations highly secure, scalable, and resistant to single-source target compromises.
+Instead of one all-powerful `owner`, RBAC issues separate `bytes32` badges:
+- **`MINTER_ROLE`:** Can mint tokens, nothing else.
+- **`PAUSER_ROLE`:** Can pause in an emergency, cannot mint or steal funds.
+- **`DEFAULT_ADMIN_ROLE`:** Issues and revokes badges—kept in cold storage or a multi-sig, never on a hot server.
 
 <LessonImage
   src="/images/track-1/role_based_access_control_1780577254881.png"
@@ -48,17 +38,13 @@ This separation of concerns makes your operations highly secure, scalable, and r
   caption="Role-Based Access Control assigns granular permission roles (Minter, Auditor) managed by a central DEFAULT_ADMIN_ROLE, replacing the single-owner vulnerability."
 />
 
----
-
 <RealityCheck>
-  Production protocols (like Uniswap, MakerDAO, or ChainCure) rarely use single-owner structures. They deploy structured access control layers where separate service bots, hot wallets, and corporate treasuries are granted strictly scoped roles, with the master admin role bound to a multi-signature timelock.
+  Production protocols never run backend automation with `DEFAULT_ADMIN_ROLE`. Give bots the narrowest role possible (`MINTER_ROLE`) and lock `DEFAULT_ADMIN_ROLE` inside a multi-sig wallet.
 </RealityCheck>
 
 ---
 
-### 2. Technical Breakdown: OpenZeppelin AccessControl
-
-In Solidity, roles are represented as unique `bytes32` cryptographic hashes. This is the standard implementation using OpenZeppelin's library:
+### 2. OpenZeppelin `AccessControl` Pattern
 
 ```solidity
 // SPDX-License-Identifier: MIT
@@ -67,59 +53,87 @@ pragma solidity 0.8.20;
 import "@openzeppelin/contracts/access/AccessControl.sol";
 
 contract TokenRegistry is AccessControl {
-    // 1. ROLE DEFINITIONS: We calculate role hashes once as constants
     bytes32 public constant MINTER_ROLE = keccak256("MINTER_ROLE");
     bytes32 public constant AUDITOR_ROLE = keccak256("AUDITOR_ROLE");
 
     uint256 public supply;
     bool public isPaused;
 
-    error AccessDenied(bytes32 role, address account);
-
-    constructor() {
-        // 2. SETUP: Grant the deployer the master admin control badge
-        _grantRole(DEFAULT_ADMIN_ROLE, msg.sender);
+    constructor(address admin) {
+        _grantRole(DEFAULT_ADMIN_ROLE, admin);
     }
 
-    // Modifier using the standard RBAC check
-    modifier onlyRole(bytes32 _role) {
-        if (!hasRole(_role, msg.sender)) {
-            revert AccessDenied(_role, msg.sender);
-        }
-        _;
-    }
-
-    // Protected: Only addresses holding the Minter yellow badge can call!
-    function mint(address _to, uint256 _amount) public onlyRole(MINTER_ROLE) {
+    function mint(uint256 _amount) public onlyRole(MINTER_ROLE) {
         supply += _amount;
     }
 
-    // Protected: Only addresses holding the Auditor blue badge can call!
     function togglePause() public onlyRole(AUDITOR_ROLE) {
         isPaused = !isPaused;
     }
 }
 ```
 
-* **`DEFAULT_ADMIN_ROLE`:** The master HR administrator role built-in to AccessControl. Addresses holding this role are the only ones allowed to call `grantRole()` and `revokeRole()`.
-* **`MINTER_ROLE` / `AUDITOR_ROLE`:** Explicitly scoped hashes. They grant isolated access without admin privileges.
-
----
-
 <MistakeCallout>
-  **The Admin Key Leak Hazard:** A common production mistake is granting your hot-wallet transaction scripts the master `DEFAULT_ADMIN_ROLE` because it makes development easier. If that script server gets hacked, the attacker gains the power to revoke *your* access, grant themselves total control, and lock you out permanently. Keep admin permissions locked behind secure cold storage wallets!
+  **The Hot-Wallet Admin Trap:** Never grant `DEFAULT_ADMIN_ROLE` to a server hot wallet just for convenience. If that server is compromised, the attacker can revoke *your* admin role and take over permanently.
 </MistakeCallout>
 
----
-
-### 3. Core Principles of Production Governance
-
-1. **Principle of Least Privilege:** Never grant an account more access than it mathematically needs to perform its job.
-2. **Double Admin Guard:** Always keep at least two independent cold-storage admin keys registered, or bind the `DEFAULT_ADMIN_ROLE` to a multi-sig vault to prevent locking yourself out if a single key is lost.
-3. **Use Constant Hashes:** Keep role definitions as `constant` states to save gas on deployment and lookup.
-
----
+<AIAgentPlaybook
+  title="Implement Least-Privilege RBAC With Your AI Agent"
+  prompt="Replace single-owner `Ownable` in this contract with OpenZeppelin `AccessControl`. Define separate `bytes32` constant roles for each action (e.g., `MINTER_ROLE`, `PAUSER_ROLE`) and pass `admin` into the constructor for `DEFAULT_ADMIN_ROLE`. Write Foundry tests proving a `MINTER_ROLE` wallet cannot call `pause()`."
+  watchFor={[
+    "Check that the constructor doesn't accidentally grant `MINTER_ROLE` or `DEFAULT_ADMIN_ROLE` to `address(0)`.",
+    "Verify that `DEFAULT_ADMIN_ROLE` is never used directly on operational functions like `mint()`."
+  ]}
+  deployChecks={[
+    "Run `forge test` checking cross-role isolation (minter cannot pause; auditor cannot mint).",
+    "Confirm your deployment script transfers `DEFAULT_ADMIN_ROLE` to a multi-sig before mainnet."
+  ]}
+/>
 
 <LessonChallenge>
-  Deploy the `TokenRegistry` in Remix. Verify that you (the deployer) cannot call `mint` or `togglePause` immediately, because although you are the Admin, you do not hold those specific roles. Call `grantRole` to give yourself `MINTER_ROLE` and verify that the mint function now executes successfully!
+  In `TokenRegistry` above, notice that `admin` only receives `DEFAULT_ADMIN_ROLE` in the constructor. Can `admin` immediately call `mint(100)` without first calling `grantRole(MINTER_ROLE, admin)`?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-1/module-2/role-based-access-control"
+  title="Chapter Check: Role-Based Access Control"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-2"
+  lessonSlug="role-based-access-control"
+  questions={[
+    {
+      question: "Does holding `DEFAULT_ADMIN_ROLE` in OpenZeppelin `AccessControl` automatically let you call a function protected by `onlyRole(MINTER_ROLE)`?",
+      options: [
+        "Yes, admin bypasses all role checks",
+        "No—admin can grant/revoke roles, but must explicitly hold `MINTER_ROLE` to call `mint()`",
+        "Only if `isPaused` is false"
+      ],
+      correctIndex: 1,
+      explanation: "OpenZeppelin `AccessControl` enforces strict separation: `DEFAULT_ADMIN_ROLE` manages roles, it doesn't implicitly inherit operational roles.",
+      topic: "RBAC & Least Privilege"
+    },
+    {
+      question: "Why shouldn't a backend cron job wallet hold `DEFAULT_ADMIN_ROLE`?",
+      options: [
+        "If the server leaks its key, the attacker can revoke your admin access and hijack all roles",
+        "Backend wallets cannot sign `bytes32` transactions",
+        "It costs 10x more gas per call"
+      ],
+      correctIndex: 0,
+      explanation: "Hot wallets on servers are high-risk. Give them only the narrow operational role they need.",
+      topic: "RBAC & Least Privilege"
+    },
+    {
+      question: "What is the best test to ask Cursor or Antigravity to generate for an RBAC contract?",
+      options: [
+        "Only test that the deployer can call every function",
+        "Test cross-role isolation: prove `MINTER_ROLE` cannot pause and `PAUSER_ROLE` cannot mint",
+        "Skip role tests and check gas only"
+      ],
+      correctIndex: 1,
+      explanation: "Negative tests across roles prove your permission boundaries actually hold.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
