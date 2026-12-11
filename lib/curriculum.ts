@@ -1288,7 +1288,7 @@ export const tracks: Track[] = [
     prerequisites: [1, 2],
     estimatedHours: 8,
     moduleCount: 3,
-    lessonCount: 12,
+    lessonCount: 9,
     heroProject: {
       name: "ZK Credential Verifier",
       description: "Based on ZKredential — MIT hackathon top-15. Circom circuits, Groth16 proofs, Poseidon hashing, ERC-5192 Sbound NFTs, Polygon Amoy."
@@ -1424,7 +1424,7 @@ export const tracks: Track[] = [
     prerequisites: [3, 4],
     estimatedHours: 7,
     moduleCount: 3,
-    lessonCount: 11,
+    lessonCount: 9,
     heroProject: {
       name: "ZeroLeak",
       description: "Exam paper leak prevention system: PDF encrypted in-browser with AES-256-GCM, encryption key split using Shamir Secret Sharing, smart contract timelock."
@@ -1560,7 +1560,7 @@ export const tracks: Track[] = [
     prerequisites: [5, 6],
     estimatedHours: 6,
     moduleCount: 3,
-    lessonCount: 10,
+    lessonCount: 8,
     heroProject: {
       name: "ChainCure + CiviChain",
       description: "ChainCure: pharmaceutical anti-counterfeiting with 5-actor supply chain, QR verification. CiviChain: civil material authentication."

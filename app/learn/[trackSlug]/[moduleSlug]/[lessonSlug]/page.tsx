@@ -513,6 +513,8 @@ export default async function LessonPage({ params }: Props) {
                       source={data.content}
                       components={mdxComponents}
                       options={{
+                        blockJS: false,
+                        blockDangerousJS: true,
                         mdxOptions: {
                           remarkPlugins: [remarkGfm],
                           rehypePlugins: [
