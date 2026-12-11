@@ -25,23 +25,19 @@ heroProjectContribution: "Security audits and cryptographic boundaries for multi
   caption="RBAC permissions fail completely if a single role key is compromised. A secure supply chain maps critical actions to multi-signature threshold bounds, verifying multiple signers before state changes."
 />
 
-When building **ChainCure**, a pharmaceutical tracking platform, our goal was to secure a complex supply chain with five distinct actors: Manufacturers, Distributors, Warehouses, Pharmacies, and Regulators.
+When I architected **ChainCure**—a pharmaceutical tracking platform—I needed five distinct actors to coordinate safely on-chain: Manufacturers, Distributors, Warehouses, Pharmacies, and Regulators.
 
-We set up a smart contract using standard OpenZeppelin role-based access control (RBAC). Only accounts designated with `DISTRIBUTOR_ROLE` could sign off on shipments, and only `MANUFACTURER_ROLE` could register new drug batches.
+In V1, I reached straight for standard OpenZeppelin `AccessControl` (RBAC). Only `DISTRIBUTOR_ROLE` could verify shipments, and only `MANUFACTURER_ROLE` could register drug batches. Clean on paper.
 
-It seemed secure on paper.
+Then I ran a simple threat model against a real-world failure: a regional distributor's laptop gets hit with malware and their private key leaks off disk. Before an admin can submit a `revokeRole()` transaction, the attacker uses that single compromised key to mark thousands of real batches as "counterfeit"—halting pharmacy deliveries across an entire region.
 
-Then, a regional distributor's laptop was infected with malware. The distributor's private key was leaked from their hard drive. 
-
-Before the admin could revoke the role, the attacker used the compromised distributor key to flag thousands of authentic shipments as "counterfeit" on-chain, triggering automated safety holds that froze pharmacy deliveries across the region.
-
-This is the autopsy of how role-based permissions fail under key compromises, and how to design multi-signature cryptographic boundaries for enterprise supply chains.
+Here is the autopsy of why single-key RBAC breaks on high-impact state transitions, and how I refactored ChainCure around **threshold multi-signature bounds**.
 
 ---
 
 ### 1. The Single Point of Failure (SPOF) in RBAC
 
-In standard role-based access control, checking authorization is binary:
+In standard RBAC, authorization is binary:
 
 ```solidity
 // ❌ Naive authorization check
@@ -51,17 +47,13 @@ function verifyShipment(uint256 batchId, bool isAuthentic) public {
 }
 ```
 
-This architecture assumes that the key holder is always the authorized entity. But a blockchain cannot verify who physically pressed the button. It only verifies if the signature matches the public key address.
-
-If a single key has the authority to make critical state changes (like marking a drug batch as counterfeit or authorizing a recall), that key becomes a high-value target. A single compromise cascades into a full system failure.
+A smart contract cannot tell whether Sakshi physically clicked "Approve" or malware signed the transaction from Sakshi's machine—it only checks `ecrecover == address`. Giving one hot key unilateral power to halt a supply chain turns that single laptop into a catastrophic blast radius.
 
 ---
 
 ### 2. The Solution: Multi-Signature Handshakes and Threshold Authorization
 
-To prevent a single compromised key from halting the system, we refactored the contract to require **threshold cryptographic signatures** for high-risk operations. 
-
-Instead of executing actions directly, actors sign a payload offline. These signatures are submitted to the contract, which uses `ecrecover` or OpenZeppelin's `ECDSA.recover` to verify that multiple authorized parties approved the change.
+To eliminate the single point of failure, I refactored ChainCure's critical mutations to require **threshold cryptographic signatures**. Multiple authorized signers approve the payload off-chain, and the contract verifies all `REQUIRED_SIGNATURES` via `ECDSA.recover` before touching state:
 
 ```
 SINGLE-KEY FLOW (Vulnerable):
@@ -73,7 +65,7 @@ THRESHOLD MULTI-SIG FLOW (Secure):
 [ Distributor 2 Signature ] ─┘    (Requires 2-of-3 signatures / Single compromise fails)
 ```
 
-Here is the implementation of the threshold multi-signature validation:
+Here is the threshold validation pattern I implemented:
 
 ```solidity
 contract SecureChainCure {
@@ -123,12 +115,11 @@ contract SecureChainCure {
 
 ---
 
-### 3. Key Takeaway: System Boundaries
+### 3. Three Rules I Never Break Now
 
-When designing enterprise blockchain systems:
-1. **Never authorize critical mutations via a single key.** Identify high-risk actions (recalls, fund movements, role assignments) and enforce threshold confirmations.
-2. **Handle nonces carefully.** Nonce validation prevents replay attacks where an attacker copies valid signatures and submits them multiple times.
-3. **Decouple identity validation.** The blockchain verifies signatures, not people. Combine on-chain cryptographic checks with physical-world validations.
+1. **Never put catastrophic mutations behind a single key.** Recalls, treasury sweeps, and role grants require threshold sign-off.
+2. **Bind every signature to a nonce, contract address, and `block.chainid`.** Without replay bounds, one valid signature gets re-submitted across batches or chains.
+3. **Separate crypto verification from human identity.** Signatures prove key possession, not human intent—use threshold bounds + timelocks for physical-world systems.
 
 ---
 
@@ -150,3 +141,60 @@ This is ChainCure's real README — the same project we've been dissecting. Ever
 <LessonChallenge>
   Look at the role privileges in your system. Identify which roles can execute actions that are impossible or highly expensive to reverse (like pausing a contract or moving funds). Implement a multi-sig helper function inside your contract to protect these critical execution boundaries.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Upgrade Single-Key RBAC to EIP-712 Multi-Sig With AI"
+  prompt="Refactor this high-impact `onlyRole` function into a 2-of-N EIP-712 threshold multi-sig check. Include `address(this)` and `block.chainid` in the EIP-712 domain separator, enforce `nonce == txNonces[batchId]`, require strictly ascending unique signers (`signer > lastSigner`) to block duplicate signatures, and write Foundry tests proving: (1) 1 compromised signer fails, (2) duplicate signatures from the same signer fail, and (3) replaying an old nonce reverts."
+  watchFor={[
+    "Agents often forget `signer > lastSigner` (or a seen check), allowing one compromised signer to pass their own signature twice and satisfy `REQUIRED_SIGNATURES = 2`.",
+    "Make sure `block.chainid`, `address(this)`, `batchId`, and `nonce` are all inside the signed digest—otherwise signatures can be replayed across batches or testnets."
+  ]}
+  deployChecks={[
+    "Run Foundry negative tests for duplicate signers, cross-chain replay (`vm.chainId`), and stale nonces.",
+    "Confirm signers are distinct hardware/multi-party keys before deploying to production."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-5/chaincure-autopsy"
+  title="Module 5 Mastery Check: Architecture Autopsies"
+  scope="module"
+  trackSlug="track-3"
+  moduleSlug="module-5"
+  lessonSlug="chaincure-autopsy"
+  questions={[
+    {
+      question: "Why did standard OpenZeppelin `onlyRole(DISTRIBUTOR_ROLE)` fail in the ChainCure supply-chain threat model?",
+      options: [
+        "OpenZeppelin AccessControl cannot verify `msg.sender`",
+        "One stolen distributor laptop key could unilaterally mark thousands of legitimate batches as counterfeit before admins could revoke it",
+        "RBAC costs 1 million gas per check"
+      ],
+      correctIndex: 1,
+      explanation: "Binary single-key RBAC creates a single point of failure on irreversible or halt-level actions; threshold signatures prevent one leaked key from freezing the system.",
+      topic: "Trust Boundaries & Multi-Sig"
+    },
+    {
+      question: "In `SecureChainCure.reportCounterfeit()`, what attack does `require(signer > lastSigner)` block?",
+      options: [
+        "Reentrancy attacks",
+        "Submitting the exact same signer's signature twice (or out of order) to fake meeting the 2-signature threshold",
+        "Gas price spikes"
+      ],
+      correctIndex: 1,
+      explanation: "Enforcing strictly ascending recovered addresses guarantees every signature comes from a distinct authorized signer in O(1) extra memory.",
+      topic: "Signature Verification"
+    },
+    {
+      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to implement multi-sig signature checks, which fields must be bound inside the signed message hash?",
+      options: [
+        "Action parameters, a sequential `nonce`, `address(this)`, and `block.chainid` (ideally via EIP-712)",
+        "Only the boolean `isAuthentic` flag",
+        "Only `msg.sender`"
+      ],
+      correctIndex: 0,
+      explanation: "Omitting nonce, contract address, or chain ID allows attackers to replay valid signatures across different batches, contracts, or chains.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

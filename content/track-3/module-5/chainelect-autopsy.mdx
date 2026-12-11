@@ -25,23 +25,19 @@ heroProjectContribution: "The final system audit and optimization guidelines for
   caption="Traversing arrays inside Solidity contracts scales linearly and hits Block Gas Limits. Constant-time checks and packed structures optimize operations to constant O(1)."
 />
 
-I was sitting in my bedroom, checking the live dashboard of my first real-world deployment: **ChainElect**, a decentralized voting contract designed for a university student body election. Everything was working perfectly for the first 50 votes.
+I was sitting in my bedroom staring at the live dashboard of my first real deployment: **ChainElect**, a voting contract built for a university student election. At 50 votes, everything felt spotless.
 
-Then, at 200 votes, the frontend began to lag.
-At 400 votes, the "View Leaderboard" button took 8 seconds to load.
-At 700 votes, the entire voting process froze. Every transaction submitted by a student reverted with an obscure error: `Out of Gas`.
+At 200 votes, the dashboard started dragging.  
+At 400 votes, "View Leaderboard" hung for 8 seconds.  
+At 700 votes, every single incoming student vote died with `Out of Gas`.
 
-We had to halt the election. 
-
-This postmortem analyzes the exact structural flaws of the first version of ChainElect, how on-chain storage traversals hit the Ethereum virtual machine's physical limits, and the exact design patterns required to build gas-resilient state layers.
+I had to call off the live election. Here is the exact autopsy of how my first ChainElect contract ran straight into the EVM's physical Block Gas Limit—and how I rebuilt it so gas stays `O(1)` at any scale.
 
 ---
 
 ### 1. The Naive Design
 
-In the initial design of ChainElect, I treated Solidity storage like a relational database. I wanted to check if a user had voted and display the list of all candidates dynamically.
-
-Here was the structural layout of the naive contract:
+In V1 of ChainElect, I wrote Solidity as if it were Postgres—pushing voter records into a dynamic array and scanning it on-chain:
 
 ```solidity
 // ❌ Naive voting architecture
@@ -54,7 +50,7 @@ contract NaiveChainElect {
 
     Voter[] public voters; // Dynamic array to store voters
     
-    // To calculate the total vote count, we iterated through the array
+    // To calculate the total vote count, I iterated through the array
     function countVotes() public view returns (uint256) {
         uint256 total = 0;
         for (uint256 i = 0; i < voters.length; i++) { // O(N) gas loop!
@@ -71,14 +67,12 @@ contract NaiveChainElect {
 
 ### 2. The Clinical Failure: The Block Gas Limit
 
-Every block on Ethereum or Polygon has a **Block Gas Limit** (e.g., 30 million gas on Ethereum). This is the maximum cumulative amount of computational gas that can be spent within a single block. 
+Every block enforces a hard **Block Gas Limit** (e.g., 30M gas on Ethereum). Cross it, and the EVM aborts the entire transaction while still burning the caller's gas.
 
-When a transaction exceeds this limit, the EVM terminates execution and reverts all changes, but still charges the sender for the gas consumed up to that point.
-
-Our contract hit two separate gas ceilings:
+ChainElect tripped two traps at once:
 
 #### 1. The Dynamic Loop Gas Trap
-The `countVotes()` function executed an $O(N)$ loop over the `voters` array. When called from a read function (`view`), it was free. But we also called it inside the state-changing `vote()` function to check quorum thresholds:
+`countVotes()` walked `voters` in an $O(N)$ loop. Calling it off-chain looked "free"—until I called `countVotes()` inside the state-changing `vote()` transaction to enforce quorum:
 
 ```solidity
 function vote(uint256 candidateId) public {
@@ -87,21 +81,19 @@ function vote(uint256 candidateId) public {
 }
 ```
 
-As the `voters` array grew:
-- At 50 voters: loop consumed 45,000 gas.
-- At 400 voters: loop consumed 360,000 gas.
-- At 700 voters: loop exceeded the transaction gas limit, causing every call to `vote()` to revert.
+Every new voter made the next voter's transaction more expensive:
+- At 50 voters: ~45,000 gas.
+- At 400 voters: ~360,000 gas.
+- At 700 voters: right past the transaction gas ceiling—every `vote()` reverted.
 
 #### 2. On-Chain String Storage
-Storing `string voterName` inside the struct was a disaster. In Solidity, strings are dynamic arrays of bytes. Storing a string requires writing data across multiple 32-byte storage slots. Writing to a cold storage slot (using the `SSTORE` opcode) costs **20,000 gas**. 
-
-Storing 30-character voter names cost more than the entire voting logic combined.
+Putting `string voterName` inside `Voter` was pure gas burn. Dynamic strings spill across multiple 32-byte storage slots (`SSTORE` = **20,000 gas** per cold slot). Storing Tejas's or Radhika's full name cost more gas than casting the vote itself.
 
 ---
 
 ### 3. The Remediated Architecture
 
-To solve these scaling failures, we decoupled reads from writes and restructured our storage:
+I tore out the array loop and rebuilt ChainElect around constant-time `O(1)` writes:
 
 ```
 NAIVE WRITE PATH:
@@ -111,13 +103,13 @@ OPTIMIZED WRITE PATH:
 [ User ] ──► check mapping ──► SSTORE uint256 slot ──► Increment counter O(1) (SUCCESS)
 ```
 
-1. **O(1) Access Mappings:** We replaced the dynamic array search with a mapping and a single state variable tracker:
+1. **O(1) Mappings + Running Counter:** Replaced the `voters` array scan with direct slot lookups and an incremented counter:
    ```solidity
    mapping(address => bool) public hasVoted;
    uint256 public totalVotes; // Constant-time increment
    ```
-2. **Metadata Offshoring:** We moved the voter's name off-chain (IPFS) and stored only the 32-byte content hash reference or validated the user session via an API proxy layer.
-3. **Storage Slot Packing:** We arranged state variables sequentially to pack multiple variables into a single 32-byte slot:
+2. **Off-Chain Voter Metadata:** Moved voter names/profiles off-chain, keeping only a 32-byte commitment hash or verified auth claim.
+3. **Storage Slot Packing:** Packed `address` (20 bytes) + `bool` (1 byte) into a single 32-byte slot:
    ```solidity
    // Packed into a single 32-byte slot (20 bytes address + 1 byte bool = 21 bytes)
    struct OptimizedVoter {
@@ -146,3 +138,60 @@ Here's ChainElect's actual README — the project where all these gas failures h
 <LessonChallenge>
   Take a look at your current smart contracts. Search for any `for` loops that iterate over dynamic arrays. Rewrite the contract using a mapping or state counter to eliminate the loop entirely. Calculate the gas savings using a mock test deployment.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Run a Gas & Unbounded-Loop Autopsy With AI"
+  prompt="Audit this Solidity contract like a ChainElect postmortem: find every `for` loop over dynamic arrays, every `string` stored in state, and any unpacked struct. Refactor them to `O(1)` mappings + incremental counters + event logs, and write a Foundry scale test casting 2,000 votes confirming gas per `vote()` stays flat."
+  watchFor={[
+    "Agents love leaving a 'helper' `getAllVoters()` view function over a growing array—that still blows up RPC calls at scale.",
+    "Check that `totalVotes` updates atomically inside `vote()` rather than recalculating in a loop."
+  ]}
+  deployChecks={[
+    "Run `forge test --gas-report` at 10 votes vs 2,000 votes and assert `vote()` gas does not grow with voter count.",
+    "Run `forge inspect ContractName storage-layout` to confirm structs are packed cleanly."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-5/chainelect-autopsy"
+  title="Chapter Check: ChainElect Gas Autopsy"
+  scope="chapter"
+  trackSlug="track-3"
+  moduleSlug="module-5"
+  lessonSlug="chainelect-autopsy"
+  questions={[
+    {
+      question: "Why did ChainElect's `vote()` transaction pass for the first 50 students and revert with `Out of Gas` at 700 votes?",
+      options: [
+        "Ethereum bans voting contracts after 700 transactions",
+        "`vote()` called `countVotes()`, which looped over the growing `voters` array in O(N) until gas exceeded the block/transaction gas limit",
+        "Solidity booleans overflow after 512 writes"
+      ],
+      correctIndex: 1,
+      explanation: "Calling an `O(N)` `view` loop inside a state-changing function adds the entire loop's gas cost to every transaction.",
+      topic: "Gas Limits & Unbounded Loops"
+    },
+    {
+      question: "What was the fix that made `vote()` gas stay constant whether 50 or 50,000 students vote?",
+      options: [
+        "Replacing the `voters` array scan with `mapping(address => bool) hasVoted` + a `uint256 totalVotes` counter, and moving `voterName` strings off-chain",
+        "Increasing the `voters` array size in the constructor",
+        "Using `uint8` instead of `uint256` for the loop index"
+      ],
+      correctIndex: 0,
+      explanation: "O(1) mappings and running counters decouple write cost from total user count.",
+      topic: "O(1) State Design"
+    },
+    {
+      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to catch ChainElect-style time bombs before launch, what test should you ask it to write?",
+      options: [
+        "A Foundry scale test that simulates 1,000+ sequential actions and asserts gas per call stays flat",
+        "A test with only 2 users",
+        "A unit test that mocks out the smart contract completely"
+      ],
+      correctIndex: 0,
+      explanation: "Testing with 2 users hides `O(N)` gas bugs; a 1,000+ iteration scale test exposes rising gas curves immediately.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

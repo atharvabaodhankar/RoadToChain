@@ -4,7 +4,7 @@ description: "Designing gas faucets that prevent Sybil attacks. Why native gas p
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
-module: 3
+module: 4
 moduleName: "Production Infrastructure"
 lesson: 2
 difficulty: "advanced"
@@ -25,29 +25,29 @@ heroProjectContribution: "This lesson details the faucet rate limiting proxy and
   caption="Bots easily exploit raw contract faucets. Wrap faucets in rate-limiting API proxies, and direct payouts strictly to EOA wallets to prevent out-of-gas reverts on smart contract accounts."
 />
 
-One of the greatest security challenges in Web3 is the **Sybil Attack**: a single user spawning thousands of automated bots to drain native tokens or spam on-chain smart contracts.
+The fastest way to watch bots humble your system design is to launch an unguarded gas faucet.
 
-When **Socio3 V2** migrated to an ERC-4337 Account Abstraction design, we wanted to make the app 100% free for users. To achieve this, we set up two systems:
-1. A **Verifying Paymaster** to sponsor transaction gas fees.
-2. A **POL Gas Faucet** to gift new users native gas tokens to fund their tipping wallets.
+When I moved **Socio3 V2** onto ERC-4337 Account Abstraction, I wanted zero onboarding friction for non-crypto users. So I shipped two things:
+1. A **Verifying Paymaster** sponsoring UserOperation gas fees.
+2. A **POL Gas Faucet** giving new users a tiny seed balance for tipping.
 
-Within hours of launching the faucet, bots attempted to drain the entire faucet contract. This lesson details the defensive patterns required to protect Web3 gateways from bot abuse.
+Within hours of going live, automated scripts hammered the faucet endpoint trying to drain the treasury via **Sybil attacks**—one attacker spinning up thousands of fresh wallets. Here are the two defensive boundaries I had to build to keep the faucet alive.
 
 ---
 
 ### 1. The Faucet Rate Limiting Proxy
 
-You should **never** allow a frontend client to request gas tokens directly from an on-chain faucet contract. If you do, bots will scan your frontend code, extract the payout trigger, and loop it programmatically.
+Never expose a direct public contract or unthrottled endpoint that drips native tokens. Bots will inspect your network requests, copy the `fetch()` call, and loop it 10,000 times.
 
-In **Socio3**, faucet requests are proxied through a rate-limited Express endpoint (`POST /api/faucet`).
+In **Socio3**, every faucet drip goes through an Express rate-limiting proxy (`POST /api/faucet`) backed by off-chain state:
 
 ```text
 React Client ──▶ POST /api/faucet ──▶ Express Backend ──▶ Rate Limiter ──▶ Payout Transaction
                                                                  │
-                                                       Checks Firestore for Cooldown
+                                                       Checks Firestore / Redis Cooldown
 ```
 
-Here is the implementation:
+Here is the cooldown guard I implemented:
 
 ```javascript
 // backend/routes/faucet.js
@@ -100,20 +100,20 @@ router.post('/faucet', async (req, res) => {
 
 ### 2. The Smart Contract Revert Trap (EOA Only)
 
-A crucial architectural discovery in Socio3 V2 was that **faucets must never send native tokens directly to a deployed Smart Account contract**. 
+The second bug in Socio3 V2 caught me completely off guard: **faucets must never send native gas directly to a Smart Account contract.**
 
-Here is why:
-* Standard faucet transfers use a plain transaction with a fixed gas limit of **25,000 gas**.
-* If the recipient is an EOA (Externally Owned Account like MetaMask), the transfer consumes exactly **21,000 gas** and succeeds.
-* If the recipient is a Smart Account contract, the transfer invokes the contract's `receive()` or `fallback()` function. This delegates execution to the implementation contract, consuming **>25,000 gas**. The transaction **reverts silently** due to out-of-gas limits.
+Look at the gas math:
+* Standard faucet transfers hardcode a low gas limit (around **25,000 gas**).
+* Sending native POL/ETH to an **EOA** (like MetaMask or Privy's embedded EOA) costs exactly **21,000 gas** and succeeds cleanly.
+* Sending to a **Smart Account** triggers its `receive()` / `fallback()` proxy delegation, burning **>25,000 gas**—causing the faucet drip to **revert out of gas** while the faucet still pays for the failed attempt.
 
 ```text
 Faucet ──(25k Gas Transfer)──▶ MetaMask EOA (21k gas) ──────────▶ Success!
 Faucet ──(25k Gas Transfer)──▶ Smart Account Contract (>25k gas) ──▶ Out of Gas (Revert)
 ```
 
-**The Design Solution:**
-Always route faucet payouts to the user's **EOA signer wallet** (`privyUserAddress`). Once the EOA has funds, display a "Bridge to Smart Account" card in the UI, allowing the user to initiate a contract call to transfer the funds to their Smart Account.
+**My fix:**
+Always route faucet payouts strictly to the user's **EOA signer address** (`privyUserAddress`), and verify on the backend with `provider.getCode(address) === "0x"` before sending. Once the EOA receives funds, the UI offers a one-click transfer into their Smart Account.
 
 ---
 
@@ -126,3 +126,60 @@ Always route faucet payouts to the user's **EOA signer wallet** (`privyUserAddre
 <LessonChallenge>
   If a malicious user attempts to bypass your Firestore rate limiter by generating 10,000 new random EOA addresses, how would you protect your faucet? Hint: Think about OAuth verification (like Privy social logins) or Gitcoin Passport scores.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Build an Atomic Redis Rate-Limited EOA Faucet With AI"
+  prompt="Refactor `/api/faucet` using `@upstash/ratelimit` + `@upstash/redis` (atomic sliding window keyed by both authenticated user ID and IP) instead of a non-atomic read-then-write check. Before sending native tokens, validate the address with `isAddress()`, verify `await client.getBytecode({ address }) === undefined` (EOA-only), and cap daily treasury spend."
+  watchFor={[
+    "A separate `getDocs()` check followed by `addDoc()` has a race condition—parallel bot requests can both pass the check before either writes. Use atomic Redis rate limiting (`Ratelimit.slidingWindow`).",
+    "Address-only cooldowns don't stop Sybil bots that generate 10,000 fresh wallets; bind limits to authenticated OAuth/Privy user ID + IP + daily global treasury cap."
+  ]}
+  deployChecks={[
+    "Fire 5 concurrent `POST /api/faucet` requests in a local script and confirm only 1 succeeds while 4 return HTTP 429.",
+    "Pass a deployed Smart Account contract address to `/api/faucet` and confirm the EOA check rejects it with HTTP 400 before wasting gas."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-4/rate-limiting-and-abuse"
+  title="Module 4 Mastery Check: Production Infrastructure"
+  scope="module"
+  trackSlug="track-3"
+  moduleSlug="module-4"
+  lessonSlug="rate-limiting-and-abuse"
+  questions={[
+    {
+      question: "Why did sending native POL from a standard 25,000-gas faucet transfer fail when the recipient was a Smart Account contract?",
+      options: [
+        "Smart Accounts cannot hold native POL",
+        "Calling a contract's `receive()` / `fallback()` proxy logic costs more than 25,000 gas, causing silent out-of-gas reverts, whereas an EOA costs exactly 21,000 gas",
+        "ERC-4337 blocks incoming transfers"
+      ],
+      correctIndex: 1,
+      explanation: "Faucet transfers budget ~21k–25k gas for plain EOAs; Smart Account proxy execution exceeds that cap and reverts.",
+      topic: "EOA vs Smart Account Payouts"
+    },
+    {
+      question: "Why is rate-limiting ONLY by `recipientAddress` ineffective against a determined Sybil attacker?",
+      options: [
+        "Addresses expire every hour",
+        "Generating thousands of brand-new EOA keypairs is free—you must anchor limits to verified identity (Privy/OAuth user ID), IP, and a global spend cap",
+        "Firestore cannot index wallet addresses"
+      ],
+      correctIndex: 1,
+      explanation: "Wallets are virtually free to generate; Sybil defense requires anchoring cooldowns to harder-to-forge identities and global budgets.",
+      topic: "Sybil & Rate-Limiting"
+    },
+    {
+      question: "When prompting Cursor, Claude Code, Antigravity, or Kiro to build a faucet rate limiter, why should you prefer `@upstash/ratelimit` over a manual `SELECT` then `INSERT`?",
+      options: [
+        "Atomic Redis scripts eliminate race conditions when bots fire concurrent parallel requests",
+        "Redis makes Solidity compile faster",
+        "Firestore does not work with Express"
+      ],
+      correctIndex: 0,
+      explanation: "Non-atomic check-then-write queries race under concurrent bot bursts; Redis-backed sliding windows enforce limits atomically.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

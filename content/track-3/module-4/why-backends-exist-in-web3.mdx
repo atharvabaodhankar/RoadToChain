@@ -4,7 +4,7 @@ description: "Debunking the 'blockchain is my backend' myth. Exposing Express pr
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
-module: 3
+module: 4
 moduleName: "Production Infrastructure"
 lesson: 1
 difficulty: "advanced"
@@ -22,25 +22,23 @@ heroProjectContribution: "This lesson explains the Express API Gateway architect
 <LessonImage
   src="/images/track-3/backend_web3_orchestration.png"
   alt="Web3 Backend API Gateway Architecture"
-  caption="Client apps must not make direct calls to IPFS or third-party APIs using keys. Secure Web3 architectures introduce Express API Gateways to keep keys isolated on-chain."
+  caption="Client apps must not make direct calls to IPFS or third-party APIs using keys. Secure Web3 architectures introduce Express API Gateways to keep keys isolated off-chain on the server."
 />
 
-When beginners start building dApps, they often hear the phrase: *"The blockchain is a serverless backend."*
+Every beginner in Web3 hears the slogan: *"The blockchain is your serverless backend."*
 
-This leads to a dangerous architectural assumption: that a Web3 application should only consist of a **Solidity contract** and a **React frontend**, with no middle tier. 
+I believed that in **Socio3 V1**—so I tried building the entire app out of a **Solidity contract** and a **React frontend**, with zero middle tier. Within days I hit three concrete walls:
+1. **Key Leakage:** You cannot call paid third-party APIs (Pinata, Alchemy webhooks, Paymaster signers) from browser JS without exposing secrets in the bundle.
+2. **Compute & Moderation Limits:** Image compression, virus scanning, and NSFW checks cannot run inside an EVM validator.
+3. **Sybil & Spam Defense:** A raw frontend has no way to rate-limit bots before they hammer your RPC quota or drain a gas faucet.
 
-If you build an app this way, you will inevitably hit three massive walls:
-1. **Credentials Leakage**: How do you communicate with third-party APIs (like Pinata/IPFS or custom database services) without exposing secret keys in the browser bundle?
-2. **Computational Limits**: How do you run computationally heavy or private logic (like anti-abuse filters or machine learning moderation) that cannot run on a decentralized validator node?
-3. **Sybil/Spam Protection**: How do you prevent bots from spamming your contract transactions?
-
-Let's look at why **Socio3 V2** requires a dedicated Express backend proxy layer and how to design a secure API gateway.
+Here is why **Socio3 V2** runs a dedicated Express API gateway—and the exact proxy pattern I shipped.
 
 ---
 
-### 1. The React Key Leak (The Danger)
+### 1. The React Key Leak (What Broke in V1)
 
-In **Socio3 V1**, we uploaded files to IPFS directly from the browser using the Pinata SDK:
+In **Socio3 V1**, my browser code uploaded straight to Pinata:
 
 ```javascript
 // ❌ Naive Socio3 V1 code - LEAKS KEYS
@@ -60,21 +58,21 @@ async function uploadToIPFS(file) {
 }
 ```
 
-Since frontend JavaScript is parsed and executed directly on the user's browser, anyone can open their browser's dev tools, look at the network requests or search the loaded bundle, and extract your Pinata API keys. Within hours, spammers can use your keys to host gigabytes of illegal material on your account.
+Anything executed in the browser is public. Anyone can open DevTools, inspect the network tab or grep the built JS chunk, and walk away with your Pinata credentials—using your paid quota to host spam or illegal files under your account.
 
 ---
 
-### 2. The API Gateway Proxy Pattern (The Solution)
+### 2. The API Gateway Proxy Pattern (The V2 Fix)
 
-To fix this vulnerability, **Socio3 V2** routes all file uploads through an Express backend proxy. The frontend communicates with the backend, which forwards the request to Pinata using server-side environment variables.
+To seal that leak, **Socio3 V2** sends all uploads to an Express gateway first. Express checks the request, attaches `PINATA_JWT` from server environment variables, and forwards the stream to Pinata:
 
 ```text
 React Client ──(Image upload)──▶ Express Backend (Proxy) ──(Keys appended)──▶ Pinata/IPFS
                                        │
-                         Reads VITE_PINATA_JWT from .env
+                         Reads PINATA_JWT from server .env
 ```
 
-Here is the implementation:
+Here is the core proxy route:
 
 ```javascript
 // backend/routes/ipfs.js
@@ -113,18 +111,18 @@ router.post('/upload', upload.single('file'), async (req, res) => {
 });
 ```
 
-Now, the client never sees the Pinata API key. They only see their own upload payload.
+Now Tejas's browser never touches `PINATA_JWT`—it only sees its own upload response (`{ hash }`).
 
 ---
 
-### 3. API Gateway Jobs in Web3
+### 3. What Actually Runs Where in Production
 
-In a production Web3 system, the backend's jobs include:
+Here is the exact division of labor I use on every production Web3 system:
 
 | Task | Where it runs | Why? |
 |------|---------------|------|
 | **Cryptography** | On-Chain (EVM) | Irreversible state validation and token rules. |
-| **API Proxies** | Express Server | Secure API credential management. |
+| **API Proxies** | Express Server | Secure API credential management & auth checks. |
 | **Caching** | Redis / The Graph | Instant loads without RPC rate limits. |
 | **Heavy Processing** | Express Server | Image compression, virus scanning, NSFW filtering. |
 
@@ -139,3 +137,60 @@ In a production Web3 system, the backend's jobs include:
 <LessonChallenge>
   If a user uploads an inappropriate (NSFW) image to Socio3, where should the detection logic run? In the smart contract, on the client browser, or on the Express proxy backend? Design the pipeline and write your reasoning.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Harden a Web3 API Gateway Proxy With AI"
+  prompt="Build a hardened Express or Next.js `/api/upload` proxy route for IPFS pinning. Require an authenticated session/JWT, enforce a 5 MB size cap and strict image MIME allowlist (`image/png`, `image/jpeg`, `image/webp`) by checking magic bytes (not just filename), rate-limit per user ID, and forward to Pinata using server-only `process.env.PINATA_JWT`."
+  watchFor={[
+    "Agents frequently forget authentication on `/api/upload`, turning your server into an open anonymous IPFS pinning proxy for strangers.",
+    "Check that `fileSize` and MIME checks run BEFORE buffering huge payloads into memory or calling Pinata."
+  ]}
+  deployChecks={[
+    "Test an unauthenticated `curl -X POST /api/upload` and confirm it fails with `401 Unauthorized`.",
+    "Test uploading an `.exe` renamed to `.png` and confirm magic-byte inspection rejects it with `415/400`."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-4/why-backends-exist-in-web3"
+  title="Chapter Check: Why Web3 Needs Backends"
+  scope="chapter"
+  trackSlug="track-3"
+  moduleSlug="module-4"
+  lessonSlug="why-backends-exist-in-web3"
+  questions={[
+    {
+      question: "What goes wrong if you call Pinata, Alchemy, or OpenAI directly from your React frontend?",
+      options: [
+        "React blocks HTTPS POST requests",
+        "Your API keys are shipped in the client JavaScript bundle, letting anyone extract and abuse your quota",
+        "Smart contracts revert automatically"
+      ],
+      correctIndex: 1,
+      explanation: "Browsers cannot keep secrets. Any third-party credential must stay behind an authenticated server proxy.",
+      topic: "API Gateway Security"
+    },
+    {
+      question: "Where should NSFW moderation, virus scanning, and image resizing run before pinning a post's media to IPFS?",
+      options: [
+        "Inside a Solidity `require()` check",
+        "On the backend API gateway before the file is pinned and its CID is committed on-chain",
+        "Only in the user's browser CSS"
+      ],
+      correctIndex: 1,
+      explanation: "Heavy media inspection and content policy checks belong on the backend proxy—never inside EVM execution or bypassable client code.",
+      topic: "Backend Responsibilities"
+    },
+    {
+      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to generate an `/api/upload` proxy, what missing piece turns a demo route into an open abuse vector?",
+      options: [
+        "Missing session/auth checks, file-size limits, and magic-byte MIME validation",
+        "Using `async/await` instead of callbacks",
+        "Returning `{ hash }` as JSON"
+      ],
+      correctIndex: 0,
+      explanation: "Without auth + size/MIME validation + rate limiting, anyone on the internet can upload arbitrary files through your paid Pinata key.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
