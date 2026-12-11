@@ -19,7 +19,9 @@ heroProjectContribution: "The wallet connection foundation that every subsequent
 
 # Connecting MetaMask to React: The Real Way
 
-**One-Sentence Truth:** Connecting a wallet isn't just `eth_requestAccounts`—your app breaks immediately if you don't handle **wrong networks**, **account switches**, and **users clicking Reject**.
+When I first wired MetaMask into ChainElect, I wrote `eth_requestAccounts`, saw my `0x` address render in the navbar, and called it a day. Ten minutes later a friend tested the site on Ethereum Mainnet instead of Polygon Amoy—and wondered why every button threw a silent error.
+
+Connecting a wallet isn't one line of code. Your app breaks immediately if you don't handle **wrong networks**, **account switches**, and **users clicking Reject**.
 
 <LessonImage
   src="/images/chapters/ai-agent-web3.jpg"
@@ -29,23 +31,81 @@ heroProjectContribution: "The wallet connection foundation that every subsequent
 
 ## 3 Things That Break in Real Apps
 
-- **Wrong Network:** User connects on Ethereum Mainnet while your contract lives on Polygon or Base—every transaction silently fails or burns real ETH.
-- **Stale Account State:** User switches wallets in MetaMask, but your React UI still displays the old address.
-- **Leaked RPC Keys:** Putting Alchemy/Infura API keys with write permissions in `NEXT_PUBLIC_` exposes your quota to anyone opening DevTools.
+- **Wrong Network:** User connects on Ethereum Mainnet while your contract lives on Polygon or Base—every transaction fails or burns real ETH.
+- **Stale Account State:** User switches wallets in MetaMask, but your React UI still displays the old address and submits transactions from the wrong signer.
+- **Leaked RPC Keys:** Putting paid Alchemy/Infura API keys in `NEXT_PUBLIC_` exposes your quota to anyone opening DevTools.
 
-<MistakeCallout title="Don't Hand-Roll Raw window.ethereum">
-Writing custom `window.ethereum.on(...)` listeners from scratch causes memory leaks and mobile wallet failures. Always tell your AI agent to use **wagmi + viem** (or Privy/RainbowKit).
+```tsx
+// What production wallet gating looks like with wagmi + viem
+const { address, chainId, isConnected } = useAccount();
+const { switchChain } = useSwitchChain();
+
+if (isConnected && chainId !== baseSepolia.id) {
+  return (
+    <button onClick={() => switchChain({ chainId: baseSepolia.id })}>
+      Switch to Base Sepolia
+    </button>
+  );
+}
+```
+
+<MistakeCallout>
+  **Don't Hand-Roll Raw `window.ethereum`:** Writing custom `window.ethereum.on("accountsChanged", ...)` and `chainChanged` listeners from scratch causes stale closures, memory leaks, and mobile wallet failures. Always tell your AI agent to use **wagmi + viem** (or Privy/RainbowKit).
 </MistakeCallout>
 
 <AIAgentPlaybook
   title="Have Your AI Agent Wire Wallet Connect + Chain Guard"
-  prompt="Set up a Next.js + wagmi + viem wallet connector that connects MetaMask/WalletConnect, detects if the user is on the wrong chain (expected: Base Sepolia 84532), and renders a one-click 'Switch Network' button. Handle user rejection gracefully without crashing."
+  prompt="Set up a Next.js + wagmi + viem wallet connector that connects MetaMask/WalletConnect, detects if the user is on the wrong chain (expected: Base Sepolia 84532), and renders a one-click 'Switch Network' button. Handle user rejection (code 4001) gracefully without crashing."
   watchFor={[
     "Confirm the AI used wagmi/viem hooks rather than brittle raw window.ethereum boilerplate.",
     "Check that RPC URLs or private keys are NOT exposed in client components if they are paid/privileged."
   ]}
   deployChecks={[
-    "Test connecting, switching accounts in MetaMask, and rejecting the prompt before shipping.",
+    "Test connecting, switching accounts in MetaMask, switching networks, and rejecting the prompt before shipping.",
     "Verify the target chain ID matches your deployed contract's testnet."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-2/module-1/connecting-metamask-to-react"
+  title="Chapter Check: Wallet Connection & Chain Guards"
+  scope="chapter"
+  trackSlug="track-2"
+  moduleSlug="module-1"
+  lessonSlug="connecting-metamask-to-react"
+  questions={[
+    {
+      question: "Radhika connects her wallet to your Base Sepolia dApp while MetaMask is still set to Ethereum Mainnet. What should your UI do before letting her submit a transaction?",
+      options: [
+        "Silently send the transaction to Mainnet anyway",
+        "Detect the chain ID mismatch and show a 'Switch Network' button using `useSwitchChain`",
+        "Ask her to paste her seed phrase into a form"
+      ],
+      correctIndex: 1,
+      explanation: "Checking `chainId` against your expected network and prompting a one-click switch prevents failed calls and accidental real-money transactions.",
+      topic: "Chain Guards & Network Switching"
+    },
+    {
+      question: "Why should you tell Cursor or Claude Code to use wagmi + viem instead of raw `window.ethereum.on(...)` listeners?",
+      options: [
+        "Raw `window.ethereum` only works on Firefox",
+        "wagmi + viem handles account/chain changes, cleanup, reconnection, and multi-wallet connectors without stale-state bugs",
+        "wagmi bypasses MetaMask approvals so transactions are free"
+      ],
+      correctIndex: 1,
+      explanation: "Hand-rolling `window.ethereum` listeners leads to memory leaks and broken mobile/WalletConnect flows; wagmi manages that lifecycle cleanly.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "A user clicks 'Reject' in the MetaMask connection popup (error code 4001). How should your React app handle it?",
+      options: [
+        "Reset the button back to idle or show a calm 'Connection cancelled' state without crashing",
+        "Trigger an infinite retry loop of `eth_requestAccounts`",
+        "Log an uncaught error and crash the page"
+      ],
+      correctIndex: 0,
+      explanation: "User rejection (4001) is normal user choice, not an app crash—always handle it cleanly and return UI controls to idle.",
+      topic: "Wallet UX & Error Handling"
+    }
   ]}
 />

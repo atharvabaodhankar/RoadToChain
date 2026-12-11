@@ -19,36 +19,27 @@ heroProjectContribution: "The starting naive architecture that every subsequent 
 
 # My First Thought: I Only Need the Blockchain
 
-I want to be honest about how I started building Web3 applications.
+When I started building my first Web3 apps, my mental model fit on a sticky note: **blockchain is the backend. Frontend talks to blockchain. Done.**
 
-My mental model was simple: **blockchain is the backend. Frontend talks to blockchain. Done.**
+No Express server. No Postgres. No Redis. No indexer. Just React, MetaMask, and a Solidity contract.
 
-No Express server. No database. No Redis. No indexer. Just React, MetaMask, and a Solidity contract.
+And for the first few weeks—*it worked*. My dApp loaded fast, votes landed on-chain, MetaMask popups popped, and I felt like I had deleted the entire backend stack forever. I was right that it works for 20 users. I was completely wrong that it survives 200.
 
-And for the first few weeks — *it worked*. Beautifully. My dApp loaded fast, votes registered on-chain, MetaMask confirmations appeared, and I felt like I was building something genuinely new.
-
-I was right about one thing: blockchain really was my only backend. I was wrong about one thing: that this would scale beyond 20 users.
-
-> [!NOTE]
-> **Two real projects, one story.** Track 2 follows two of my actual projects:
-> - **ChainElect** — a blockchain voting system, built first, broken first. It's the learning experiment. Modules M2.1 through M2.3 use it to hit the real pain points: RPC limits, exposed API keys, IPFS slowness.
-> - **Socio3** — a social dApp built after ChainElect, with every lesson from ChainElect applied. Modules M2.4 and M2.5 use it to show the evolved architecture: Redis caching, The Graph indexing, proper hybrid design.
->
-> ChainElect = what I built when I thought I understood Web3. Socio3 = what I built after I actually did.
+> **Two real projects, one story.** Track 2 follows two of my actual builds:
+> - **ChainElect** — a blockchain voting system, built first and broken first. Modules M2.1–M2.3 hit the real walls: RPC rate limits, exposed API keys, and slow IPFS loads.
+> - **Socio3** — a social dApp built after ChainElect with every lesson applied. Modules M2.4–M2.5 add Redis caching and The Graph indexing until it holds up in production.
 
 ---
 
-### 1. The Story: ChainElect v0.1
+### 1. ChainElect v0.1: The Hackathon Architecture
 
-When I first built ChainElect — a decentralized voting system — the architecture was as simple as I could make it:
+When I built ChainElect v0.1 for a hackathon with 12 participants, the architecture couldn't have been simpler:
 
 ```
 React Frontend
-      │
       │  (Web3.js / ethers.js)
       ▼
 MetaMask
-      │
       │  (RPC call)
       ▼
 Polygon Amoy Testnet
@@ -57,50 +48,24 @@ Polygon Amoy Testnet
 MyContract.sol (deployed at 0x1b26...)
 ```
 
-No server. No auth system. No cache. Just the frontend calling the contract.
-
-For reading vote counts: `contract.getCandidate(id)`.
-For writing votes: `contract.vote(candidateId)` → MetaMask popup → confirm → wait for tx.
-
-The voter registration flow worked. The vote casting worked. The admin panel worked. I demo'd it at a hackathon with 12 participants and it ran perfectly.
-
-*"This is it,"* I thought. *"This is why Web3 is powerful. No backend required."*
-
----
-
-### 2. Why It Actually Works at Small Scale
-
-The naive architecture has a real advantage: **simplicity**.
-
-No server means:
-- No server to maintain, host, or pay for
-- No server-side auth bugs
-- No database to design or migrate
-- No API endpoints to document
-- No CORS issues
-- No downtime from server failures
-
-For a hackathon prototype with 10-20 users, this is genuinely optimal. The contract handles state. MetaMask handles auth. The RPC node handles reads. Everything is decentralized.
-
-Here is the complete connection logic from ChainElect v0.1:
+No server to deploy, no CORS headaches, no database migrations, and no JWT auth bugs. Here is the exact wallet + contract setup from ChainElect v0.1:
 
 ```javascript
 // context/src/components/Conn_web.jsx (simplified)
 const connectWallet = async () => {
   if (!window.ethereum) {
-    alert('Please install MetaMask!');
+    alert("Please install MetaMask!");
     return;
   }
 
-  // Request account access — triggers MetaMask popup
   const accounts = await window.ethereum.request({
-    method: 'eth_requestAccounts'
+    method: "eth_requestAccounts",
   });
 
   const web3 = new Web3(window.ethereum);
   const contractInstance = new web3.eth.Contract(
     contractABI,
-    contractAddress  // the deployed address on Polygon Amoy
+    contractAddress // deployed address on Polygon Amoy
   );
 
   setAccount(accounts[0]);
@@ -108,39 +73,33 @@ const connectWallet = async () => {
 };
 ```
 
-This is it. No JWT. No server session. No database lookup. The user's MetaMask address IS their identity. The contract IS the database. The RPC node IS the API.
+For a 12-person demo, the user's wallet address *is* their login, the contract *is* the database, and the RPC node *is* the API.
 
 ---
 
-### 3. The Architecture Diagram
+### 2. What MetaMask Actually Does Here
 
 ```
 ┌─────────────────────────────────────────────────┐
-│               CHAINALECT v0.1                   │
+│               CHAINELECT v0.1                   │
 │                                                 │
 │  ┌─────────────┐          ┌──────────────────┐  │
 │  │   React UI  │          │  MyContract.sol  │  │
-│  │             │          │  (Polygon Amoy)  │  │
-│  │  Voter form │◄────────►│  - vote()        │  │
-│  │  Admin panel│  Web3.js │  - candidates()  │  │
-│  │  Results pg │          │  - voters()      │  │
+│  │             │◄────────►│  (Polygon Amoy)  │  │
+│  │  Voter form │  Web3.js │  - vote()        │  │
+│  │  Admin panel│          │  - candidates()  │  │
 │  └──────┬──────┘          └──────────────────┘  │
 │         │                                       │
-│         │  MetaMask (identity + signing)        │
+│         │  MetaMask (identity + signing + RPC)  │
 │         ▼                                       │
 │  ┌─────────────┐                                │
-│  │  Polygon    │                                │
-│  │  Amoy RPC   │                                │
+│  │ Polygon Amoy│                                │
+│  │     RPC     │                                │
 │  └─────────────┘                                │
 │                                                 │
-│  ✓ Works at 20 users                            │
-│  ✗ Will break at 200 users                      │
+│  ✓ Works at 20 users   ✗ Breaks at 200 users    │
 └─────────────────────────────────────────────────┘
 ```
-
-> [!TIP]
-> **VISUAL TRIGGER FOR FRONTEND:**
-> This is Module 1's architecture state. Throughout Track 2, this diagram will evolve — new boxes will appear (Backend, Redis, Subgraph) as each module introduces them. Animate the progression of this diagram across modules to show the dApp literally growing its architecture.
 
 <LessonImage
   src="/images/track-2/react_direct_rpc_architecture_1780630917093.png"
@@ -148,40 +107,80 @@ This is it. No JWT. No server session. No database lookup. The user's MetaMask a
   caption="In this basic architecture, the client app interacts directly with the blockchain via a browser provider. While simple, it has zero caching, cannot store secrets, and has terrible read latency."
 />
 
----
+In this naive setup, MetaMask is silently doing three jobs at once:
+1. **Key Manager:** Holds the private key and signs transactions without exposing it to your React code.
+2. **RPC Provider:** Routes `window.ethereum` reads and writes to a blockchain node.
+3. **Auth Provider:** Returns `accounts[0]` so your UI treats that address as "logged in."
 
-### 4. Technical Explanation: What MetaMask Actually Does Here
-
-In this naive architecture, MetaMask is doing three jobs simultaneously — which is both its strength and its limitation:
-
-**Job 1: Key Manager**
-Stores your private key securely. Signs transactions without exposing the key to the frontend JavaScript code.
-
-**Job 2: RPC Provider**
-Connects to a blockchain node via RPC. When you call `window.ethereum`, you're talking to MetaMask's built-in RPC provider which routes calls to Infura, Alchemy, or a custom node.
-
-**Job 3: Auth Provider**
-`eth_requestAccounts` returns your wallet address. In the absence of any other auth system, the wallet address IS the user's identity. If the address is `0x71C...397`, that user is "logged in".
-
-The problem with MetaMask doing all three jobs: **you have zero control over any of them from the server side**. You cannot invalidate a session. You cannot rate-limit a user. You cannot block a wallet address without writing a new contract transaction. The user's browser is in complete control.
-
----
+The catch: **you have zero server-side control**. You can't invalidate a session, hide a paid API key, cache slow metadata, or rate-limit abuse.
 
 <RealityCheck>
-  The naive architecture is not "wrong" — it's the correct starting point. Every complex Web3 system started as a simple contract + frontend. The key is recognizing when complexity is being forced on you by real user behavior, not adding it preemptively. Modules M2.2 through M2.5 are the story of complexity being forced on us, one painful production problem at a time.
+  The naive architecture is not "wrong" — it is the right starting point for an MVP or hackathon. Every real Web3 system starts simple and adds a backend, cache, or indexer only when real scale forces your hand. Modules M2.2 through M2.5 show each breaking point as it actually happened.
 </RealityCheck>
 
 ---
 
-### 5. Live From the Repo: ChainElect's Actual Starting Point
-
-Here's the real README from ChainElect — the project this entire track is built around. This isn't a curated excerpt; it's pulling live from GitHub right now:
+### 3. Live From the Repo: ChainElect's Starting Point
 
 <LiveProjectExample repo="ChainElect" section="Project Overview" />
 
----
+<AIAgentPlaybook
+  title="Scaffold a Clean v0.1 dApp Shell With Your AI Agent"
+  prompt="Scaffold a minimal Next.js + wagmi + viem client page that reads a deployed contract's `getCandidatesCount()` and lets a connected wallet call `vote(candidateId)`. Keep all contract ABI and address constants in `lib/contract.ts`, and add a comment block listing what this direct-RPC setup cannot do at scale (caching, secrets, sorting)."
+  watchFor={[
+    "Make sure the AI does NOT hardcode a private key or paid RPC secret inside a client component or `NEXT_PUBLIC_` variable.",
+    "Check that the contract address and chain ID match your testnet (e.g., Polygon Amoy or Base Sepolia) before running."
+  ]}
+  deployChecks={[
+    "Run `npm run build` to verify TypeScript and client/server boundaries compile cleanly.",
+    "Test both reading candidates without a wallet connected and casting a vote on a public testnet."
+  ]}
+/>
 
 <LessonChallenge>
   Clone the ChainElect repository from the `context/` folder. Run `npm install` and `npm run dev`. Open the browser, connect MetaMask (set to Polygon Amoy testnet), and observe the contract connection flow in `Conn_web.jsx`. Identify which function reads the candidate list from the chain. How many RPC calls does a single page load make?
 </LessonChallenge>
 
+<LessonQuiz
+  quizId="track-2/module-1/my-first-thought-i-only-need-blockchain"
+  title="Chapter Check: The Direct-RPC Starting Point"
+  scope="chapter"
+  trackSlug="track-2"
+  moduleSlug="module-1"
+  lessonSlug="my-first-thought-i-only-need-blockchain"
+  questions={[
+    {
+      question: "When Atharva shipped ChainElect v0.1 with only React, MetaMask, and Solidity, why did it work fine for 12 hackathon users?",
+      options: [
+        "MetaMask automatically creates a Redis cache for every user",
+        "Low read volume fits inside free RPC limits and needs no server secrets, sorting, or heavy caching yet",
+        "Solidity contracts include a built-in Express server"
+      ],
+      correctIndex: 1,
+      explanation: "At 10–20 users, direct RPC calls are fast enough and simple—the scaling, caching, and secret-hygiene problems appear as traffic grows.",
+      topic: "Direct RPC Architecture"
+    },
+    {
+      question: "In a pure frontend + MetaMask dApp, which three roles does MetaMask handle at once?",
+      options: [
+        "Key manager, RPC router, and wallet-address identity",
+        "Database indexer, Redis cache, and Express proxy",
+        "Gas sponsor, IPFS pinning service, and DNS server"
+      ],
+      correctIndex: 0,
+      explanation: "MetaMask stores keys/signs transactions, routes RPC calls, and supplies the connected address—leaving you with zero server-side control.",
+      topic: "Wallet Responsibilities"
+    },
+    {
+      question: "Tejas asks Cursor to scaffold a quick v0.1 prototype calling a contract directly from React. What should he double-check before deploying?",
+      options: [
+        "That the AI put his Pinata secret key in `NEXT_PUBLIC_PINATA_KEY`",
+        "That no paid secrets or private keys are in client files and the chain ID matches his testnet",
+        "That every read call opens a MetaMask confirmation popup"
+      ],
+      correctIndex: 1,
+      explanation: "Even in a minimal v0.1 prototype, client bundles are public—keep secrets out of client components and verify the target testnet chain ID.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

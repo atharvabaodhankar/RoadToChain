@@ -17,61 +17,32 @@ realProjectSource: "ChainElect"
 heroProjectContribution: "The eth_getLogs scaling wall that makes event indexing (Module M2.5) the only production-ready solution."
 ---
 
-# The Hidden Limits of eth_getLogs
+# The Hidden Limits of `eth_getLogs`
 
-After discovering that direct contract reads don't scale, I tried a smarter approach: **read from events instead**.
-
-Smart contracts emit events. Events are cheaper to store than state. And `eth_getLogs` can query them in bulk. Surely this would solve the scaling problem?
-
-*"I'll just grab all VoteCast events and rebuild the voter list from them. Perfect."*
-
-I shipped it. It worked perfectly... for blocks 0 to 499. Then it silently returned an empty array for everything after.
-
----
-
-### 1. The Story: The Invisible Block Range Ceiling
-
-My event-loading code:
+After `getAllVoters()` blew up my RPC quota, I thought I found a clever shortcut: **stop reading storage and read emitted events instead**.
 
 ```javascript
-// Looks reasonable — get all VoteCast events
-const events = await web3.eth.getPastEvents('VoteCast', {
+// Looks innocent — grab every VoteCast event from genesis
+const events = await web3.eth.getPastEvents("VoteCast", {
   fromBlock: 0,
-  toBlock: 'latest'
+  toBlock: "latest",
 });
 ```
 
-In local Hardhat testing with 50 blocks: returned everything.
-In production on Polygon Amoy after 2 weeks of use: returned an empty array.
-
-No error. No warning. Just an empty array where 400 events should have been.
-
-After three hours of debugging, I found the root cause in Polygon Amoy's public RPC documentation: **block range limit of 500 blocks per `eth_getLogs` query**.
-
-My contract was deployed at block 8,200,000. By the time I queried, the latest block was 8,201,800. My query spanned 1,800 blocks — 3.6x over the limit. The RPC silently truncated the results to the first 500 blocks and returned.
+On local Hardhat (50 blocks total), it worked instantly. Two weeks after deploying ChainElect to Polygon Amoy, the UI rendered **zero events**—no error, no warning, just an empty `[]` where 400 votes should have been.
 
 ---
 
-### 2. The Visual: Where the Ceiling Hits
+### 1. The Invisible Block Range Ceiling
+
+Three hours of digging through RPC docs revealed the trap: **Polygon Amoy's public RPC capped `eth_getLogs` to 500 blocks per query**. My contract was deployed at block 8,200,000, the chain was at 8,201,800, and querying `fromBlock: 0` silently stopped before ever reaching my deployment block.
 
 ```
-Block Range Query: fromBlock=0, toBlock='latest'
+Query: fromBlock = 0, toBlock = 'latest' (Block 8,201,800)
 
-[Block 0]──────────────────────────────[Block 10,000,000+]
-
-Public RPC Limit: max 500 blocks per query
-
-     ├── Returns ──┤
-[Block 0]─[Block 500]    ×───────────────[Block 10M]
-                         │
-                  Results silently cut off here
-                  (no error, just empty results
-                  beyond the limit boundary)
+[Block 0]──[Block 500]  ×──────────────────[Block 8,200,000]──[8,201,800]
+      └── returned ──┘                        (my contract lives here!)
 ```
-
-> [!TIP]
-> **VISUAL TRIGGER FOR FRONTEND:**
-> Animate this as a sliding window on the block range. The window (query range) is fixed at 500 blocks. To cover the full history, the window must slide across the entire chain in sequential steps. Show the number of required API calls = (latestBlock - deployBlock) / 500. Highlight how this grows over time.
 
 <LessonImage
   src="/images/track-2/eth_getlogs_block_range_limits_1780630973844.png"
@@ -81,61 +52,108 @@ Public RPC Limit: max 500 blocks per query
 
 ---
 
-### 3. Technical Explanation: RPC Node Log Limits by Provider
+### 2. Provider Limits in the Real World
 
-Different RPC providers enforce different `eth_getLogs` limits:
+| Provider | Block Range Limit | Max Events Returned |
+| :--- | :--- | :--- |
+| **Alchemy (free tier)** | 2,000 blocks (some tiers 10 blocks!) | 10,000 events |
+| **QuickNode / Infura (free)** | 10,000 blocks | 10,000 events |
+| **Polygon Amoy public RPC** | ~500 blocks | ~500 events |
+| **Local Hardhat / Anvil** | Unlimited | Unlimited |
 
-| Provider | Block Range Limit | Max Results |
-|:---|:---|:---|
-| Alchemy (free tier) | 2,000 blocks | 10,000 events |
-| QuickNode (free tier) | 10,000 blocks | 10,000 events |
-| Infura (free tier) | 10,000 blocks | 10,000 events |
-| Polygon Amoy public RPC | 500 blocks | ~500 events |
-| Local Hardhat | Unlimited | Unlimited |
+Because local Hardhat has **zero** block limits, this bug stays completely invisible until you hit a live testnet or mainnet RPC.
 
-The local Hardhat environment has no limits, which is why the problem is invisible during development and only surfaces in production.
+---
 
-The correct solution for historical queries is to paginate through block ranges:
+### 3. Paginating Block Ranges (and Why It Still Hits a Wall)
+
+If you must query `eth_getLogs` directly, never pass `fromBlock: 0`. Always start at your contract's **deployment block** and step forward in chunks:
 
 ```javascript
-const getEventsPaginated = async (contract, eventName, fromBlock, toBlock) => {
-  const PAGE_SIZE = 499; // Stay under the 500-block limit
+const getEventsPaginated = async (contract, eventName, deployBlock, latestBlock) => {
+  const PAGE_SIZE = 499;
   const allEvents = [];
-  
-  let currentBlock = fromBlock;
-  while (currentBlock <= toBlock) {
-    const endBlock = Math.min(currentBlock + PAGE_SIZE, toBlock);
-    
+
+  for (let start = deployBlock; start <= latestBlock; start += PAGE_SIZE + 1) {
+    const end = Math.min(start + PAGE_SIZE, latestBlock);
     const events = await contract.getPastEvents(eventName, {
-      fromBlock: currentBlock,
-      toBlock: endBlock
+      fromBlock: start,
+      toBlock: end,
     });
-    
     allEvents.push(...events);
-    currentBlock = endBlock + 1;
   }
-  
+
   return allEvents;
 };
 ```
 
-This works — but for a contract deployed at block 8,000,000 with 200,000 blocks of history, this requires **400+ individual RPC calls** on every page load. Still not a production solution.
-
----
+That fixes the empty array—but if your contract was deployed 200,000 blocks ago, one page load still fires **400+ sequential RPC calls**. That is a ticking time bomb as blocks keep growing.
 
 <RealityCheck>
-  The eth_getLogs limit problem gets worse over time — as the chain grows, the gap between your deploy block and the latest block increases linearly. A query that requires 10 paginated RPC calls today might require 1,000 calls in two years. Any app that directly queries historical events from the RPC node is building in a time bomb. The solution is indexing (Module M2.5): pre-process and cache events off-chain, so your frontend never needs to query raw logs at all.
+  Every 2 seconds Polygon produces another block. A paginated `eth_getLogs` scan that takes 10 calls this week will take 1,000 calls next year. Any production app querying raw `eth_getLogs` from genesis/deployBlock in the browser is building in guaranteed degradation. That is why indexers (Module M2.5) run once off-chain.
 </RealityCheck>
 
----
-
 <MistakeCallout>
-  **The Silent Empty Array Bug:**
-  When `eth_getLogs` hits a range limit, it does NOT throw an error. It silently returns fewer results (or an empty array). This is one of the most insidious bugs in Web3 development — your code runs perfectly, it just shows incomplete data. Always validate the count of returned events against your expected state. If the count is suspiciously low or zero, range limits are the first suspect.
+  **The Silent Empty Array Bug:** Public RPCs don't always throw an error when `eth_getLogs` exceeds range limits—many truncate or return `[]` if your `fromBlock: 0` window has no events in the scanned slice. Always store `DEPLOY_BLOCK` as a constant and assert your query chunk size against your RPC provider's limit.
 </MistakeCallout>
 
----
+<AIAgentPlaybook
+  title="Build a Safe Chunked `getLogs` Helper With Your AI Agent"
+  prompt="Write a TypeScript `fetchLogsInChunks` utility using viem's `publicClient.getLogs` that starts from `CONTRACT_DEPLOY_BLOCK` (never block `0`), steps in configurable `MAX_BLOCK_RANGE` chunks (default 1,000), auto-halves the chunk size if the RPC returns a range/log-limit error, and stops cleanly at `latest`."
+  watchFor={[
+    "Make sure the AI did NOT hardcode `fromBlock: 0n` anywhere in the hook or script.",
+    "Check that there is an adaptive backoff or chunk-halving fallback when an RPC rejects a block range."
+  ]}
+  deployChecks={[
+    "Look up your contract's exact deployment block on the block explorer and set it in config/env.",
+    "Test `fetchLogsInChunks` against your live testnet RPC (not just local Anvil) before deploying."
+  ]}
+/>
 
 <LessonChallenge>
-  Find your contract's deployment block number on Amoy Etherscan. Calculate how many 500-block pages you'd need to paginate through to fetch all events from deployment to today. Now calculate what this will look like in 6 months if the chain produces 1 block every 2 seconds.
+  Find your contract's deployment block number on Amoy PolygonScan. Calculate how many 500-block pages you'd need to paginate through to fetch all events from deployment to today. Now calculate what this will look like in 6 months if the chain produces 1 block every 2 seconds.
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-2/module-2/eth-getlogs-limits"
+  title="Chapter Check: eth_getLogs & Block Range Limits"
+  scope="chapter"
+  trackSlug="track-2"
+  moduleSlug="module-2"
+  lessonSlug="eth-getlogs-limits"
+  questions={[
+    {
+      question: "Why did Atharva's `getPastEvents({ fromBlock: 0, toBlock: 'latest' })` work on local Hardhat and then return `[]` on Polygon Amoy?",
+      options: [
+        "Hardhat has no block-range ceiling, whereas public RPCs cap `eth_getLogs` ranges (e.g., 500–2,000 blocks) and cut off before the deployment block",
+        "Polygon Amoy deletes events after 24 hours",
+        "`eth_getLogs` only works for ERC-20 `Transfer` events"
+      ],
+      correctIndex: 0,
+      explanation: "Local nodes let you scan from block 0 with no cap; live RPC providers enforce strict block-range ceilings to protect node memory.",
+      topic: "eth_getLogs Limits"
+    },
+    {
+      question: "Manas asks Antigravity to write a `getLogs` fetcher for a contract deployed 6 months ago. Which two constraints MUST be in the prompt?",
+      options: [
+        "Use `fromBlock: 0n` and disable error handling",
+        "Start at `CONTRACT_DEPLOY_BLOCK` and paginate in bounded block chunks with automatic chunk-halving on RPC limit errors",
+        "Switch to `window.ethereum` polling every 100ms"
+      ],
+      correctIndex: 1,
+      explanation: "Starting at the deployment block skips millions of empty blocks, and bounded/adaptive chunking prevents silent truncation or 400 errors.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "Why is browser-side paginated `eth_getLogs` still only a temporary fix as a dApp ages?",
+      options: [
+        "The gap between `deployBlock` and `latestBlock` grows linearly every day, increasing the number of RPC pages per load",
+        "Browser `localStorage` deletes event logs after 1 hour",
+        "Smart contracts stop emitting events after 10,000 blocks"
+      ],
+      correctIndex: 0,
+      explanation: "Every new block widens the historical range your client has to scan—eventually forcing you toward an off-chain indexer.",
+      topic: "eth_getLogs Limits"
+    }
+  ]}
+/>

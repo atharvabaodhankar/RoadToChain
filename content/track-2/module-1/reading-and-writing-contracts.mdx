@@ -19,65 +19,37 @@ heroProjectContribution: "The two core contract interaction patterns (read and w
 
 # Reading and Writing to Contracts from React
 
-There are exactly two things your frontend does with a smart contract:
+There are exactly two things your frontend ever does with a smart contract:
+1. **Read** — ask the contract a question (free, instant, no MetaMask popup).
+2. **Write** — send a signed transaction that changes state (costs gas, needs MetaMask approval, takes seconds to confirm).
 
-1. **Read** — ask the contract a question (free, instant, no MetaMask popup)
-2. **Write** — send a transaction that changes state (costs gas, requires MetaMask approval, takes time)
-
-Every Web3 frontend confusion traces back to not understanding this boundary clearly.
-
----
-
-### 1. The Story: The Phantom Vote
-
-In ChainElect's early days, I had a bug that took me three hours to find.
-
-A voter would click the vote button. MetaMask would pop up. They'd approve the transaction. The UI would reload. The vote count wouldn't change.
-
-*"Did the vote work? Did it fail? Why isn't the count updating?"*
-
-The bug was embarrassingly simple: my "reload" function called `getCandidate()` **immediately** after `sendTransaction()` returned. But `sendTransaction()` returns as soon as the transaction is *submitted to the mempool* — not when it's *confirmed by a validator*. The vote existed in pending state. The read came back before the block was mined. Old data.
-
-I was reading state before the write had landed.
+Almost every confusing Web3 UI bug comes from blurring that line.
 
 ---
 
-### 2. The Visual: Read vs Write Flow
+### 1. The Phantom Vote Bug
+
+When I was building ChainElect, one bug cost me three hours of sleep. A voter clicked **Vote**, approved MetaMask, watched the page reload—and the vote count stayed frozen.
+
+The culprit was one line: I called `loadCandidates()` right after `sendTransaction()` resolved. In Ethereum/Polygon, submitting a transaction only means it entered the **mempool**, not that a validator mined it yet. I was reading old state before the block landed.
+
+---
+
+### 2. Read vs. Write Flow
 
 ```
 CONTRACT READ (view function)
-React ──► ethers.js.call() ──► RPC Node
-                                    │
-                              Queries local DB
-                                    │
-                              Returns data (0ms–500ms)
-                                    │
-React ◄── Data (no MetaMask, no gas, instant)
+React ──► .call() / readContract ──► RPC Node ──► Returns state (0ms–500ms, free)
 
 CONTRACT WRITE (state-changing function)
-React ──► ethers.js.sendTransaction() ──► MetaMask popup
-                                                │
-                                        User approves
-                                                │
-                                          TX hash returned (PENDING)
-                                                │
-                    ┌──────────────────────────────┐
-                    ▼ (may take 5–30 seconds)       │
-              Validators pick up TX                │
-              Execute function                     │
-              Write new state                      │
-              Emit event                           │
-                    │                             │
-                    ▼                             │
-              TX confirmed                        │
-              receipt.status === 1 ◄──────────────┘
-                    │
-              NOW safe to re-read state
+React ──► .send() / writeContract ──► MetaMask popup ──► TX hash (PENDING)
+                                                               │
+                                                Wait for block confirmation
+                                                               │
+                                                  receipt.status === 1
+                                                               │
+                                               NOW safe to re-read state ✓
 ```
-
-> [!TIP]
-> **VISUAL TRIGGER FOR FRONTEND:**
-> Animate both flows as simultaneous signal paths. The read path is a short, fast loop. The write path is a longer sequential pipeline with a clear "PENDING" state bubble that animates until the block confirmation arrives. This sets user expectations correctly.
 
 <LessonImage
   src="/images/track-2/contract_read_vs_write_flow_1780630945028.png"
@@ -87,98 +59,125 @@ React ──► ethers.js.sendTransaction() ──► MetaMask popup
 
 ---
 
-### 3. Technical Explanation: The Read Pattern
-
-Reading from a contract is free — it executes locally on the RPC node, never touches the blockchain consensus layer. In Web3.js (ChainElect's library):
+### 3. The Read Pattern (Free, No Popup)
 
 ```javascript
 // context/src/pages/Results.jsx (simplified)
 const loadCandidates = async () => {
   const count = await contract.methods.getCandidatesCount().call();
-  
+
   const candidateList = [];
   for (let i = 1; i <= count; i++) {
     const [name, voteCount] = await contract.methods.getCandidate(i).call();
-    candidateList.push({ id: i, name, voteCount: parseInt(voteCount) });
+    candidateList.push({ id: i, name, voteCount: parseInt(voteCount, 10) });
   }
-  
+
   setCandidates(candidateList);
 };
 ```
 
-Key properties of `.call()`:
-- **Free** — no gas consumed, no MetaMask popup
-- **Instant** — executes on the RPC node, not the chain
-- **Reads current confirmed state** — does NOT read pending transactions
+- **Zero gas, zero popup:** `.call()` executes locally on the RPC node.
+- **Confirmed state only:** It never sees unconfirmed mempool transactions.
 
 ---
 
-### 4. Technical Explanation: The Write Pattern with Proper Pending State
+### 4. The Write Pattern (With Proper Pending State)
 
-The write pattern must explicitly handle three states: **pending**, **confirmed**, **failed**:
+Every contract write in your UI must track **idle → pending (in mempool) → confirmed / failed**:
 
 ```javascript
 // context/src/pages/Voters.jsx (production vote handler)
 const castVote = async (candidateId) => {
   try {
-    // 1. Set UI to pending state BEFORE MetaMask popup
-    setVoteStatus('pending');
+    setVoteStatus("pending");
     setVoteError(null);
 
-    // 2. Send transaction — this returns when TX hits mempool (NOT confirmed)
-    const tx = await contract.methods.vote(candidateId).send({
-      from: account,
-      gas: 300000,
-      gasPrice: '40000000000' // 40 gwei for Polygon Amoy
-    });
+    // Wait for mining receipt — in ethers/viem, call tx.wait() or waitForTransactionReceipt()
+    const tx = await contract.methods.vote(candidateId).send({ from: account });
 
-    // 3. tx.transactionHash is available immediately — show it for tracking
-    console.log('TX submitted:', tx.transactionHash);
-
-    // 4. Wait for receipt — this resolves when block is mined
-    // Note: Web3.js .send() already waits for receipt by default
-    // tx.status === true means success, false means revert
     if (tx.status) {
-      setVoteStatus('confirmed');
-      // 5. NOW safe to reload candidate data
-      await loadCandidates();
+      setVoteStatus("confirmed");
+      await loadCandidates(); // Safe: block is now confirmed
     } else {
-      setVoteStatus('failed');
-      setVoteError('Transaction reverted on-chain.');
+      setVoteStatus("failed");
+      setVoteError("Transaction reverted on-chain.");
     }
-
   } catch (error) {
     if (error.code === 4001) {
-      setVoteStatus('idle');
-      // User rejected MetaMask popup — not an error
+      setVoteStatus("idle"); // User rejected MetaMask popup
     } else {
-      setVoteStatus('failed');
+      setVoteStatus("failed");
       setVoteError(error.message);
     }
   }
 };
 ```
 
-The three UI states to handle:
-1. **`idle`** — vote button enabled, normal state
-2. **`pending`** — spinner shown, button disabled, TX hash displayed for Etherscan link
-3. **`confirmed` / `failed`** — success message or error message, data reloaded
-
----
-
 <RealityCheck>
-  Beginners often use `useEffect` with the contract as a dependency to "auto-refresh" data after writes. This almost always causes infinite render loops or reads stale data. The correct pattern is: **trigger reads explicitly after confirmed writes**. Call your read function inside the `then()` or `await` block that fires after confirmation, not on component re-render.
+  Never rely on a generic `useEffect` to "auto-refresh" state whenever a contract object updates—that triggers stale reads or infinite loops. Always re-fetch explicitly **after** `waitForTransactionReceipt` (or `tx.wait()`) confirms the block.
 </RealityCheck>
 
----
-
 <MistakeCallout>
-  **The Gas Estimation Trap:**
-  Hardcoding `gas: 300000` works during development but can fail in production if the contract's gas requirements change (e.g. after an upgrade, or as state grows). Always call `contract.methods.vote(id).estimateGas({ from: account })` before sending and use that value (with a small buffer like `* 1.2`) to set gas dynamically. ChainElect's `contractConfig.js` stores the hardcoded gas values — this is a known technical debt.
+  **The Hardcoded Gas Trap:** Hardcoding `gas: 300000` works in local tests and randomly reverts on mainnet or L2s when contract storage grows. Always estimate gas dynamically (`estimateGas` with a ~20% buffer, or let viem/wagmi estimate automatically) and decode revert reasons clearly for the user.
 </MistakeCallout>
 
----
+<AIAgentPlaybook
+  title="Generate Type-Safe Contract Read & Write Hooks With AI"
+  prompt="Create a React component using wagmi + viem (`useReadContract`, `useWriteContract`, `useWaitForTransactionReceipt`) to read `getCandidate(id)` and submit `vote(candidateId)`. Show distinct UI states for wallet confirmation, pending transaction (with block explorer link), confirmed refresh, and user rejection (code 4001)."
+  watchFor={[
+    "Verify the AI waits for `useWaitForTransactionReceipt` (`isSuccess`) before refetching candidate vote counts—not just `writeContract` submission.",
+    "Check that the AI did NOT hardcode a fixed `gas` integer instead of letting viem estimate gas."
+  ]}
+  deployChecks={[
+    "Test both a successful vote and a reverted vote (e.g., voting twice) on testnet to confirm error messages render cleanly.",
+    "Run `npm run build` to verify ABI types and hook imports compile with zero TypeScript errors."
+  ]}
+/>
 
 <LessonChallenge>
   In ChainElect's `Voters.jsx`, find the function that casts a vote. Trace the full execution path: what happens if the user rejects the MetaMask popup (error code 4001)? What happens if the transaction gets included in a block but reverts (e.g. because the voter already voted)? Does the current UI handle both cases distinctly?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-2/module-1/reading-and-writing-contracts"
+  title="Module 1 Mastery Check: First Social dApp"
+  scope="module"
+  trackSlug="track-2"
+  moduleSlug="module-1"
+  lessonSlug="reading-and-writing-contracts"
+  questions={[
+    {
+      question: "In Atharva's Phantom Vote bug, why did refreshing candidate counts immediately after `sendTransaction()` show the old vote total?",
+      options: [
+        "Because `sendTransaction()` returns when the transaction enters the mempool, before a validator confirms it in a block",
+        "Because `.call()` costs gas and gets rate-limited on the first read",
+        "Because MetaMask caches vote totals for 10 minutes"
+      ],
+      correctIndex: 0,
+      explanation: "A transaction hash only proves submission to the mempool. You must await the mined receipt (`tx.wait()` / `useWaitForTransactionReceipt`) before re-reading state.",
+      topic: "Contract Reads vs Writes"
+    },
+    {
+      question: "Sakshi is prompting Claude Code to build a React mint button with wagmi. Which hook sequence ensures the UI only updates after on-chain confirmation?",
+      options: [
+        "Call `useReadContract` inside `onClick` right after `writeContract()` without awaiting anything",
+        "Trigger `useWriteContract`, pass the returned hash into `useWaitForTransactionReceipt`, and call `refetch()` when `isSuccess` flips true",
+        "Put `setTimeout(..., 1000)` after opening MetaMask"
+      ],
+      correctIndex: 1,
+      explanation: "`useWaitForTransactionReceipt` tracks block confirmation reliably across fast and slow networks, avoiding race conditions.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "Which statement accurately compares a contract read vs. a contract write?",
+      options: [
+        "Reads require gas and a MetaMask signature; writes are free",
+        "Reads execute locally on an RPC node for free with no signature; writes cost gas, require signing, and mutate on-chain state",
+        "Both reads and writes must wait for validator consensus"
+      ],
+      correctIndex: 1,
+      explanation: "View/pure reads only query an RPC node's local state, whereas state-changing writes require a signed transaction and consensus.",
+      topic: "Contract Reads vs Writes"
+    }
+  ]}
+/>
