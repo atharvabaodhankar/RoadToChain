@@ -19,13 +19,7 @@ heroProjectContribution: "The complete subgraph implementation that replaces all
 
 # Writing and Deploying Your First Subgraph
 
-We've covered why indexers exist and how The Graph works conceptually. Now let's actually build one for ChainElect.
-
-By the end of this lesson, you'll have a deployed subgraph that answers the question:
-
-> *"Give me the top 10 candidates sorted by vote count."*
-
-With instant response time, no RPC calls, and no on-chain read limits.
+Now let's ship the real ChainElect subgraph—the exact upgrade that also powers **Socio3**'s sorted feeds—so your frontend can ask *"top 10 candidates sorted by vote count"* in under 100ms with zero RPC loops.
 
 <LessonImage
   src="/images/track-2/subgraph_development_pipeline_1780631102124.png"
@@ -35,51 +29,40 @@ With instant response time, no RPC calls, and no on-chain read limits.
 
 ---
 
-### 1. Project Setup
-
-Install The Graph CLI:
+### 1. Scaffold the Project
 
 ```bash
 npm install -g @graphprotocol/graph-cli
-```
 
-Initialize a new subgraph project for ChainElect:
-
-```bash
 graph init --product subgraph-studio \
   --from-contract 0xdbbFB787ee25aC1d3E85f5a1CE7556195dbA6286 \
   --network matic \
   --abi ./context/contracts/MyContract.sol \
-  chainalect-subgraph
+  chainelect-subgraph
 ```
-
-This scaffolds the three files: `subgraph.yaml`, `schema.graphql`, and `src/mapping.ts`.
 
 ---
 
-### 2. Schema: Define the Data Model
-
-Replace the scaffolded `schema.graphql` with our ChainElect model:
+### 2. Define `schema.graphql`
 
 ```graphql
 # schema.graphql
-
 type Candidate @entity(immutable: false) {
-  id: ID!           # candidateId as string
+  id: ID! # candidateId as string
   name: String!
   voteCount: BigInt!
   votes: [VoteRecord!]! @derivedFrom(field: "candidate")
 }
 
 type Voter @entity(immutable: false) {
-  id: ID!           # wallet address
+  id: ID! # wallet address
   hasVoted: Boolean!
   votedFor: Candidate
   registeredAt: BigInt
 }
 
 type VoteRecord @entity(immutable: true) {
-  id: ID!           # tx hash + log index
+  id: ID! # txHash-logIndex
   voter: Voter!
   candidate: Candidate!
   blockTimestamp: BigInt!
@@ -87,26 +70,25 @@ type VoteRecord @entity(immutable: true) {
 }
 
 type ElectionStatus @entity(immutable: false) {
-  id: ID!           # singleton: "status"
+  id: ID! # singleton: "status"
   isActive: Boolean!
   startTime: BigInt
   endTime: BigInt
 }
+
+type Counter @entity(immutable: false) {
+  id: ID! # e.g. "candidate"
+  count: BigInt!
+}
 ```
 
-Key design decisions:
-- `Candidate.votes` uses `@derivedFrom` — it's not stored, but computed from `VoteRecord.candidate` references. This gives you candidate → all votes without storing duplicate data.
-- `VoteRecord` is `immutable: true` — votes never change, so The Graph can optimize storage.
-- `ElectionStatus` is a singleton entity (id: "status") representing the global voting state.
+Marking `VoteRecord` as `@entity(immutable: true)` lets Graph Node skip extra overwrite tracking, and `@derivedFrom` gives every candidate a virtual `votes` list without duplicating rows.
 
 ---
 
-### 3. Manifest: Tell The Graph What to Watch
-
-Update `subgraph.yaml`:
+### 3. Configure `subgraph.yaml`
 
 ```yaml
-# subgraph.yaml
 specVersion: 0.0.5
 schema:
   file: ./schema.graphql
@@ -117,7 +99,7 @@ dataSources:
     source:
       address: "0xdbbFB787ee25aC1d3E85f5a1CE7556195dbA6286"
       abi: MyContract
-      startBlock: 12000000  # Block when ChainElect was deployed
+      startBlock: 12000000 # Exact deployment block — never leave at 0!
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.7
@@ -127,6 +109,7 @@ dataSources:
         - Voter
         - VoteRecord
         - ElectionStatus
+        - Counter
       abis:
         - name: MyContract
           file: ./abis/MyContract.json
@@ -146,27 +129,31 @@ dataSources:
 
 ---
 
-### 4. Handlers: The AssemblyScript Logic
+### 4. Write `src/mapping.ts`
 
 ```typescript
-// src/mapping.ts
 import {
   CandidateAdded,
   Voted,
   VotingStarted,
   VotingEnded,
-  VoterRegistered
+  VoterRegistered,
 } from "../generated/MyContract/MyContract";
-import { Candidate, Voter, VoteRecord, ElectionStatus } from "../generated/schema";
+import { Candidate, Voter, VoteRecord, ElectionStatus, Counter } from "../generated/schema";
 import { BigInt } from "@graphprotocol/graph-ts";
 
-let candidateCounter = 0; // Note: use a Counter entity in production
-
 export function handleCandidateAdded(event: CandidateAdded): void {
-  candidateCounter++;
-  let id = candidateCounter.toString();
-  
-  let candidate = new Candidate(id);
+  // Persist counters in a subgraph entity (module-level globals reset between blocks).
+  // In production, emit candidateId directly in CandidateAdded(uint256 indexed id, string name).
+  let counter = Counter.load("candidate");
+  if (!counter) {
+    counter = new Counter("candidate");
+    counter.count = BigInt.fromI32(0);
+  }
+  counter.count = counter.count.plus(BigInt.fromI32(1));
+  counter.save();
+
+  let candidate = new Candidate(counter.count.toString());
   candidate.name = event.params.name;
   candidate.voteCount = BigInt.fromI32(0);
   candidate.save();
@@ -175,15 +162,13 @@ export function handleCandidateAdded(event: CandidateAdded): void {
 export function handleVoted(event: Voted): void {
   let candidateId = event.params.candidateId.toString();
   let voterAddress = event.params.voter.toHex();
-  
-  // Update candidate vote count
+
   let candidate = Candidate.load(candidateId);
   if (candidate) {
     candidate.voteCount = candidate.voteCount.plus(BigInt.fromI32(1));
     candidate.save();
   }
-  
-  // Update voter status
+
   let voter = Voter.load(voterAddress);
   if (!voter) {
     voter = new Voter(voterAddress);
@@ -193,8 +178,7 @@ export function handleVoted(event: Voted): void {
   voter.hasVoted = true;
   voter.votedFor = candidateId;
   voter.save();
-  
-  // Create immutable vote record
+
   let voteId = event.transaction.hash.toHex() + "-" + event.logIndex.toString();
   let vote = new VoteRecord(voteId);
   vote.voter = voterAddress;
@@ -207,7 +191,7 @@ export function handleVoted(event: Voted): void {
 export function handleVotingStarted(event: VotingStarted): void {
   let status = ElectionStatus.load("status");
   if (!status) status = new ElectionStatus("status");
-  
+
   status.isActive = true;
   status.startTime = event.block.timestamp;
   status.endTime = event.params.endTime;
@@ -217,7 +201,7 @@ export function handleVotingStarted(event: VotingStarted): void {
 export function handleVotingEnded(_event: VotingEnded): void {
   let status = ElectionStatus.load("status");
   if (!status) return;
-  
+
   status.isActive = false;
   status.save();
 }
@@ -225,7 +209,7 @@ export function handleVotingEnded(_event: VotingEnded): void {
 export function handleVoterRegistered(event: VoterRegistered): void {
   let voterAddress = event.params.voter.toHex();
   let voter = Voter.load(voterAddress);
-  
+
   if (!voter) {
     voter = new Voter(voterAddress);
     voter.hasVoted = false;
@@ -237,27 +221,17 @@ export function handleVoterRegistered(event: VoterRegistered): void {
 
 ---
 
-### 5. Deploy to Subgraph Studio
+### 5. Build, Deploy & Query
 
 ```bash
-# Build the subgraph (compiles AssemblyScript to WASM)
 graph codegen && graph build
-
-# Authenticate with Subgraph Studio
 graph auth --studio <YOUR_DEPLOY_KEY>
-
-# Deploy
-graph deploy --studio chainalect-subgraph
+graph deploy --studio chainelect-subgraph
 ```
 
----
-
-### 6. Query Your Data
-
-After deployment, query the GraphQL endpoint:
+Then query your leaderboard in under 80ms:
 
 ```graphql
-# Top 5 candidates by votes
 query Leaderboard {
   candidates(orderBy: voteCount, orderDirection: desc, first: 5) {
     id
@@ -265,37 +239,71 @@ query Leaderboard {
     voteCount
   }
 }
-
-# All votes for candidate ID 1
-query CandidateVotes {
-  voteRecords(where: { candidate: "1" }, orderBy: blockTimestamp, orderDirection: desc) {
-    voter { id }
-    blockTimestamp
-    transactionHash
-  }
-}
-
-# Current election status
-query ElectionStatus {
-  electionStatus(id: "status") {
-    isActive
-    startTime
-    endTime
-  }
-}
 ```
 
-These queries resolve in under 100ms — no RPC calls, no blockchain reads, no rate limits.
-
----
-
 <MistakeCallout>
-  **The `startBlock` Oversight:**
-  If you don't specify `startBlock` in `subgraph.yaml`, The Graph will index from block 0 — scanning the entire blockchain history. For a contract deployed at block 12,000,000 on Polygon, this means processing 12 million empty blocks before reaching your data. Always set `startBlock` to your contract's deployment block. Find it on PolygonScan → your contract → "Contract Creator" transaction block number.
+  **The `startBlock` & Mutable-Global Traps:**
+  1. Forgetting `startBlock` in `subgraph.yaml` forces The Graph to scan from block 0 across 12M+ empty blocks before reaching your contract. Always set `startBlock` to your deployment transaction's block.
+  2. Never rely on top-level `let counter = 0` variables in `mapping.ts`—WASM instances can restart between blocks. Persist counters inside a subgraph `Counter` entity or emit the ID directly in your Solidity event.
 </MistakeCallout>
 
----
+<AIAgentPlaybook
+  title="Build, Validate & Query a Subgraph With Your AI Agent"
+  prompt="Generate `schema.graphql`, `subgraph.yaml` (with `startBlock` placeholder), AssemblyScript handlers in `src/mapping.ts`, and a typed Next.js GraphQL fetch helper for the top-5 leaderboard query. Ensure zero mutable top-level globals are used in `mapping.ts` (use a persistent Counter entity or event-emitted IDs) and mark log entities `@entity(immutable: true)`."
+  watchFor={[
+    "Confirm `startBlock` is explicitly set in `subgraph.yaml`—not `0` or omitted.",
+    "Check that the AI did NOT use top-level `let count = 0` counters in `mapping.ts`, which reset when the indexer restarts."
+  ]}
+  deployChecks={[
+    "Run `graph codegen && graph build` and verify zero WASM compilation errors.",
+    "After `graph deploy --studio`, open Subgraph Studio logs and confirm sync reaches chain head without handler crashes."
+  ]}
+/>
 
 <LessonChallenge>
   Deploy the ChainElect subgraph to Subgraph Studio. Cast 3 votes from your MetaMask wallet to different candidates. Wait 30-60 seconds for the indexer to process the blocks. Then query the leaderboard endpoint and verify that your votes appear. Now write a query that returns all `VoteRecord` entities for a specific voter address. Does the result match what you see on-chain via Etherscan?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-2/module-5/writing-your-first-subgraph"
+  title="Module 5 Mastery Check: The Graph & Subgraphs"
+  scope="module"
+  trackSlug="track-2"
+  moduleSlug="module-5"
+  lessonSlug="writing-your-first-subgraph"
+  questions={[
+    {
+      question: "Why must `startBlock` in `subgraph.yaml` be set to your contract's deployment block instead of `0`?",
+      options: [
+        "Leaving it at `0` forces the indexer to scan millions of historical blocks where your contract didn't exist yet, delaying sync for hours",
+        "`graph build` refuses to compile without `startBlock: 0`",
+        "Ethereum deletes events older than 100 blocks"
+      ],
+      correctIndex: 0,
+      explanation: "Setting `startBlock` skips the chain's empty pre-deploy history so Subgraph Studio syncs in seconds instead of hours.",
+      topic: "Subgraph Deployment"
+    },
+    {
+      question: "Atharva notices his AI agent wrote `let candidateCount = 0` at the top of `src/mapping.ts` to assign candidate IDs. Why is that a bug in production?",
+      options: [
+        "AssemblyScript doesn't support numbers",
+        "WASM module memory can reset between blocks or node restarts; persistent state must live in a Graph entity (or be emitted in the Solidity event)",
+        "The Graph only increments counters on Ethereum Mainnet"
+      ],
+      correctIndex: 1,
+      explanation: "Only entity records saved with `.save()` survive across indexer restarts—never store state in module-level JS/AS variables.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "In `schema.graphql`, what is the advantage of marking `VoteRecord` with `@entity(immutable: true)` and using `@derivedFrom` on `Candidate.votes`?",
+      options: [
+        "It prevents Solidity from emitting `Voted` events",
+        "Immutable entities optimize Postgres indexing/storage, and `@derivedFrom` computes reverse relationships without storing duplicate arrays",
+        "It automatically deploys a Redis instance on Vercel"
+      ],
+      correctIndex: 1,
+      explanation: "Immutable entities skip block-range mutation bookkeeping, and `@derivedFrom` gives you reverse lookups with zero extra storage writes.",
+      topic: "The Graph Architecture"
+    }
+  ]}
+/>

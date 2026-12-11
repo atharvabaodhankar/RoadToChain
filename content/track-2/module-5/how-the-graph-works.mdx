@@ -19,54 +19,30 @@ heroProjectContribution: "The conceptual internals of The Graph that make the su
 
 # How The Graph Works Internally
 
-When I first heard "The Graph indexes your contract events," I nodded confidently without understanding what that actually meant.
+When I first heard *"The Graph indexes your contract events,"* I nodded like I understood—and secretly had no idea what ran where.
 
-*Indexes? Like a database index? Like a book index? What does indexing mean here?*
-
-This lesson is the one I wish I'd had before I tried to write my first subgraph.
+Here is the no-magic breakdown I wish I had before writing my first subgraph for ChainElect and Socio3.
 
 ---
 
-### 1. The Layered Architecture
-
-The Graph is a **decentralized indexing protocol** — a network of nodes that run indexing jobs (called subgraphs) and expose the results as GraphQL APIs.
+### 1. Inside a Graph Node
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│              THE GRAPH NETWORK                      │
+│                  THE GRAPH NODE                     │
 │                                                     │
-│  ┌──────────────┐    ┌──────────────────────────┐   │
-│  │  Blockchain  │    │   Indexer Node           │   │
-│  │  (Polygon)   │    │                          │   │
-│  │              │───►│  1. Read new blocks      │   │
-│  │  Events:     │    │  2. Find matching events  │   │
-│  │  Voted()     │    │  3. Run your handler code │   │
-│  │  CandidateAdded│  │  4. Write to PostgreSQL   │   │
-│  └──────────────┘    └──────────────┬───────────┘   │
-│                                     │               │
-│                                     ▼               │
-│                          ┌─────────────────────┐    │
-│                          │  PostgreSQL DB       │    │
-│                          │  (entities table)   │    │
-│                          │                     │    │
-│                          │  Candidate { id,    │    │
-│                          │    name, voteCount } │    │
-│                          │  Voter { id, address│    │
-│                          │    hasVoted, votedFor}│   │
-│                          └──────────┬──────────┘    │
-│                                     │               │
-│                                     ▼               │
-│                          ┌─────────────────────┐    │
-│                          │  GraphQL API         │    │
-│                          │  /subgraphs/name/.../│    │
-│                          │  graphql             │    │
-│                          └─────────────────────┘    │
+│  Blockchain (Polygon / Base)                        │
+│       │  Emits Voted(), CandidateAdded()            │
+│       ▼                                             │
+│  Indexer Engine ──► Runs your WASM handler (TS/AS)  │
+│       │             Entity.load() / entity.save()   │
+│       ▼                                             │
+│  PostgreSQL DB (Candidate, Voter, VoteRecord rows)  │
+│       │                                             │
+│       ▼                                             │
+│  GraphQL API ◄── Frontend fetches sorted data <80ms │
 └─────────────────────────────────────────────────────┘
 ```
-
-> [!TIP]
-> **VISUAL TRIGGER FOR FRONTEND:**
-> Animate this as three animated layers. Layer 1: blockchain emitting events (pulsing). Layer 2: The Graph indexer consuming them (shows handler function running). Layer 3: PostgreSQL building up rows in real-time. Layer 4: GraphQL cursor querying the result table. Show the entire pipeline processing a single "Voted" event end-to-end.
 
 <LessonImage
   src="/images/track-2/the_graph_indexing_architecture_1780631090166.png"
@@ -76,13 +52,11 @@ The Graph is a **decentralized indexing protocol** — a network of nodes that r
 
 ---
 
-### 2. What a Subgraph Actually Is
+### 2. The 3 Files That Define Every Subgraph
 
-A subgraph is three files that you write, which tell The Graph how to process your contract's events:
+1. **`subgraph.yaml` (The Manifest):** Which contract address, ABI, `startBlock`, and events to watch.
 
-**File 1: `subgraph.yaml`** — the manifest
 ```yaml
-# What contract to watch and which events to handle
 dataSources:
   - kind: ethereum
     name: ChainElect
@@ -98,16 +72,16 @@ dataSources:
           handler: handleCandidateAdded
 ```
 
-**File 2: `schema.graphql`** — the data model
+2. **`schema.graphql` (The Data Model):** The GraphQL tables Postgres will store.
+
 ```graphql
-# The shape of data you want to query
-type Candidate @entity {
+type Candidate @entity(immutable: false) {
   id: ID!
   name: String!
   voteCount: BigInt!
 }
 
-type VoteRecord @entity {
+type VoteRecord @entity(immutable: true) {
   id: ID!
   voter: Bytes!
   candidateId: BigInt!
@@ -115,25 +89,20 @@ type VoteRecord @entity {
 }
 ```
 
-**File 3: `mapping.ts`** — the event handler (AssemblyScript)
+3. **`mapping.ts` (AssemblyScript Handler):** Pure event-to-entity logic compiled to WebAssembly.
+
 ```typescript
-// What to do when a Voted event fires
 export function handleVoted(event: VotedEvent): void {
   let candidateId = event.params.candidateId.toString();
-  
-  // Load existing candidate entity (or create new)
   let candidate = Candidate.load(candidateId);
   if (!candidate) {
     candidate = new Candidate(candidateId);
     candidate.voteCount = BigInt.fromI32(0);
   }
-  
-  // Update vote count
   candidate.voteCount = candidate.voteCount.plus(BigInt.fromI32(1));
   candidate.save();
-  
-  // Create vote record
-  let voteId = event.transaction.hash.toHex() + '-' + event.logIndex.toString();
+
+  let voteId = event.transaction.hash.toHex() + "-" + event.logIndex.toString();
   let vote = new VoteRecord(voteId);
   vote.voter = event.params.voter;
   vote.candidateId = event.params.candidateId;
@@ -142,30 +111,75 @@ export function handleVoted(event: VotedEvent): void {
 }
 ```
 
-That's the entire subgraph. You write three files. Deploy them. The Graph does the rest — indexing all historical events and watching for new ones.
-
 ---
 
-### 3. Technical Explanation: The Indexing Process
+### 3. Historical Sync + Live Streaming
 
-When you deploy a subgraph, The Graph indexer:
-
-1. **Historical sync:** Fetches all blocks from the contract's `startBlock` to the current block. For every block containing your contract's events, it runs your handler functions. This is the "initial sync" — can take minutes to hours depending on history depth.
-
-2. **Real-time indexing:** After historical sync, the indexer subscribes to new blocks. Every new block is checked for relevant events. Handlers run near-instantly (~1-2 seconds after block finality).
-
-3. **Entity storage:** Handler functions use a CRUD API (`Entity.load()`, `entity.save()`) to write to The Graph's PostgreSQL database. These are your data entities.
-
-4. **Query serving:** The GraphQL API is served from the PostgreSQL database, not from the blockchain. This is why queries are fast — they're standard SQL joins under the hood.
-
----
+When deployed, The Graph Node runs two phases automatically:
+1. **Historical Sync:** Scans from `startBlock` to chain head, running your handlers on every matching log.
+2. **Live Tail:** Subscribes to new blocks and updates Postgres within ~1–2 seconds of finality—even rolling back cleanly if a short chain reorg happens.
 
 <RealityCheck>
-  The Graph's hosted service (Subgraph Studio) is free for development. Production usage requires allocating GRT tokens (The Graph's native token) to attract indexers to process your subgraph. For most projects, the hosted service is sufficient. High-traffic production subgraphs should plan for indexer economics.
+  Subgraph Studio lets you deploy and test subgraphs for free on testnets and low-volume apps. For high-traffic mainnet production, plan for decentralized indexer queries/GRT allocation or hosted Graph API keys stored **server-side** if billed per query.
 </RealityCheck>
 
----
+<AIAgentPlaybook
+  title="Generate a Clean Subgraph Spec From Your Contract ABI"
+  prompt="Given this Solidity ABI and `schema.graphql`, generate the matching `subgraph.yaml` manifest and AssemblyScript `mapping.ts` handlers. Make sure immutable event logs use `txHash.toHexString() + '-' + logIndex.toString()` as IDs, mutable entities handle null `Entity.load()` safely, and all AssemblyScript types use `BigInt` / `Bytes` properly."
+  watchFor={[
+    "AssemblyScript is NOT full TypeScript—watch out for the AI using `JSON.parse`, `async/await`, `Array.map`, or JS-only closures inside `mapping.ts`.",
+    "Check that event signatures in `subgraph.yaml` match the exact parameter types in your ABI (no parameter names, only types like `Voted(indexed address,indexed uint256)`)."
+  ]}
+  deployChecks={[
+    "Run `graph codegen && graph build` locally to catch AssemblyScript compile errors before touching Subgraph Studio.",
+    "Run Matchstick unit tests (`graph test`) on sample events to verify entity state updates."
+  ]}
+/>
 
 <LessonChallenge>
   Look at ChainElect's contract events: `VoterRegistered`, `CandidateAdded`, `Voted`, `VotingStarted`, `VotingEnded`, `VoterReset`. For each event, think about what entity it would create or update in a subgraph schema. Which events would need to update the same entity (hint: `Voted` and `VoterReset` both affect voter state)? Sketch a `schema.graphql` with at least 3 entity types that would support the ChainElect admin dashboard's data needs.
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-2/module-5/how-the-graph-works"
+  title="Chapter Check: Inside The Graph"
+  scope="chapter"
+  trackSlug="track-2"
+  moduleSlug="module-5"
+  lessonSlug="how-the-graph-works"
+  questions={[
+    {
+      question: "What are the three core files that define a subgraph?",
+      options: [
+        "`package.json`, `Dockerfile`, and `redis.conf`",
+        "`subgraph.yaml` (manifest), `schema.graphql` (entities), and `mapping.ts` (AssemblyScript event handlers)",
+        "`MyContract.sol`, `MetaMask.js`, and `.env`"
+      ],
+      correctIndex: 1,
+      explanation: "Those three files tell The Graph Node what contract/events to watch, what tables to build, and how to transform each log into entity rows.",
+      topic: "The Graph Architecture"
+    },
+    {
+      question: "Tejas lets Cursor write `mapping.ts` and `graph build` fails because the AI used `async/await` and `fetch()`. Why did it fail?",
+      options: [
+        "Subgraph handlers compile to deterministic WebAssembly via AssemblyScript—no network calls, `async/await`, or Node APIs are allowed",
+        "AssemblyScript requires `var` instead of `let`",
+        "The Graph only supports Python handlers"
+      ],
+      correctIndex: 0,
+      explanation: "Indexers must deterministically reproduce the same database from block logs, so handlers are strictly sandboxed AssemblyScript.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "Why do `VoteRecord` IDs combine `event.transaction.hash.toHex() + '-' + event.logIndex.toString()` instead of using only the transaction hash?",
+      options: [
+        "Because a single transaction can emit multiple events—including `logIndex` guarantees a unique ID for each log",
+        "Because transaction hashes are not unique across blocks",
+        "Because GraphQL requires hyphens in every ID"
+      ],
+      correctIndex: 0,
+      explanation: "One transaction (e.g., batch voting or multi-swap) can emit several logs; pairing `txHash` with `logIndex` prevents entity overwrites.",
+      topic: "The Graph Architecture"
+    }
+  ]}
+/>
