@@ -23,30 +23,26 @@ hasProject: false
   caption="Uniswap replaces traditional order books with a Constant Product formula (x * y = k) Liquidity Pool, pricing assets purely on internal reserves ratio and correcting to market via arbitrage."
 />
 
-Traditional financial systems rely on an **Order Book** model. Buyers submit bid orders ("I want to buy 1 ETH for $3,000") and sellers submit ask orders. A centralized matching engine matches these bids and asks in real-time.
+Traditional exchanges run an **Order Book**: buyers post bids ("1 ETH at $3,000"), sellers post asks, and a centralized matching engine pairs them in microseconds.
 
-On a public blockchain, running a matching engine is impossible. The computational complexity of maintaining an order book — with constant updates, cancellations, and matching runs — would consume gigabytes of gas, freezing the network.
+When I first tried designing an exchange mental model for Ethereum, I immediately saw why order books die on-chain: inserting, canceling, and sorting thousands of open limit orders inside EVM storage would burn millions of gas every block and grind the network to a halt.
 
-**Uniswap** bypassed this entire order book model by inventing the **Automated Market Maker (AMM)** system design. 
-
-Instead of matching individual buyers and sellers, Uniswap pools tokens together in smart contracts (Liquidity Pools) and allows traders to swap directly against the contract using a simple mathematical invariant: **Constant Product Formula**.
+**Uniswap** bypassed the matching engine completely with the **Automated Market Maker (AMM)**. Instead of waiting for a counterparty, traders swap straight against pooled reserves held inside a smart contract, priced by one deterministic invariant: **the Constant Product Formula**.
 
 ---
 
 ### 1. The Math: Constant Product (x * y = k)
 
-A Uniswap pool contains balances of two tokens, which we will call x and y (for example, ETH and USDC).
-
-The fundamental invariant governing the pool is:
+A Uniswap V2 pool holds two token reserves: `x` (say ETH) and `y` (say USDC). Ignoring the 0.3% swap fee for a moment, every swap must preserve:
 
 ```text
 x * y = k
 ```
 
 Where:
-* **x** is the reserve balance of Token A (ETH).
-* **y** is the reserve balance of Token B (USDC).
-* **k** is a constant invariant. This value must remain unchanged during swaps (ignoring fees).
+* **x** is the reserve of Token A (ETH).
+* **y** is the reserve of Token B (USDC).
+* **k** is the constant product invariant before and after the swap.
 
 ```
    TRADITIONAL ORDER BOOK MATCHING:
@@ -65,24 +61,24 @@ Where:
                   +───────────────────+
 ```
 
-When a trader swaps Token A for Token B:
-1. They deposit a quantity **delta_x** into the contract.
-2. The reserve of Token A becomes **x + delta_x**.
-3. To keep **k** constant, the contract computes the new reserve of Token B (**y - delta_y**) such that:
+When Radhika swaps Token A for Token B:
+1. She sends **`delta_x`** of Token A into the contract.
+2. Token A's reserve rises to **`x + delta_x`**.
+3. To keep **`k`** invariant, the pool calculates the remaining Token B reserve (**`y - delta_y`**):
    
    `(x + delta_x) * (y - delta_y) = k`
 
-4. Rearranging the formula, the trader receives **delta_y** tokens:
+4. Solving for **`delta_y`**, Radhika receives:
    
    `delta_y = y - (k / (x + delta_x)) = (y * delta_x) / (x + delta_x)`
 
-This ensures that as a token becomes scarcer in the pool, its relative price automatically increases, creating a natural supply-and-demand curve inside the code.
+Because `delta_x` sits in the denominator, buying more ETH makes each marginal unit exponentially more expensive—supply and demand emerge purely from three lines of arithmetic, with zero order book memory loops.
 
 ---
 
 ### 2. The Architecture: Factories and Pairs
 
-Uniswap V2 is designed around two primary contracts: the **Factory** and the **Pair** (Pool).
+Uniswap V2 splits registry from custody across two contracts: the **Factory** and the **Pair**.
 
 ```
             +──────────────────────────────────────+
@@ -100,24 +96,23 @@ Uniswap V2 is designed around two primary contracts: the **Factory** and the **P
                                            +─────────────────────────────────+
 ```
 
-* **The Factory Contract:** Serves as the registry. It keeps a mapping of token pairs to their deployed pool contract addresses. If you want to swap a new ERC-20 token, you call `createPair()` on the factory, which deploys a new pool contract using deterministic `CREATE2` opcodes.
-* **The Pair Contract:** The actual custody engine. It holds the physical reserves of the two tokens and exposes functions for swapping, depositing liquidity (`mint`), and withdrawing liquidity (`burn`).
+* **The Factory Contract:** A deterministic registry mapping `(tokenA, tokenB)` to a single pool address, deployed via `CREATE2` so routers can compute any pool's address off-chain without an extra RPC lookup.
+* **The Pair Contract:** Holds the actual ERC-20 reserves and executes `swap()`, `mint()` (add liquidity), and `burn()` (withdraw liquidity).
 
 ---
 
 ### 3. Price Slippage and Arbitrage Boundaries
 
-Because Uniswap prices assets based purely on internal ratios (x / y), it does not use a pricing oracle. The pool has no idea what the "real" price of ETH is in the outside world (e.g. on Binance).
+Because a Pair contract only knows its own internal ratio (`x / y`), it has **zero idea** what ETH is trading for on Coinbase or Binance.
 
-If a trader makes a massive purchase of ETH from the pool, they push the reserve ratio out of balance, resulting in **Price Slippage**. The price of ETH inside the pool rises far above the external market rate.
+If Sakshi executes a huge ETH buy against a shallow pool, she drains ETH reserves and drives the pool's internal price way above the global market—that distortion is **Price Slippage**.
 
-This creates an **Arbitrage opportunity**:
-1. Arbitrage bots spot the price discrepancy.
-2. They buy ETH cheaper on Binance.
-3. They swap it for USDC in the Uniswap pool, pocketing the difference.
-4. This action pushes the reserves back into balance, aligning the pool price with global market value.
+The moment the pool price drifts from the outside market, **arbitrage bots** step in:
+1. They spot ETH priced higher inside Uniswap than on Binance.
+2. They buy ETH cheaper externally and sell it into the Uniswap pool for USDC, keeping the spread.
+3. Their trades push `x / y` right back into alignment with global market value.
 
-Arbitrage is not an exploit; it is the **design boundary** that forces decentralized AMMs to track real-world asset prices.
+Arbitrage isn't an accident—it is the **economic boundary** that keeps a blind smart contract synced to external market prices without needing an oracle inside every swap.
 
 ---
 
@@ -134,3 +129,60 @@ Arbitrage is not an exploit; it is the **design boundary** that forces decentral
   2. If a trader swaps 2 ETH into the pool, how much USDC will they receive? (Assume zero swap fees).
   3. Calculate the new reserves and verify that the product remains k.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Simulate Constant-Product AMM & Slippage Guards With AI"
+  prompt="Write a minimal Solidity ConstantProductPair contract enforcing `(x + dx_after_fee) * (y - dy) >= k` (0.3% fee) plus a Router helper with `amountOutMin` slippage protection and deadline check. Include Foundry tests proving both the invariant holds and a front-run sandwich attack reverts when `amountOut < amountOutMin`."
+  watchFor={[
+    "Never let the AI omit `amountOutMin` or `deadline` on swap calls—zero-slippage swaps get sandwiched by MEV bots immediately.",
+    "Check integer rounding direction: rounding must always favor the pool (`k_new >= k_old`), never leak dust to the trader."
+  ]}
+  deployChecks={[
+    "Run `forge test` with fuzz inputs (`testFuzz_SwapPreservesInvariant`) to verify `reserve0 * reserve1` never shrinks.",
+    "Confirm reentrancy guards (`nonReentrant`) protect `swap()`, `mint()`, and `burn()`."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-2/how-uniswap-actually-works"
+  title="Module 2 Mastery Check: Data Flow & AMM Design"
+  scope="module"
+  trackSlug="track-3"
+  moduleSlug="module-2"
+  lessonSlug="how-uniswap-actually-works"
+  questions={[
+    {
+      question: "Why did Uniswap replace traditional order books with `x * y = k` liquidity pools?",
+      options: [
+        "Order books are illegal in DeFi",
+        "Matching, sorting, and canceling thousands of limit orders in EVM storage would consume prohibitive gas, whereas `x * y = k` prices swaps in O(1) arithmetic",
+        "Liquidity pools never experience price slippage"
+      ],
+      correctIndex: 1,
+      explanation: "AMM reserves reduce price discovery to constant-time math over two reserve slots instead of unbounded on-chain order matching.",
+      topic: "AMM System Design"
+    },
+    {
+      question: "Without an external price feed inside the Pair contract, what brings a skewed Uniswap pool price back in line with Binance or Coinbase?",
+      options: [
+        "A cron job owned by Uniswap Labs",
+        "Arbitrageurs who buy the underpriced asset and swap against the pool until `x / y` matches global market prices",
+        "The Factory contract resets `k` every block"
+      ],
+      correctIndex: 1,
+      explanation: "Economic arbitrage is the core alignment mechanism—external traders profit by pushing pool reserves back toward market equilibrium.",
+      topic: "Arbitrage Boundaries"
+    },
+    {
+      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to build a token swap integration, which two parameters MUST you inspect on every swap call?",
+      options: [
+        "`amountOutMin` (slippage floor) and `deadline` (expiration timestamp)",
+        "`gasPrice` and `blockHash`",
+        "`tokenSymbol` and `decimals`"
+      ],
+      correctIndex: 0,
+      explanation: "Omitting `amountOutMin` or `deadline` leaves users wide open to MEV sandwich attacks and stale mempool execution.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

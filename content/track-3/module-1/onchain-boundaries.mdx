@@ -25,22 +25,20 @@ heroProjectContribution: "The on-chain/off-chain split you define here directly 
   caption="The gas optimization boundary defines a strict split: on-chain for trust-critical signatures and fingerprint hashes, off-chain for large documents and user-facing cache details."
 />
 
-There is exactly one question that determines where a piece of data lives in a Web3 system:
+When I architected **ProofChain**, I realized there is exactly one question that draws the line between on-chain and off-chain state:
 
 **Does this data need to be verified by people who don't trust each other?**
 
-If yes: on-chain.  
+If yes: on-chain (and only the smallest cryptographic proof).  
 If no: off-chain.
 
-That's it. Everything else — cost, speed, queryability — flows from that single constraint.
+Everything else—gas cost, latency, queryability—flows from that single constraint.
 
 ---
 
 ### 1. Why the Boundary Exists
 
-On-chain storage is the most expensive storage medium ever invented for general use.
-
-Here are real numbers from Ethereum mainnet:
+On-chain storage is the most expensive general-purpose storage ever built. Here are real numbers I benchmarked against Ethereum mainnet:
 
 ```text
 SSTORE opcode (writing 32 bytes to a new slot): 20,000 gas
@@ -52,17 +50,13 @@ At 30 gwei:                                     = ~$1.15
 Storing a 50 MB PDF:                            = ~$47,000
 ```
 
-Databases store a 50 MB PDF for fractions of a cent. IPFS stores it for free (pinning aside).
-
-On-chain storage is not competing with databases on price. It is offering something databases cannot: **consensus without a trusted intermediary.**
-
-That premium is only worth paying for data that genuinely requires it.
+Postgres stores that PDF reference for fractions of a cent. IPFS holds the bytes for content-addressed retrieval. A blockchain isn't competing on storage price—it sells **consensus without a trusted middleman**, and I refuse to waste that premium on display metadata.
 
 ---
 
-### 2. The Decision Framework
+### 2. My 3-Question Decision Framework
 
-Walk every data field through this decision tree:
+Every field in my system design docs goes through this filter:
 
 ```text
 For each piece of data, ask:
@@ -87,9 +81,7 @@ If ALL answers are No → OFF-CHAIN
 
 ### 3. ProofChain: Walking Every Field
 
-ProofChain is a document proof-of-existence system. A user uploads a contract PDF and gets proof it existed unmodified at a specific time, owned by a specific wallet.
-
-Let's walk every data field:
+When Sakshi uploads a legal PDF to ProofChain and wants to prove it existed unmodified at a specific block time under her wallet, here is how I split every single field:
 
 ```text
 ┌────────────────────────┬──────────────┬───────────────────────────────────┐
@@ -107,7 +99,7 @@ Let's walk every data field:
 └────────────────────────┴──────────────┴───────────────────────────────────┘
 ```
 
-The ProofChain contract stores exactly 3 fields per proof:
+The ProofChain contract stores just 3 fields per proof:
 
 ```solidity
 struct Proof {
@@ -119,7 +111,7 @@ struct Proof {
 // Gas cost to register: ~42,000 gas (~$0.003 at 30 gwei)
 ```
 
-Everything else — the filename, IPFS link, description, owner display name — lives in Firebase. The frontend reads Firebase for display, and reads the contract to verify integrity.
+Everything else—filename, IPFS link, description, Sakshi's display name—stays in Firebase. The frontend queries Firebase to render the UI and hits the contract to verify mathematical integrity.
 
 ---
 
@@ -133,9 +125,7 @@ Everything else — the filename, IPFS link, description, owner display name —
 
 ### 5. The Gas Packing Rule
 
-When you do put data on-chain, pack it into storage slots efficiently.
-
-The EVM stores state in 32-byte slots. If your struct fields don't fill complete slots, you waste money.
+Once a field earns a spot on-chain, I pack it tightly into 32-byte EVM storage slots. Loose ordering burns free money.
 
 **Wasteful layout:**
 
@@ -161,13 +151,13 @@ struct GoodProof {
 // Saves 33% on storage cost — for free.
 ```
 
-The rule: **order your struct fields from largest to smallest, group address + small uints together.**
+The rule I follow: **order struct fields so `address` (20 bytes) + small `uint`s / `bool`s pack together into single 32-byte slots.**
 
 ---
 
-### 6. The Off-Chain Storage Decision
+### 6. Choosing the Right Off-Chain Store
 
-Once a field is confirmed off-chain, you still need to choose where:
+"Off-chain" isn't one bucket. Here is how I route each off-chain field:
 
 ```text
 ┌─────────────────┬──────────────────────────────────────────────────┐
@@ -187,11 +177,11 @@ Once a field is confirmed off-chain, you still need to choose where:
 └─────────────────┴──────────────────────────────────────────────────┘
 ```
 
-ProofChain's routing:
-- **IPFS:** stores the actual PDF file
+In ProofChain:
+- **IPFS:** stores the raw PDF bytes
 - **Firebase:** stores filename, CID, owner display name, description
 - **The Graph:** indexes `ProofLogged` events for wallet → proof history queries
-- **On-chain:** only the 3-field struct above
+- **On-chain:** stores only the 2-slot packed `Proof` struct
 
 ---
 
@@ -204,3 +194,60 @@ ProofChain's routing:
 <LessonChallenge>
   You are designing a decentralized freelance marketplace. A client posts a job. A freelancer delivers work. Payment is released on delivery approval. For each of the following fields, apply the decision framework and assign it to the correct storage layer: (1) agreed payment amount, (2) freelancer's portfolio URL, (3) client's approval signature, (4) project description text, (5) dispute resolution vote, (6) freelancer's wallet address, (7) delivery timestamp.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Audit Struct Slot Packing & Boundaries With AI"
+  prompt="Audit this Solidity struct and off-chain schema. First, apply the 3-question trust boundary test and move any non-consensus fields (strings, URLs, descriptions) off-chain. Second, pack the remaining on-chain struct fields into minimal 32-byte slots (e.g., address + uint32 timestamp in one slot) and show the exact gas savings with `forge inspect`."
+  watchFor={[
+    "Agents often default timestamps to `uint256`, wasting a whole 32-byte slot when `uint32` or `uint48` packs right next to an `address`.",
+    "Make sure an unpinned IPFS CID isn't treated as permanent on-chain proof—only the cryptographic hash belongs in contract state."
+  ]}
+  deployChecks={[
+    "Run `forge inspect ContractName storage-layout --pretty` to confirm your packed struct fits in 2 slots instead of 3+.",
+    "Verify graceful degradation: kill your Firebase/SQL connection locally and confirm raw hash verification still passes."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-1/onchain-boundaries"
+  title="Module 1 Mastery Check: Architecture Thinking"
+  scope="module"
+  trackSlug="track-3"
+  moduleSlug="module-1"
+  lessonSlug="onchain-boundaries"
+  questions={[
+    {
+      question: "Why did I remove the IPFS CID string from ProofChain's on-chain struct and keep only `bytes32 fileHash`, `address owner`, and `uint32 timestamp`?",
+      options: [
+        "IPFS CIDs are illegal in Solidity",
+        "Strings cost multiple 20,000-gas storage slots, the CID is a mutable convenience pointer that can be unpinned, and the 32-byte hash is the actual proof",
+        "Because `bytes32` automatically uploads files to IPFS"
+      ],
+      correctIndex: 1,
+      explanation: "On-chain state is for minimal cryptographic truth—never redundant strings or pointers to external pinning services.",
+      topic: "On-Chain vs Off-Chain Boundaries"
+    },
+    {
+      question: "How many 32-byte EVM storage slots does `struct GoodProof { bytes32 fileHash; address owner; uint32 timestamp; }` consume?",
+      options: [
+        "3 slots (60,000 gas)",
+        "2 slots (40,000 gas) because `address` (20B) and `uint32` (4B) pack into one 32-byte slot",
+        "1 slot (20,000 gas)"
+      ],
+      correctIndex: 1,
+      explanation: "Grouping `address` (20 bytes) with `uint32` (4 bytes) packs them into Slot 1, cutting write gas by 33%.",
+      topic: "Storage Slot Packing"
+    },
+    {
+      question: "When using Cursor, Claude Code, Antigravity, or Kiro to optimize a Solidity data model, what check confirms your struct packing actually worked?",
+      options: [
+        "Asking the AI if it looks fast",
+        "Running `forge inspect <Contract> storage-layout --pretty` or `forge test --gas-report` to verify slot count and gas",
+        "Counting the lines of code in the `.sol` file"
+      ],
+      correctIndex: 1,
+      explanation: "Never eyeball slot packing—verify the compiler's actual storage layout table via Foundry.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

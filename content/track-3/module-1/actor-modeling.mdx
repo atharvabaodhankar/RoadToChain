@@ -25,37 +25,31 @@ heroProjectContribution: "The 5-actor model you define here is exactly the actor
   caption="The ChainCure actor model maps each role (Manufacturer, Regulator, Distributor, Pharmacy, Patient) to a distinct trust level and allowed smart contract action."
 />
 
-Before I wrote a single line of Solidity for **ChainCure** — a pharmaceutical supply chain system where fake drugs kill people — I had to answer one question first:
+Before I wrote a single line of Solidity for **ChainCure** — a pharmaceutical supply chain system where counterfeit tablets kill people — I stopped myself from opening the IDE and answered one question first:
 
 *Who is actually allowed to do what?*
 
-Not in a hand-wavy, "the admin manages things" way. Precisely. Cryptographically. At the function selector level.
+Not in a hand-wavy "the admin manages things" way. Precisely, cryptographically, down to the exact function selector.
 
-That process is called **actor modeling**, and it is the first thing I do on every system design now.
+That exercise is **actor modeling**, and it is the first thing I write down before scaffolding any system.
 
 ---
 
 ### 1. What Is an Actor?
 
-An actor is any entity that interacts with your system and has a distinct permission set.
-
-Actors are not users. A single human can play multiple actor roles depending on context. An actor is a **role with a trust level**, not a person.
+An actor is not a person—it is a **role with a trust level and a boundary of allowed actions**. One human (say, Esha at a clinic or Tejas at a warehouse) can even wear two different hats at different times, so I never model humans; I model roles.
 
 ```text
 Actor = Role + Trust Level + Allowed Actions
 ```
 
-In a traditional Web2 system, you enforce this with JWT claims and database row-level security.
-
-In a smart contract system, you enforce this with `msg.sender` checks, `modifier` decorators, and `AccessControl` role registries — permanently, immutably, and publicly verifiable.
+In Web2 backends, I enforced this with JWT claims and Postgres row-level security. On-chain, every rule becomes `msg.sender` checks, `modifier` guards, and `AccessControl` registries—publicly verifiable and impossible to quietly patch with an `UPDATE` query.
 
 ---
 
 ### 2. The ChainCure 5-Actor Model
 
-ChainCure tracks pharmaceutical drugs from manufacturer to patient. A counterfeit tablet costs lives. The trust model must be precise.
-
-Here is the full actor map I designed before writing a single contract:
+When I architected ChainCure to track batches from factory to patient, I mapped all five actors on a whiteboard before writing a single contract:
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
@@ -80,15 +74,15 @@ Here is the full actor map I designed before writing a single contract:
 └───────────────┴──────────────┴─────────────────────────────────┘
 ```
 
-Notice what the **Patient** actor can do: one thing. Read-only verification. No write access. The QR code on the drug box points to a public `verifyAuthenticity()` call — the patient never even knows they're reading from a blockchain.
+Look at the **Patient** row: one read-only action, zero write permissions. When Radhika scans the QR code on a medicine box, her phone triggers a gasless `verifyAuthenticity()` read—she never sees a wallet or knows a blockchain is involved.
 
 ---
 
 ### 3. Trust Levels → Solidity Patterns
 
-Each trust level maps directly to a Solidity implementation pattern:
+Once I had the table, each trust tier mapped cleanly to a Solidity pattern:
 
-**Highest trust (Manufacturer):** Assigned during contract deployment. Cannot be transferred to an arbitrary address. Uses OpenZeppelin `Ownable` or a custom `MANUFACTURER_ROLE`.
+**Highest trust (Manufacturer):** Locked in during deployment so nobody can hijack ownership later. I use a constructor-assigned `MANUFACTURER_ROLE` (or `Ownable` if single-issuer).
 
 ```solidity
 // Manufacturer is set once, in the constructor
@@ -101,7 +95,7 @@ function registerDrug(bytes32 serialHash) external onlyRole(MANUFACTURER_ROLE) {
 }
 ```
 
-**Medium trust (Pharmacy):** Dynamic — pharmacies are registered after deployment. Uses `AccessControl` with a role registry.
+**Dynamic trust (Pharmacy):** Pharmacies onboard and churn over time, so I manage them dynamically through OpenZeppelin's `AccessControl` gated by a `REGULATOR_ROLE`.
 
 ```solidity
 // Regulator can add/remove pharmacies dynamically
@@ -110,7 +104,7 @@ function grantPharmacyRole(address pharmacy) external onlyRole(REGULATOR_ROLE) {
 }
 ```
 
-**Lowest trust (Public):** No role check needed. Any address can verify. These are `view` functions — they cost no gas to call.
+**Lowest trust (Public):** Zero role checks. Anyone can verify a batch via a gasless `view` call.
 
 ```solidity
 // Anyone, any wallet, any device, any QR scanner
@@ -123,11 +117,11 @@ function verifyAuthenticity(bytes32 serialHash) external view returns (bool) {
 
 ### 4. Multi-Signature Bounds
 
-Some actions are too critical for a single actor to authorize alone.
+Some actions are too destructive to trust to a single private key.
 
-In ChainCure, **flagging a drug as counterfeit** has severe consequences — it triggers a recall. A single compromised regulator wallet cannot be allowed to halt an entire supply chain.
+In ChainCure, **flagging a batch as counterfeit** triggers a supply-chain halt and recall. If one regulator's laptop gets phished, an attacker could freeze every legitimate shipment on the network.
 
-This is where **multi-signature bounds** come in:
+So I put irreversible or high-blast-radius actions behind **multi-signature bounds**:
 
 ```text
 Flag as Counterfeit requires:
@@ -136,7 +130,7 @@ Flag as Counterfeit requires:
   1 Regulator + 1 Manufacturer signature
 ```
 
-Implementation: off-chain signatures collected, verified on-chain via `ECDSA.recover()` before state change executes.
+Off-chain signatures are collected from Manas and Sakshi, then verified on-chain via `ECDSA.recover()` before any state mutates:
 
 ```solidity
 function flagCounterfeit(
@@ -158,24 +152,15 @@ function flagCounterfeit(
 
 ---
 
-### 5. The Actor Modeling Process
+### 5. My 5-Step Actor Modeling Checklist
 
-For any new system you design, follow this sequence before writing code:
+Before I let an AI coding agent generate a single contract file, I run this checklist:
 
-**Step 1 — List every human or system that touches your product.**
-Don't think in roles yet. Think in real people. A warehouse manager. A hospital procurement officer. A government inspector.
-
-**Step 2 — Cluster them by trust.**
-Who can create records? Who can read? Who can destroy? Draw clear lines.
-
-**Step 3 — Map each cluster to a Solidity pattern.**
-Highest trust → constructor assignment. Dynamic trust → `AccessControl`. Public trust → `view` functions.
-
-**Step 4 — Identify multi-party thresholds.**
-For every irreversible action, ask: can a single compromised key cause catastrophic damage? If yes → require multi-sig.
-
-**Step 5 — Write the actor map before opening Remix.**
-If you cannot fill in the table above for your system, you are not ready to write contracts.
+1. **List every human and service touching the product.** Think concretely—warehouse manager, hospital buyer, regulator, backend relayer.
+2. **Cluster them by trust.** Who writes? Who reads? Who can pause or flag?
+3. **Map each cluster to a Solidity pattern.** Constructor-locked role, dynamic `AccessControl`, or public `view`.
+4. **Mark multi-party thresholds.** If one stolen key can ruin users, require 2-of-3 or Gnosis Safe / ECDSA threshold sign-off.
+5. **Freeze the actor table before generating code.** If I can't fill out that 3-column table, my architecture isn't ready yet.
 
 ---
 
@@ -188,3 +173,60 @@ If you cannot fill in the table above for your system, you are not ready to writ
 <LessonChallenge>
   Map the actors for a decentralized voting system. Who registers candidates? Who casts votes? Who tallies results? Who can pause the election? For each actor, specify: (1) their trust level, (2) which Solidity access pattern applies, and (3) whether any action requires multi-party sign-off.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Generate an Actor-Scoped AccessControl Spec With AI"
+  prompt="Before writing Solidity for [describe system], output a 3-column Actor Map (Actor, Trust Level, Permitted Functions) and flag any irreversible or halt-level action that needs 2-of-N ECDSA or multi-sig approval. Then scaffold an OpenZeppelin AccessControl contract enforcing those exact role boundaries plus Foundry negative tests proving unauthorized actors revert."
+  watchFor={[
+    "Agents love slapping `onlyOwner` onto every admin function—force separate roles (`MANUFACTURER_ROLE`, `REGULATOR_ROLE`) and multi-sig thresholds for recalls or pauses.",
+    "Check that multi-signature verification includes `signer1 != signer2` and an incrementing nonce or domain separator so signatures cannot be replayed."
+  ]}
+  deployChecks={[
+    "Run `forge test --match-test testUnauthorized` to confirm every restricted function reverts for wrong actors.",
+    "Verify `DEFAULT_ADMIN_ROLE` is transferred to a multi-sig wallet, never left on a single developer EOA."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-1/actor-modeling"
+  title="Chapter Check: Actor Modeling & Trust Tiers"
+  scope="chapter"
+  trackSlug="track-3"
+  moduleSlug="module-1"
+  lessonSlug="actor-modeling"
+  questions={[
+    {
+      question: "In ChainCure, why did I model actors as roles with trust levels instead of checking individual human user accounts?",
+      options: [
+        "Solidity does not support storing user names",
+        "One person can hold different permissions in different contexts, and contracts enforce permissions cryptographically per role",
+        "Roles make view functions cost zero ETH"
+      ],
+      correctIndex: 1,
+      explanation: "Modeling roles + trust levels maps cleanly to AccessControl and prevents accidental over-privileging of a single wallet.",
+      topic: "Actor Modeling"
+    },
+    {
+      question: "Why should a critical action like `flagCounterfeit()` require 2-of-3 Regulator signatures instead of a single `onlyRole(REGULATOR_ROLE)` check?",
+      options: [
+        "To increase gas fees so attackers run out of ETH",
+        "So a single compromised regulator key cannot unilaterally halt the entire supply chain",
+        "Because OpenZeppelin AccessControl only supports two users"
+      ],
+      correctIndex: 1,
+      explanation: "Threshold multi-sig eliminates the single point of failure on irreversible or system-halting actions.",
+      topic: "Multi-Signature Bounds"
+    },
+    {
+      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to scaffold permissions for a new protocol, what should you demand BEFORE it writes Solidity?",
+      options: [
+        "A concrete Actor Map listing roles, trust tiers, allowed functions, and which actions need multi-sig",
+        "A single `onlyOwner` modifier on every function to keep it simple",
+        "Deploying straight to mainnet to test roles live"
+      ],
+      correctIndex: 0,
+      explanation: "Freezing the Actor Map first stops your AI agent from defaulting to a dangerous god-mode admin wallet.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

@@ -25,17 +25,17 @@ heroProjectContribution: "This lesson details the event-driven loop powering lik
   caption="In an event-driven Web3 loop, state-changing smart contract transactions emit logs that are picked up asynchronously by off-chain indexers and backend daemons."
 />
 
-In a standard centralized Web2 system, when User A likes User B's post, the server updates the database and immediately pushes a socket notification to User B:
+In a standard Web2 stack, when Esha likes Tejas's post, Express increments a row in Postgres and immediately fires a WebSocket push to Tejas's screen:
 ```text
 Like Button ──▶ express.js ──▶ PostgreSQL (likes + 1)
                     │
-                    └───────▶ Firebase (push notification to User B)
+                    └───────▶ Firebase (push notification to Tejas)
 ```
-This is synchronous and tightly coupled.
+Everything is synchronous and tightly coupled.
 
-In Web3, the blockchain is **asynchronous** and **disconnected** from standard web servers. The blockchain cannot make HTTP requests, send push notifications, or wake up a device.
+When I built **Socio3**, I hit an immediate wall: a blockchain is **asynchronous and blind to the web**. A smart contract cannot make an outbound HTTP call, trigger Firebase Cloud Messaging, or wake up Tejas's phone.
 
-To build interactive features, you must design an **event-driven loop**:
+To deliver real-time UX on top of an immutable ledger, I had to build an **event-driven loop**:
 
 ```text
 Like Button ──▶ Smart Contract ──▶ emits PostLiked() event
@@ -56,7 +56,7 @@ GraphQL Feed updates                                                  Firestore 
 
 ### 1. The On-Chain Event Trigger
 
-Solidity log logs are significantly cheaper than contract storage. When a user likes a post in **Socio3**, we emit a `PostLiked` event instead of storing the like inside a heavy on-chain array:
+Solidity event logs are dramatically cheaper than `SSTORE` storage. Instead of maintaining an on-chain array of likers inside **Socio3**, I stored only a duplicate-guard boolean and emitted `PostLiked`:
 
 ```solidity
 // SocialContract.sol
@@ -76,24 +76,23 @@ function likePost(uint256 postId) external {
 }
 ```
 
-By indexing `postId`, `liker`, and `author`, we write their values to the transaction receipt's **log topics**. This makes it possible for external nodes to index and filter these logs instantly.
+Marking `postId`, `liker`, and `author` as `indexed` writes them into the transaction receipt's **32-byte log topics**, letting external indexers filter logs without scanning every byte of raw calldata.
 
 ---
 
-### 2. The Asynchronous Pipelines
+### 2. Two Asynchronous Consumer Pipelines
 
-Once the transaction is included in a block, the event log becomes permanent on the Polygon Amoy network. Two separate indexers listen to these logs:
+Once Polygon mines the block, two independent consumers pick up the exact same `PostLiked` log:
 
 #### Pipeline A: The Feed Indexer (The Graph)
-1. **The Graph Node** processes block receipts.
-2. It detects the `PostLiked` event.
-3. The AssemblyScript handler increments the `likeCount` entity in the subgraph cache.
-4. When other users request the feed, they see the updated like count instantly via GraphQL.
+1. **The Graph Node** ingests the block receipt and matches the `PostLiked` topic signature.
+2. My AssemblyScript handler increments `likeCount` on the `Post` entity in Postgres.
+3. Anyone refreshing the feed immediately sees the updated count via GraphQL.
 
 #### Pipeline B: The Notification Daemon (Express Backend)
-1. A background daemon (such as a Web3 websocket listener or a Graph webhook) detects the event log.
-2. It reads the `author` and `liker` parameters.
-3. The Node.js server writes a record to Firestore:
+1. A lightweight listener (WebSocket RPC subscription or Graph/Alchemy webhook) catches `PostLiked`.
+2. It reads `author` and `liker` from the decoded event.
+3. Express writes a short-lived alert document to Firestore:
    ```text
    collection("notifications").add({
      type: "like",
@@ -103,18 +102,18 @@ Once the transaction is included in a block, the event log becomes permanent on 
      timestamp: timestamp
    })
    ```
-4. A Firestore onSnapshot listener triggers a UI push notification on User B's screen.
+4. Tejas's browser has a Firestore `onSnapshot` listener attached, so his bell icon lights up within a second of block confirmation.
 
 ---
 
-### 3. Decoupling Web2 and Web3 State
+### 3. Decoupling Web2 Delivery from Web3 Truth
 
-Notice the separation of concerns:
-* **Blockchain**: Cryptographic ledger of truth (authenticates the transaction, prevents double-liking).
-* **The Graph**: Read cache for pagination, filters, and rendering.
-* **Firebase**: Dynamic, short-lived notification delivery.
+Notice how clean the failure boundaries become:
+* **Blockchain:** Enforces the cryptographic rule (no double-liking) and emits the immutable log.
+* **The Graph:** Serves fast, paginated feed counts.
+* **Firebase:** Handles transient notification delivery.
 
-If the notification database crashes, the core social graph remains completely unaffected on-chain. If the indexer node goes down, the client can fall back to direct contract calls temporarily.
+If Firestore goes down for maintenance, zero likes are lost—the chain still recorded every `PostLiked` event, and I can replay missed blocks once the worker restarts. If The Graph lags, the UI still submits transactions directly to Polygon.
 
 ---
 
@@ -130,3 +129,60 @@ If the notification database crashes, the core social graph remains completely u
   2. Which parameters should be indexed (topics)?
   3. Sketch the pipeline that alerts the seller's browser without polling the RPC node.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Build an Event-Driven Notification Listener With AI"
+  prompt="Write a Solidity `PostLiked` event with up to 3 `indexed` parameters, then scaffold a TypeScript/viem event-listener worker (or webhook handler) that writes idempotent notifications keyed by `${txHash}:${logIndex}` into Firestore/Postgres so duplicate block re-deliveries never spam the recipient."
+  watchFor={[
+    "Solidity allows at most 3 `indexed` parameters on non-anonymous events—make sure the AI doesn't put 4 and fail compilation.",
+    "Verify the off-chain worker deduplicates by `(transactionHash, logIndex)` so WebSocket reconnects or chain reorgs don't send duplicate push alerts."
+  ]}
+  deployChecks={[
+    "Test event emission in Foundry with `vm.expectEmit(true, true, true, true)` to verify indexed topics match your worker's ABI.",
+    "Track `lastProcessedBlock` in persistent storage so the worker can backfill missed events after a restart."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-2/event-driven-architecture"
+  title="Chapter Check: Event-Driven Web3 Loops"
+  scope="chapter"
+  trackSlug="track-3"
+  moduleSlug="module-2"
+  lessonSlug="event-driven-architecture"
+  questions={[
+    {
+      question: "Why does Socio3 emit `PostLiked(postId, liker, author, timestamp)` instead of pushing liker addresses into an on-chain `address[]` array?",
+      options: [
+        "Solidity arrays cannot store addresses",
+        "Event logs are orders of magnitude cheaper than `SSTORE` arrays and let off-chain indexers/daemons react asynchronously",
+        "Events automatically send browser push notifications without a backend"
+      ],
+      correctIndex: 1,
+      explanation: "On-chain arrays burn gas to write and break when iterated; event logs decouple cheap on-chain proof from rich off-chain indexing and notifications.",
+      topic: "Event-Driven Pipelines"
+    },
+    {
+      question: "What does adding `indexed` to `postId`, `liker`, and `author` in a Solidity event actually do?",
+      options: [
+        "Encrypts the fields on-chain",
+        "Stores them in searchable log topics inside the receipt so indexers and listeners can filter by them fast",
+        "Saves them inside the contract's `SSTORE` slots"
+      ],
+      correctIndex: 1,
+      explanation: "Indexed parameters become bloom-filterable log topics (up to 3 per event), making off-chain filtering fast without reading storage.",
+      topic: "Log Topics & Indexing"
+    },
+    {
+      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to build a Web3 notification daemon, what safeguard should you explicitly require?",
+      options: [
+        "Deduplicate incoming events by `(txHash, logIndex)` and persist `lastProcessedBlock` for restarts",
+        "Poll `eth_call` on every user's browser every 500ms",
+        "Put 5 `indexed` fields on the Solidity event"
+      ],
+      correctIndex: 0,
+      explanation: "Idempotency by `(txHash, logIndex)` and block checkpointing prevent duplicate alerts and missed notifications across restarts.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

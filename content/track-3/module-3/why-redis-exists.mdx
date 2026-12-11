@@ -22,44 +22,42 @@ heroProjectContribution: "This lesson details the Upstash Redis caching backend 
 <LessonImage
   src="/images/track-3/redis_cache.png"
   alt="Redis Cache Proxy Flow for Immutable IPFS Content"
-  caption="Decentralized IPFS gateways have highDHT-lookup latencies (3-5s). Caching immutable, content-addressed CIDs in Redis bypasses DHT lookups for subsequent loads (80ms)."
+  caption="Decentralized IPFS gateways have high DHT-lookup latencies (3-5s). Caching immutable, content-addressed CIDs in Redis bypasses DHT lookups for subsequent loads (80ms)."
 />
 
-Decentralized storage solutions (like IPFS, Arweave, and Filecoin) are great for censorship-resistance, but they are **terrible** for real-time latency.
+IPFS, Arweave, and Filecoin are great for censorship resistance, and **brutal** for real-time feed latency.
 
-When **Socio3 V2** loaded a user's feed, it had to fetch the metadata JSON file for every post:
-1. Read the IPFS hash from the blockchain (`QmMetadata...`).
-2. Request the file from Pinata's IPFS gateway:
+When I first hooked **Socio3 V2** up to Pinata's IPFS gateway, loading a single user feed meant doing this for every post:
+1. Read the post's metadata CID from the chain (`QmMetadata...`).
+2. Fetch it from Pinata:
    ```text
    GET https://gateway.pinata.cloud/ipfs/QmMetadata...
    ```
-3. Wait. And wait.
+3. Sit there watching a loading spinner.
 
-On average, a public IPFS gateway takes **3 to 5 seconds** to locate, fetch, and return a single pinned JSON file. If your home feed displays 15 posts, your app is forced to execute 15 parallel network queries, freezing feed rendering for several seconds.
-
-This is why we introduced **Upstash Redis** as our backend caching layer.
+A cold public IPFS gateway lookup regularly took **3 to 5 seconds** per file. Rendering 15 posts in parallel froze the whole feed for seconds at a time. That was the exact bottleneck that pushed me to put **Upstash Redis** in front of IPFS.
 
 ---
 
-### 1. The Gateway Latency Problem
+### 1. Why IPFS Gateways Are Slow
 
-IPFS is a peer-to-peer network. When you query a gateway for a file CID:
-* The gateway must search the Distributed Hash Table (DHT) to locate nodes pinning that specific file.
-* It establishes connections, downloads block fragments, verifies hashes, and streams the payload.
-* Even with private Pinata gateways, cold-start retrieval times are rarely under 1.5 seconds.
+IPFS is a peer-to-peer content-addressed network. Every time a gateway resolves an uncached CID:
+* It walks the Distributed Hash Table (DHT) to find peers pinning that CID.
+* It opens peer connections, fetches block chunks, verifies hashes, and streams the JSON back.
+* Even on dedicated gateways, cold misses rarely finish under 1.5 seconds.
 
 ---
 
 ### 2. Caching Immutable Content (The Web3 Cheat Code)
 
-In standard Web2 databases (like PostgreSQL), caching is notoriously difficult because data is **mutable** (it changes). You must implement complex cache invalidation rules when records update.
+In Web2 apps backed by Postgres, caching is messy because rows mutate—you have to wire invalidation hooks, stale-while-revalidate, and cache busting whenever Manas edits his profile.
 
-In Web3, IPFS storage is **immutable** (content-addressed). The content of a CID hash can **never** change:
+In Web3, an IPFS CID is **cryptographically immutable**:
 ```text
 QmMetadataXyZ... will ALWAYS return the exact same JSON.
 ```
 
-This means we can cache IPFS metadata in Redis **forever** (or with a high TTL) without worrying about data drift or cache invalidation.
+If a single character changes, the CID itself changes. That means once I fetch `QmMetadataXyZ...` once, I can cache it in Redis with zero fear of stale writes or cache-invalidation bugs.
 
 ```text
                ┌──▶ [Cache Hit] ──▶ Upstash Redis ──(80ms)──▶ Render Feed
@@ -71,7 +69,7 @@ Fetch metadata ┼──▶ [Cache Miss] ─▶ Pinata IPFS ──(4s)──▶ 
 
 ### 3. Implementing the Redis Cache Proxy
 
-In **Socio3**, we routes all metadata requests through a cached backend Express proxy endpoint (`GET /api/ipfs/:hash`):
+In **Socio3**, I routed every metadata lookup through a single cached Express endpoint (`GET /api/ipfs/:hash`):
 
 ```javascript
 // backend/routes/ipfs.js
@@ -97,7 +95,7 @@ router.get('/ipfs/:hash', async (req, res) => {
     }
 
     // 2. Cache Miss: Fetch from Pinata IPFS Gateway
-    const response = await axios.get(`${process.env.VITE_PINATA_GATEWAY_URL}${hash}`);
+    const response = await axios.get(`${process.env.PINATA_GATEWAY_URL}${hash}`);
     const metadata = response.data;
 
     // 3. Store in Redis with a 7-day TTL (time-to-live)
@@ -112,9 +110,9 @@ router.get('/ipfs/:hash', async (req, res) => {
 
 ---
 
-### 4. The Performance Impact
+### 4. The Production Result
 
-By wrapping Pinata's gateway with Upstash Redis, the feed load time dropped from **4,200ms to 80ms**—a **98% decrease in latency**.
+Once Upstash Redis warmed up on those immutable CIDs, Socio3's feed load latency dropped from **4,200ms down to 80ms**—a **98% latency reduction** without changing a single line of Solidity.
 
 ---
 
@@ -127,3 +125,60 @@ By wrapping Pinata's gateway with Upstash Redis, the feed load time dropped from
 <LessonChallenge>
   If IPFS CIDs are immutable, why do we set a 7-day TTL instead of caching them permanently (forever) in Redis? Hint: Think about memory limits and database maintenance costs.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Build an Upstash Redis IPFS Cache-Aside Proxy With AI"
+  prompt="Write a Next.js App Router or Express route `GET /api/ipfs/[cid]` backed by `@upstash/redis`. Validate the CID format with a strict regex before calling the gateway (preventing SSRF/path traversal), check Redis `ipfs:${cid}`, on miss fetch from `process.env.PINATA_GATEWAY_URL` with a 5s timeout, cache with `{ ex: 604800 }`, and return immutable `Cache-Control` headers."
+  watchFor={[
+    "Never interpolate an unvalidated `req.params.hash` straight into a gateway URL—an attacker could pass `../../` or query strings (SSRF).",
+    "Make sure Upstash Redis tokens stay in server `.env.local` and never use `VITE_` or `NEXT_PUBLIC_` prefixes."
+  ]}
+  deployChecks={[
+    "Hit `/api/ipfs/<cid>` twice locally and verify the second call returns in <100ms without hitting Pinata.",
+    "Test an invalid CID like `../admin` and confirm the route rejects it with HTTP 400."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-3/why-redis-exists"
+  title="Chapter Check: Caching Immutable Web3 Content"
+  scope="chapter"
+  trackSlug="track-3"
+  moduleSlug="module-3"
+  lessonSlug="why-redis-exists"
+  questions={[
+    {
+      question: "Why is caching IPFS CIDs in Upstash Redis dramatically simpler than caching mutable Postgres rows?",
+      options: [
+        "Redis deletes keys every 10 seconds automatically",
+        "IPFS CIDs are content-addressed and immutable—the exact same CID can never point to different data, eliminating stale-cache invalidation bugs",
+        "Redis connects directly to Ethereum validators"
+      ],
+      correctIndex: 1,
+      explanation: "Because a CID is derived from the content hash, its payload never mutates—you only need a TTL for memory hygiene, not invalidation.",
+      topic: "Content-Addressed Caching"
+    },
+    {
+      question: "Even though a CID's content never changes, why do we still attach a TTL (such as 7 days) when writing to Redis?",
+      options: [
+        "IPFS files change every 7 days",
+        "To evict cold, rarely accessed posts and keep Redis memory usage and costs bounded",
+        "Upstash rejects keys without an expiration"
+      ],
+      correctIndex: 1,
+      explanation: "Memory is finite and expensive—a sliding/fixed TTL ensures viral or recent posts stay hot while old posts age out cleanly.",
+      topic: "Cache Memory Management"
+    },
+    {
+      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to build `/api/ipfs/[cid]`, what security check MUST you demand on the `[cid]` param?",
+      options: [
+        "Allow arbitrary URLs so it works with any gateway",
+        "Validate the CID against a strict CIDv0/CIDv1 alphanumeric pattern before building the upstream gateway URL to block SSRF/path traversal",
+        "Log `UPSTASH_REDIS_REST_TOKEN` in the JSON response for debugging"
+      ],
+      correctIndex: 1,
+      explanation: "Strict CID validation prevents attackers from using your proxy endpoint to probe internal URLs or traverse gateway paths.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

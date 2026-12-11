@@ -41,7 +41,7 @@ I stared at that number for a full minute. Then I understood the fundamental rul
 
 ### 1. The Core Principle: Defining the Trust Boundary
 
-When modeling an enterprise system (like a decentralized pharmaceutical supply chain), you must inspect every data variable and ask:
+When I architected **ChainCure** and **ProofChain**, I forced every single data variable through one binary filter:
 
 ```text
 Does this variable require mathematical consensus or double-spend protection?
@@ -51,8 +51,8 @@ Does this variable require mathematical consensus or double-spend protection?
             └─────────────── No ───────────────> [ OFF-CHAIN STORAGE ] (IPFS / Database)
 ```
 
-* **On-Chain Candidates:** Token ownership mappings, cryptographic hashes of documents, supply chain state transitions, and authorization registries. These require consensus and absolute immutability.
-* **Off-Chain Candidates:** User avatars, item descriptions, employee profile details, transaction history tables, and search indexes. These belong in standard databases or decentralized file stores.
+* **On-Chain Candidates:** Token ownership mappings, 32-byte cryptographic document hashes, supply chain state transitions, and authorization registries.
+* **Off-Chain Candidates:** User avatars, descriptions, profile details, transaction history tables, and search indexes.
 
 ---
 
@@ -64,7 +64,7 @@ Does this variable require mathematical consensus or double-spend protection?
 
 ### 2. The Hybrid Enterprise Web3 Stack
 
-A production-grade Web3 architecture separates execution, storage, and querying into three highly specialized layers:
+In production, I split execution, file storage, indexing, and UI caching into four distinct layers:
 
 ```
 +-------------------------------------------------------------------+
@@ -72,7 +72,7 @@ A production-grade Web3 architecture separates execution, storage, and querying 
 |                                                                   |
 |   [ FRONTEND CLIENT ] (Next.js Application)                       |
 |           │                   │                    │              |
-|           ▼ (Gasless Reads)   ▼ (Upload Metadata)  ▼ (State Writs)|
+|           ▼ (Gasless Reads)   ▼ (Upload Metadata)  ▼ (State Writes)|
 |     [ CACHE LAYER ]     [ FILE STORAGE ]     [ LEDGER STATE ]     |
 |    (Firebase / SQL)    (IPFS / Arweave)     (Smart Contracts)     |
 |           ▲                                        │              |
@@ -82,22 +82,22 @@ A production-grade Web3 architecture separates execution, storage, and querying 
 +-------------------------------------------------------------------+
 ```
 
-1. **The Ledger Layer (Smart Contracts):** Executes the state machine, verifies cryptographic signatures, and records proof hashes.
-2. **The Decentralized File Layer (IPFS):** Acts as a global, immutable hard drive. Larger files are uploaded here and referenced via their unique **Content Identifier (CID)** hash.
-3. **The Indexing Layer (The Graph):** Listens to contract events in real-time, processes transactions, and maintains a highly optimized GraphQL search index.
-4. **The Cache Layer (Databases):** Pulls pre-processed data from the indexing engine, serving instant search results (like fuzzy matching and chronological sorting) to the client UI.
+1. **The Ledger Layer (Smart Contracts):** Executes the state machine, verifies signatures, and locks 32-byte proof hashes.
+2. **The Decentralized File Layer (IPFS):** Holds the actual heavy PDFs or images, addressed by their immutable **Content Identifier (CID)**.
+3. **The Indexing Layer (The Graph):** Watches contract events in real time and materializes a queryable GraphQL index.
+4. **The Cache Layer (Firebase / Postgres):** Serves instant search, filtering, and human-readable metadata to the UI.
 
 ---
 
 <MistakeCallout>
-  During the launch of an early supply chain registry, the team attempted to query historical shipment details directly from RPC node logs on every dashboard page load. The RPC nodes rate-limited the server, causing the UI loading times to exceed 12 seconds. By migrating the query pipeline to a synced Subgraph cache layer, UI response times dropped to 80 milliseconds.
+  During an early supply-chain build, I tried querying historical shipment logs directly from RPC nodes on every dashboard load. The RPC provider rate-limited the app immediately and page loads crossed 12 seconds. Routing reads through a synced Subgraph + off-chain cache dropped response times to 80ms.
 </MistakeCallout>
 
 ---
 
 ### 3. ProofChain: The Real Example
 
-**ProofChain** is a proof-of-existence system. You upload a document. It proves it existed at a specific moment, unchanged, with a specific owner. Here is exactly how the hybrid architecture makes this possible:
+In **ProofChain**, Tejas uploads a contract PDF to prove it existed unchanged at a specific timestamp under his wallet. Here is the exact hybrid flow I built:
 
 ```
 FILE (50MB PDF)
@@ -126,13 +126,7 @@ THE GRAPH (indexing)
   Serves: historical proof registry, owner lookup
 ```
 
-If anyone alters a single pixel in the PDF sitting on IPFS, their recomputed hash will mismatch `0x9a8f...` — the fingerprint permanently written to the chain. The tamper is immediately provable.
-
-Notice what the blockchain stores: **32 bytes**. Not the file. Not the metadata. Not the owner's name. Just the cryptographic fingerprint.
-
-Notice what Firebase stores: everything humans actually need to browse and search.
-
-Notice what The Graph indexes: the on-chain event history, so the frontend can query "all documents registered by this wallet" in milliseconds.
+If anyone edits a single byte of the PDF on IPFS, its recomputed SHA-256 hash immediately mismatches `0x9a8f...` locked on-chain. Tampering is mathematically provable—even though the blockchain only ever held **32 bytes**, Firebase held the browsable metadata, and The Graph indexed the event history.
 
 **The blockchain is the notary. Firebase is the filing cabinet. IPFS is the vault.**
 
@@ -149,3 +143,60 @@ Notice what The Graph indexes: the on-chain event history, so the frontend can q
 <LessonChallenge>
   Look at a decentralized protocol like OpenSea. When you search for "trending NFTs" and filter by "price: low to high," identify which layer of the hybrid stack is executing that sorting. Why is it mathematically impossible to run that query directly against an Ethereum node?
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Architect a Hybrid Stack Boundary With AI"
+  prompt="Design a hybrid Web3 data architecture for [describe app]. Output: (1) a minimal Solidity contract storing only 32-byte proofs/ownership and emitting events, (2) a Postgres/Firebase cache schema for search and filtering, and (3) a TypeScript client verification helper with a direct RPC fallback if the indexer is down."
+  watchFor={[
+    "Stop the AI from putting filenames, descriptions, or search arrays inside Solidity structs—only 32-byte hashes and addresses belong on-chain.",
+    "Verify that trust-critical checks (like proving a hash matches an owner) can fall back to the RPC node if The Graph or Firebase lags."
+  ]}
+  deployChecks={[
+    "Confirm IPFS uploads go through a server proxy so Pinata/storage API keys never leak into client JS.",
+    "Simulate an indexer outage locally and verify core proof verification still works via RPC."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-1/blockchain-is-not-your-database"
+  title="Chapter Check: Hybrid Enterprise Boundaries"
+  scope="chapter"
+  trackSlug="track-3"
+  moduleSlug="module-1"
+  lessonSlug="blockchain-is-not-your-database"
+  questions={[
+    {
+      question: "In ProofChain, why did I store only a 32-byte SHA-256 hash on-chain while keeping the filename and description in Firebase?",
+      options: [
+        "Firebase cannot store 32-byte hashes",
+        "On-chain storage is orders of magnitude too expensive for metadata, and filenames don't require mathematical consensus",
+        "Smart contracts cannot accept string parameters"
+      ],
+      correctIndex: 1,
+      explanation: "The blockchain acts as the tamper-evident notary (32 bytes); Firebase and IPFS handle searchable metadata and heavy blobs.",
+      topic: "Hybrid Stack Boundaries"
+    },
+    {
+      question: "If your Subgraph or cache layer goes down for 10 minutes, what should still work for a user verifying a document?",
+      options: [
+        "Nothing—the document proof is permanently lost",
+        "The frontend should fall back to querying the smart contract via RPC for core proof verification",
+        "The user must re-upload and pay gas again"
+      ],
+      correctIndex: 1,
+      explanation: "Off-chain caches improve speed and UX; core cryptographic truth remains on-chain and verifiable via RPC fallback.",
+      topic: "Fallback Resilience"
+    },
+    {
+      question: "When prompting Cursor, Claude Code, Antigravity, or Kiro to scaffold a document registry, what instruction prevents bloated contracts?",
+      options: [
+        "Store the entire JSON payload in a Solidity string for convenience",
+        "Explicitly separate the 4 layers—Solidity proof hash, IPFS blob, Graph indexer, and SQL/Firebase cache—before generating code",
+        "Disable all off-chain storage"
+      ],
+      correctIndex: 1,
+      explanation: "Explicitly assigning each field to one of the 4 hybrid layers prevents your agent from dumping Web2 fields into EVM storage.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

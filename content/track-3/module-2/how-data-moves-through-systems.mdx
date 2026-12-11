@@ -25,13 +25,13 @@ heroProjectContribution: "This lesson details the exact frontend-to-backend-to-b
   caption="Trace the path: files flow through API gateways to IPFS, metadata hashes commit to smart contracts on-chain, and emitted logs sync down to Graph indexers for low-latency queries."
 />
 
-In a standard Web2 app, data flows in a straight line:
+In a standard Web2 app, data flows in one straight line:
 ```text
 Browser ──▶ Express API ──▶ Postgres DB ──▶ Express API ──▶ Browser
 ```
-It is simple, fast, and centralized.
+Simple, fast, centralized.
 
-In a production Web3 system like **Socio3**, a single post upload triggers a multi-system choreograph involving decentralized storage, cryptographic registries, and indexers:
+When I architected **Socio3 V2**, a single image post set off a five-hop choreography across client compression, a key-isolating API proxy, IPFS, Polygon, and The Graph:
 
 ```text
                ┌──▶ Express Proxy ──▶ IPFS (Pinata) ──▶ CID Hash
@@ -42,25 +42,25 @@ Browser Upload ┼────────────────────�
          Polygon Amoy ──▶ Log Event ──▶ The Graph Node ──▶ React State
 ```
 
-If you do not understand how data moves through this pipeline, you will write slow dApps and leak API credentials. Let's trace this journey step-by-step.
+Until I mapped every single hop explicitly, my early prototypes were either painfully slow or leaking Pinata keys in the browser bundle. Here is the exact data pipeline I shipped.
 
 ---
 
 ### Phase 1: Client Upload and Compression (The Frontend)
 
-A user uploads a 4MB high-res photo to **Socio3**.
-1. **Client-Side Compression**: The browser captures the file and compresses it down to ~500KB using Canvas rendering APIs to conserve IPFS storage and ensure fast retrieval.
-2. **Form Data Packing**: The frontend binds the compressed image into a standard `FormData` payload alongside the post text.
+Suppose Esha uploads a 4 MB high-res photo to **Socio3**:
+1. **Client-Side Compression:** The browser resizes and compresses the image down to ~500 KB using Canvas APIs before it ever hits the wire, saving IPFS pinning bandwidth and speeding up feed loads.
+2. **FormData Packing:** The frontend wraps the compressed image and caption into a standard `FormData` payload.
 
 ---
 
 ### Phase 2: The Gateway and Key Isolation (The Backend)
 
-The browser **never** talks to IPFS directly. If it did, your Pinata API keys would be exposed inside the client-side JavaScript bundle.
+In my first naive build, the browser posted straight to Pinata—which meant anyone could inspect DevTools and steal my Pinata keys. So in V2, the browser **never** talks to IPFS directly.
 
-1. **The Express Proxy**: The client sends the file to your Node.js gateway (`POST /api/upload`).
-2. **Credential Protection**: The Express server intercepts the upload, validates the user session, and appends the secure IPFS credentials (kept strictly in server `.env` variables).
-3. **Pinning**: The Express server uploads the file to Pinata (IPFS), receiving a unique content-addressed identifier (CID):
+1. **The Express Proxy:** The client posts to my Node.js gateway (`POST /api/upload`).
+2. **Credential Isolation:** Express validates the session, reads `PINATA_JWT` strictly from server `.env`, and keeps secrets completely out of the React bundle.
+3. **Pinning:** Express pins the file on Pinata and receives the immutable Content Identifier (CID):
    ```text
    QmXyZ... (46-character hash)
    ```
@@ -69,12 +69,12 @@ The browser **never** talks to IPFS directly. If it did, your Pinata API keys wo
 
 ### Phase 3: The Cryptographic Notary (The Blockchain)
 
-Storing the image CID metadata inside Express is not Web3; storing it on-chain is.
+Storing that CID inside Express alone isn't Web3—anyone with database access could silently swap it. Writing the pointer on-chain makes it tamper-evident.
 
-1. **Payload Packaging**: The Express backend returns the IPFS CID to the client.
-2. **Metadata Compilation**: The frontend creates a metadata JSON file linking the image CID and caption, uploads it to IPFS, and receives a second CID (`QmMetadata...`).
-3. **Transaction Signature**: The user signs a transaction calling `PostContract.createPost("QmMetadata...")`.
-4. **State Storage**: The Solidity contract records the transaction. It does not store the image or text. It only maps the `QmMetadata...` hash to the user's smart account address:
+1. **Payload Packaging:** Express returns the image CID to the client.
+2. **Metadata Compilation:** The frontend builds a metadata JSON linking the image CID and caption, pins that JSON via the proxy, and receives `QmMetadata...`.
+3. **Transaction Signature:** Esha's embedded wallet signs a call to `PostContract.createPost("QmMetadata...")`.
+4. **State Storage:** The contract never touches the image bytes. It stores only the pointer mapped to her account:
    ```solidity
    mapping(uint256 => Post) public posts; // Struct stores string ipfsHash
    ```
@@ -84,16 +84,16 @@ Storing the image CID metadata inside Express is not Web3; storing it on-chain i
 
 ### Phase 4: Event Emission and Propagation (The Indexer)
 
-Once the transaction is validated by block miners, the `PostCreated` event is emitted:
+Right after confirmation, the contract emits `PostCreated`:
 
 ```solidity
 event PostCreated(uint256 indexed postId, address indexed author, string ipfsHash);
 ```
 
-At this moment, the data is permanent, but **unsearchable**. If the frontend wants to display a feed of posts, it cannot run `SELECT * FROM posts` against a Polygon node.
+At that instant, the record is permanent on-chain, yet **unqueryable** as a sorted social feed—I can't run `SELECT * FROM posts` against a Polygon node.
 
-1. **The Graph Listeners**: **The Graph** indexer node monitors Polygon block state. It catches the `PostCreated` event.
-2. **Handler Mapping**: The Graph node runs an AssemblyScript handler mapping the event parameters:
+1. **The Graph Listeners:** My Subgraph watches Polygon block logs and catches `PostCreated`.
+2. **Handler Mapping:** The AssemblyScript handler writes a structured entity into The Graph's Postgres store:
    ```typescript
    export function handlePostCreated(event: PostCreatedEvent): void {
      let post = new Post(event.params.postId.toString());
@@ -103,14 +103,14 @@ At this moment, the data is permanent, but **unsearchable**. If the frontend wan
      post.save();
    }
    ```
-3. **Data Hydration**: The Graph automatically fetches the IPFS metadata file, extracts the caption and image links, and caches them inside its internal database.
+3. **Data Hydration:** Off-chain workers/caches resolve the IPFS metadata JSON so feed queries don't stall on raw DHT lookups.
 
 ---
 
 ### Phase 5: Hydrated Feed Loading (The Loop Completes)
 
-The user's feed loads:
-1. **GraphQL Query**: The frontend queries The Graph's GraphQL endpoint:
+When Manas opens his home feed:
+1. **GraphQL Query:** React executes one paginated GraphQL request against The Graph:
    ```graphql
    query {
      posts(orderBy: createdAt, orderDirection: desc, first: 10) {
@@ -125,7 +125,7 @@ The user's feed loads:
      }
    }
    ```
-2. **Instant Rendering**: The GraphQL database returns the hydrated feed in under 150ms. The user sees their post.
+2. **Instant Rendering:** The indexed feed resolves in under 150ms. Esha's new post appears without a single slow `getAllPosts()` RPC loop.
 
 ---
 
@@ -142,3 +142,60 @@ The user's feed loads:
   3. Where is the drug batch manufacturing metadata retrieved from?
   4. Sketch the pipeline in your notepad.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Wire an End-to-End Upload → IPFS → Contract → Subgraph Flow With AI"
+  prompt="Build a complete 4-hop upload pipeline for a Web3 social post: (1) React client compressing the image and posting FormData to `/api/upload`, (2) Express/Next.js API route pinning to Pinata using `process.env.PINATA_JWT` with a 5MB MIME-type check, (3) wagmi/viem contract write emitting `PostCreated(postId, author, cid)`, and (4) a GraphQL query fetching the paginated feed."
+  watchFor={[
+    "Catch any `NEXT_PUBLIC_PINATA_JWT` or `VITE_PINATA_JWT` leak—pinning secrets must live exclusively in server-only env vars.",
+    "Make sure the frontend does not query `allPosts()` via RPC to render the feed; reads must go through the GraphQL indexer."
+  ]}
+  deployChecks={[
+    "Inspect the built client JS bundle (`next build`) and grep for Pinata tokens to confirm zero secret leakage.",
+    "Test an upload larger than your limit (e.g., 12 MB) and confirm the backend rejects it with HTTP 413/400 before hitting Pinata."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-3/module-2/how-data-moves-through-systems"
+  title="Chapter Check: Hybrid Data Flow"
+  scope="chapter"
+  trackSlug="track-3"
+  moduleSlug="module-2"
+  lessonSlug="how-data-moves-through-systems"
+  questions={[
+    {
+      question: "In Socio3 V2, why does the browser send images to an Express `/api/upload` proxy instead of pinning directly to Pinata?",
+      options: [
+        "Browsers cannot send FormData over HTTPS",
+        "Direct browser calls would expose your Pinata JWT/API keys in the client JavaScript bundle for anyone to steal",
+        "Express automatically converts PNGs into Solidity structs"
+      ],
+      correctIndex: 1,
+      explanation: "Anything shipped to the browser is public. The API proxy isolates pinning credentials and enforces size/MIME validation on the server.",
+      topic: "Hybrid Data Flow"
+    },
+    {
+      question: "What happens immediately after `PostContract.createPost(cid)` confirms on-chain so the feed can load in under 150ms?",
+      options: [
+        "The contract pushes an HTTP POST webhook to React",
+        "The Graph catches the emitted `PostCreated` log, maps it in AssemblyScript, and serves it over GraphQL",
+        "Polygon nodes run `ORDER BY createdAt DESC` natively"
+      ],
+      correctIndex: 1,
+      explanation: "Contracts only emit logs; an off-chain indexer like The Graph materializes those logs into a sortable, paginated GraphQL read model.",
+      topic: "Indexing Pipeline"
+    },
+    {
+      question: "When prompting Cursor, Claude Code, Antigravity, or Kiro to generate an IPFS upload feature, which constraint prevents secret leaks?",
+      options: [
+        "Prefix the secret with `NEXT_PUBLIC_` so React can read it easily",
+        "Instruct the agent to keep `PINATA_JWT` strictly inside a server route handler and expose only `/api/upload` to the client",
+        "Hardcode the JWT in `constants.ts`"
+      ],
+      correctIndex: 1,
+      explanation: "Explicitly constraining secrets to server-side handlers stops AI agents from accidentally bundling API keys into frontend code.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
