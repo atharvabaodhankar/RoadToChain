@@ -19,99 +19,48 @@ heroProjectContribution: "The cache consistency thinking that becomes critical i
 
 # Cache Invalidation in Web3: When Does Truth Change?
 
-There are two hard problems in computer science, as the saying goes: cache invalidation and naming things.
+In Web3, cache invalidation splits cleanly into two completely different worlds—and mixing them up burned me during a live ChainElect demo.
 
-In Web3, cache invalidation has a fascinating property that makes it both simpler and trickier than traditional web apps.
-
-Simpler: **IPFS content is immutable.** A CID never changes. Cached content is always correct — the cache only becomes stale when a new CID is referenced.
-
-Trickier: **on-chain state is mutable but unpredictably updated.** Vote counts change on every vote transaction. Voting status changes when `startVoting()` or `endVoting()` is called. Your cache of "current vote count" becomes stale the moment any voter submits a transaction.
-
-Getting cache invalidation wrong in Web3 means users see incorrect data — often in high-stakes situations like election results.
+1. **Immutable IPFS content (`ipfs:{CID}`):** Never changes. Cache it for days or weeks.
+2. **Mutable on-chain state (`votes:candidate:{id}`):** Changes the instant any user confirms a transaction.
 
 ---
 
-### 1. The Two Cache Types in a Web3 dApp
+### 1. The Frozen Vote Count Mistake
 
-```
-TYPE 1: Content-Addressed Cache (IPFS)
-   Key:     ipfs:{CID}
-   Changes: NEVER (immutable content)
-   TTL:     Long (days/weeks) or infinite
-   Strategy: Cache-forever-until-new-reference
-
-TYPE 2: State Cache (On-Chain Contract State)
-   Key:     contract:{address}:candidate:{id}:voteCount
-   Changes: After every Voted transaction
-   TTL:     Short (seconds) or event-driven
-   Strategy: Cache briefly, invalidate on events
-```
-
----
-
-### 2. The Story: The Wrong Vote Count Display
-
-After adding Redis to ChainElect, I made a mistake in the results page:
+Right after adding Redis to ChainElect, I proudly slapped a 1-hour TTL onto candidate vote counts:
 
 ```javascript
-// ❌ Cached vote counts with a 1-hour TTL
+// ❌ Wrong: 1-hour TTL on mutable election state
 const cacheKey = `votes:candidate:${candidateId}`;
 const cached = await redis.get(cacheKey);
 if (cached) return JSON.parse(cached);
 
 const count = await contract.methods.candidates(candidateId).call();
-await redis.setEx(cacheKey, 3600, JSON.stringify(count)); // 1-hour TTL
-return count;
+await redis.setEx(cacheKey, 3600, JSON.stringify(count));
 ```
 
-During a live voting session, the results page was showing vote counts from up to 1 hour ago. A candidate who had received 50 new votes in the last 30 minutes was still showing their old count. During an election — even a demo one — this is unacceptable.
-
-The fix: invalidate the vote count cache **on every Voted event**, using the event subscription from Module M2.2:
+Ten minutes into a live demo, 50 new votes landed on-chain and the results screen didn't budge. People thought their votes disappeared. The fix was **event-driven invalidation**: delete the Redis key the moment a `Voted` event lands.
 
 ```javascript
-// ✓ Event-driven cache invalidation
-contract.events.Voted()
-  .on('data', async (event) => {
-    const { candidateId } = event.returnValues;
-    
-    // Invalidate the stale cache entry immediately
-    await redis.del(`votes:candidate:${candidateId}`);
-    
-    // The next request will re-fetch fresh data and re-cache it
-  });
+// ✓ Invalidate mutable state when truth actually changes
+contract.events.Voted().on("data", async (event) => {
+  const { candidateId } = event.returnValues;
+  await redis.del(`votes:candidate:${candidateId}`);
+});
 ```
 
 ---
 
-### 3. The Visual: TTL vs Event-Driven Invalidation
+### 2. TTL vs. Event-Driven Invalidation
 
 ```
-TTL-BASED CACHE (wrong for vote counts)
-                    Event fires at T=0 (vote submitted)
-                              │
-         ┌────── Cache entry ─┤──────────────────────────────┐
-         │ (created at T=-3600)                              │
-         │ Stale data served for                             │
-         │ up to 3,600 seconds after reality changes         │
-         └───────────────────────────────────────────────────┘
-                                                 TTL expiry at T=3600
-                                                 (finally re-fetches)
+TTL-ONLY CACHE (broken for live votes):
+Vote lands at T=0 ──► Cache stays stale for up to 3,600s until TTL expires ❌
 
-EVENT-DRIVEN INVALIDATION (correct)
-                    Event fires at T=0 (vote submitted)
-                              │
-                        Cache DEL key
-                              │
-                       Next request
-                              │
-                       Fresh fetch ──► new value
-                              │
-                       Re-cache ──► valid data from T=0 onward
+EVENT-DRIVEN INVALIDATION:
+Vote lands at T=0 ──► Voted event fires ──► redis.del(key) ──► Next read gets fresh count ✓
 ```
-
-> [!TIP]
-> **VISUAL TRIGGER FOR FRONTEND:**
-> Animate a timeline with two parallel tracks. Track A (TTL) shows a long period of serving stale data after a state change. Track B (Event-driven) shows an immediate invalidation the instant the event fires. Make the difference stark and visible — this is the intuition that explains why event subscriptions matter.
 
 <LessonImage
   src="/images/track-2/web3_cache_invalidation_matrix_1780631060211.png"
@@ -121,35 +70,82 @@ EVENT-DRIVEN INVALIDATION (correct)
 
 ---
 
-### 4. The Hybrid Cache Strategy
-
-The correct strategy in ChainElect matches each data type to its cache behavior:
+### 3. My Hybrid Cache Strategy Table (ChainElect & Socio3)
 
 | Data Type | Source of Truth | Cache TTL | Invalidation Trigger |
-|:---|:---|:---|:---|
-| Voter profile images | IPFS (immutable) | 30 days | Never (CID changes = new key) |
-| Candidate vote counts | Contract state | 10 seconds max | `Voted` event |
-| Voting status (active/ended) | Contract state | 5 seconds max | `VotingStarted` / `VotingEnded` events |
-| Remaining voting time | `votingEndTime` | 0 (compute live) | N/A (computed from timestamp) |
-| Voter registration status | Contract mapping | 60 seconds | `VoterRegistered` event |
+| :--- | :--- | :--- | :--- |
+| **Profile avatars / post media** | IPFS (immutable) | 30 days | Never (new file = new CID) |
+| **Candidate vote counts / likes** | Contract state | Short (5–10s) or event-driven | `Voted` / `PostLiked` event |
+| **Election active / paused flag** | Contract state | 5s max | `VotingStarted` / `VotingEnded` event |
+| **Remaining countdown timer** | `votingEndTime` | **0 (never cache)** | Compute live from `endTime - now` |
 
-Remaining voting time (`getRemainingTime()`) should **never be cached** — it's a timestamp computation that changes every second. Cache it even for 5 seconds and the timer on the UI will visibly freeze.
-
----
+Never cache countdowns (`getRemainingTime()`)—store the static `endTime` timestamp once and compute remaining seconds on the client.
 
 <RealityCheck>
-  Cache invalidation in high-stakes applications (governance votes, token distributions) has real financial consequences. If your results page shows stale vote tallies during an on-chain election, decisions might be made on incorrect data. In production governance systems, the UI typically reads directly from the subgraph (Module M2.5) rather than maintaining a local cache — the subgraph is itself a cache that's updated on every indexed event.
+  In high-stakes governance or DeFi UIs, serving stale vote counts or balances misleads users into bad decisions. That is why Socio3 and modern production dApps read indexed state from **The Graph** (Module M2.5)—the subgraph updates automatically on every indexed block instead of relying on guesswork TTLs.
 </RealityCheck>
 
----
-
 <MistakeCallout>
-  **The "Cache Everything" Over-Engineering Trap:**
-  After discovering Redis, many developers start caching everything with aggressive TTLs. This creates a system where user actions appear to have no effect (they vote, count doesn't change, confusion ensues). Before adding caching to any data type, ask: "How stale is acceptable?" For immutable IPFS content: infinitely stale is fine. For live vote counts: even 10 seconds stale may be too long.
+  **The "Cache Everything" Trap:** Caching mutable state with long TTLs makes users feel like their transactions failed ("I paid gas and nothing updated!"). Before caching any field, ask: *"How stale can this safely be?"* For IPFS CIDs: forever. For live votes or token balances: near-zero.
 </MistakeCallout>
 
----
+<AIAgentPlaybook
+  title="Design a Tiered Cache Policy & Event Invalidator With AI"
+  prompt="Audit our Redis caching keys and classify each one into: (1) Immutable CID caches (long TTL, e.g. 30 days), (2) Mutable contract-state caches (short TTL + explicit `redis.del()` triggered by a confirmed write endpoint or contract event webhook), and (3) Non-cacheable live computations (like countdowns from `endTime`). Generate a clean invalidation helper."
+  watchFor={[
+    "Catch the AI if it sets a 1-hour or 24-hour TTL on balances, vote counts, or live auction status without event/write invalidation.",
+    "Make sure countdown timers return the static `endTime` timestamp rather than caching `secondsRemaining`."
+  ]}
+  deployChecks={[
+    "Cast a test vote/write on testnet and verify the UI reflects the updated value immediately—not after a TTL expires.",
+    "Confirm IPFS metadata keys still return `HIT` without being wiped unnecessarily."
+  ]}
+/>
 
 <LessonChallenge>
   Look at ChainElect's contract — `getRemainingTime()` returns how many seconds until voting ends. Should this value ever be cached? Now consider: `candidatesCount` — a number that increases each time a candidate is added but never decreases during an election. What cache TTL would be appropriate for this value? What event should trigger its invalidation?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-2/module-4/cache-invalidation-in-web3"
+  title="Module 4 Mastery Check: Redis & Cache Invalidation"
+  scope="module"
+  trackSlug="track-2"
+  moduleSlug="module-4"
+  lessonSlug="cache-invalidation-in-web3"
+  questions={[
+    {
+      question: "Why should `getRemainingTime()` never be cached in Redis, whereas `votingEndTime` (a Unix timestamp) can be?",
+      options: [
+        "Redis cannot store integers",
+        "`getRemainingTime()` changes every second so caching it freezes the countdown UI; `votingEndTime` is static until an admin resets the election",
+        "`votingEndTime` is stored on IPFS"
+      ],
+      correctIndex: 1,
+      explanation: "Cache static endpoints/timestamps and compute ticking countdowns live in the browser or server from `endTime - Date.now()`.",
+      topic: "Web3 Cache Invalidation"
+    },
+    {
+      question: "Manas notices that after a user votes on ChainElect, the results page keeps showing old counts for 45 minutes. What is the root cause?",
+      options: [
+        "IPFS gateways dropped the transaction",
+        "Mutable contract state (`votes:candidate:id`) was cached with a long TTL and no event/write-triggered invalidation (`redis.del`)",
+        "MetaMask cached the smart contract bytecode"
+      ],
+      correctIndex: 1,
+      explanation: "Mutable on-chain state requires either very short TTLs or explicit invalidation whenever `Voted` fires or a write confirms.",
+      topic: "Web3 Cache Invalidation"
+    },
+    {
+      question: "When instructing Cursor to set up Redis caching for Socio3, which policy pairing is sound?",
+      options: [
+        "Cache everything—IPFS posts, live likes, and countdowns—for 24 hours",
+        "Long TTL (e.g., 24h–30d) for immutable `ipfs:{cid}` payloads; event-driven invalidation or short TTL for mutable state; never cache live countdowns",
+        "Skip Redis and call public IPFS gateways in a `setInterval` loop"
+      ],
+      correctIndex: 1,
+      explanation: "Matching cache TTL and invalidation to mutability keeps both performance fast and UI truth accurate.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

@@ -19,37 +19,27 @@ heroProjectContribution: "The complete Express backend architecture that secures
 
 # Building the Express Proxy Layer for IPFS Uploads
 
-Once I knew that API keys couldn't live in the frontend, I needed to build the backend fast.
+Once my Pinata key leaked in the React bundle, the fix was clear: **let the frontend upload files without ever knowing Pinata exists**.
 
-The design goal was simple: **the frontend should be able to upload files to IPFS without ever knowing the Pinata API key exists**.
-
-Here is exactly how I built it in ChainElect.
+Here is the exact Express proxy I built for ChainElect—and the pattern you can mirror in Express or Next.js Route Handlers.
 
 ---
 
-### 1. The Architecture Before and After
+### 1. Before vs. After
 
-**Before (broken):**
 ```
-React ──── Pinata API key in JS bundle ────► Pinata
-                                              IPFS pin created
-```
+BEFORE (Broken):
+React ────(PINATA_KEY in JS bundle)────► Pinata API (Exposed!)
 
-**After (secure):**
-```
-React ──── POST /api/upload (with session cookie) ────► Express Server
-                                                              │
-                                                    Validate session
-                                                    (isAuthenticated middleware)
-                                                              │
-                                                    Read PINATA_KEY from .env
-                                                    (server process only)
-                                                              │
-                                                    Forward to Pinata API
-                                                              │
-                                                    Return CID to React
-                                                              │
-React ◄──────────────────────────── { cid: "QmXyZ..." }
+AFTER (Secure):
+React ──── POST /api/upload-image (session cookie, no key) ────► Express Server
+                                                                      │
+                                                        1. isAuthenticated check
+                                                        2. Multer 5 MB size + MIME limit
+                                                        3. Read process.env.PINATA_JWT
+                                                        4. Pin file to Pinata
+                                                                      │
+React ◄────────────────────────────────────────────────── { cid: "QmXyZ..." }
 ```
 
 <LessonImage
@@ -60,145 +50,175 @@ React ◄───────────────────────�
 
 ---
 
-### 2. The Backend Setup: Express + Multer + Supabase
+### 2. Express + Multer + Session Setup
 
-ChainElect's backend is a standard Express server with three key dependencies:
-
-```json
-// context/ChainElectBackend/package.json
-{
-  "dependencies": {
-    "express": "^4.18.2",
-    "multer": "^1.4.5-lts.1",     // multipart file handling
-    "express-session": "^1.17.3",  // session management
-    "cors": "^2.8.5",              // CORS for React frontend
-    "@supabase/supabase-js": "^2"  // user auth and DB
-  }
-}
-```
-
-The server entry point sets up sessions, CORS, and mounts the routes:
+ChainElect's proxy uses `express`, `multer` (in-memory upload buffer), `express-session`, `cors`, and `@supabase/supabase-js`:
 
 ```javascript
 // context/ChainElectBackend/server.js (structure)
-const express = require('express');
-const session = require('express-session');
-const cors = require('cors');
-const multer = require('multer');
+const express = require("express");
+const session = require("express-session");
+const cors = require("cors");
+const multer = require("multer");
 
 const app = express();
 
-// CORS — allow React frontend
-app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:5173',
-  credentials: true // required for cookies/sessions
-}));
+app.use(
+  cors({
+    origin: process.env.FRONTEND_URL || "http://localhost:5173",
+    credentials: true, // allow session cookies cross-origin
+  })
+);
 
-// Session management — stores userId after login
-app.use(session({
-  secret: process.env.SESSION_SECRET,
-  resave: false,
-  saveUninitialized: false,
-  cookie: {
-    secure: process.env.NODE_ENV === 'production',
-    httpOnly: true, // prevents JS from reading the cookie
-    maxAge: 24 * 60 * 60 * 1000 // 24 hours
-  }
-}));
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      secure: process.env.NODE_ENV === "production",
+      httpOnly: true, // unreadable from browser JS
+      maxAge: 24 * 60 * 60 * 1000,
+    },
+  })
+);
 ```
 
 ---
 
-### 3. The IPFS Upload Endpoint
+### 3. The Server-Only IPFS Upload Route
 
 ```javascript
-// The secure upload endpoint (from server.js)
-const upload = multer({ 
+const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB max
 });
 
-app.post('/api/upload-image', isAuthenticated, upload.single('image'), async (req, res) => {
+app.post("/api/upload-image", isAuthenticated, upload.single("image"), async (req, res) => {
   try {
     if (!req.file) {
-      return res.status(400).json({ error: 'No file provided' });
+      return res.status(400).json({ error: "No file provided" });
     }
 
-    // Build multipart form for Pinata
-    const FormData = require('form-data');
-    const axios = require('axios');
+    const FormData = require("form-data");
+    const axios = require("axios");
     const formData = new FormData();
-    
-    formData.append('file', req.file.buffer, {
+
+    formData.append("file", req.file.buffer, {
       filename: req.file.originalname,
-      contentType: req.file.mimetype
+      contentType: req.file.mimetype,
     });
 
-    formData.append('pinataMetadata', JSON.stringify({
-      name: `chainalect-voter-${req.session.userId}-${Date.now()}`
-    }));
-
-    // API key lives here — server process only, never sent to browser
-    const response = await axios.post(
-      'https://api.pinata.cloud/pinning/pinFileToIPFS',
-      formData,
-      {
-        headers: {
-          ...formData.getHeaders(),
-          Authorization: `Bearer ${process.env.PINATA_JWT}` // ← server .env only
-        },
-        maxBodyLength: Infinity
-      }
+    formData.append(
+      "pinataMetadata",
+      JSON.stringify({ name: `chainelect-voter-${req.session.userId}-${Date.now()}` })
     );
 
-    // Return ONLY the CID — no secrets
-    res.json({ 
-      success: true,
-      cid: response.data.IpfsHash,
-      url: `https://gateway.pinata.cloud/ipfs/${response.data.IpfsHash}`
+    const response = await axios.post("https://api.pinata.cloud/pinning/pinFileToIPFS", formData, {
+      headers: {
+        ...formData.getHeaders(),
+        Authorization: `Bearer ${process.env.PINATA_JWT}`, // server .env only
+      },
+      maxBodyLength: Infinity,
     });
 
+    res.json({
+      success: true,
+      cid: response.data.IpfsHash,
+      url: `https://gateway.pinata.cloud/ipfs/${response.data.IpfsHash}`,
+    });
   } catch (error) {
-    console.error('Upload error:', error.response?.data || error.message);
-    res.status(500).json({ error: 'Upload failed' });
+    console.error("Upload error:", error.response?.data || error.message);
+    res.status(500).json({ error: "Upload failed" });
   }
 });
 ```
 
 ---
 
-### 4. The Frontend Side: Calling the Proxy
-
-The React frontend calls the backend endpoint — completely unaware of Pinata:
+### 4. Calling the Proxy From React
 
 ```javascript
 // context/src/pages/Register.jsx (simplified)
 const uploadProfileImage = async (file) => {
   const formData = new FormData();
-  formData.append('image', file);
+  formData.append("image", file);
 
   const response = await fetch(`${API_URL}/api/upload-image`, {
-    method: 'POST',
-    credentials: 'include', // send session cookie
-    body: formData
-    // Notice: NO Authorization header needed in the frontend
+    method: "POST",
+    credentials: "include",
+    body: formData, // NO Pinata key or Authorization header in React!
   });
 
+  if (!response.ok) throw new Error("Upload rejected");
   const data = await response.json();
-  return data.cid; // just the CID
+  return data.cid;
 };
 ```
 
-The frontend now knows nothing about Pinata, its API key, or any other infrastructure detail. It gets a CID and stores that CID reference in the contract.
-
----
+React gets back a clean CID and writes that tiny string to the contract—zero secrets in the browser.
 
 <RealityCheck>
-  The Express backend introduced here is intentionally minimal — it's an auth and proxy layer, not a data store. All persistent data (voter registrations, vote results) remains on-chain. The backend's database (Supabase) only stores the user's email, session data, and profile metadata — information that requires traditional auth and is not suitable for on-chain storage.
+  This Express server is intentionally thin: an auth + upload proxy, not the source of truth for election state. Votes and registrations live on-chain; Supabase only handles user sessions and off-chain profile metadata.
 </RealityCheck>
 
----
+<AIAgentPlaybook
+  title="Build a Rate-Limited IPFS Proxy Endpoint With AI"
+  prompt="Create a secure upload proxy endpoint (`POST /api/upload-image` in Express or Next.js App Router) that checks authentication, enforces a 5 MB file size limit and image MIME-type allowlist (`image/png`, `image/jpeg`, `image/webp`), applies per-user rate limiting, forwards the buffer to Pinata using server-only `process.env.PINATA_JWT`, and returns `{ cid }`."
+  watchFor={[
+    "Ensure MIME-type + file-size validation runs *before* forwarding to Pinata so bots can't upload arbitrary executables or huge blobs.",
+    "Check that `cors` uses an explicit `FRONTEND_URL` origin (not `*`) when `credentials: true` is enabled."
+  ]}
+  deployChecks={[
+    "Send an unauthenticated request with `curl -X POST` and confirm it returns 401.",
+    "Upload a >5 MB file or `.exe` file to verify validation rejects it before hitting Pinata."
+  ]}
+/>
 
 <LessonChallenge>
   Study `context/ChainElectBackend/server.js`. Find the `isAuthenticated` middleware. Trace what happens if a request arrives without a valid session: what HTTP status code is returned? Now consider: what would happen if an attacker tried to upload 10,000 files per minute by calling `/api/upload-image` directly? What's missing from the current backend that would prevent this?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-2/module-3/building-the-express-proxy-layer"
+  title="Module 3 Mastery Check: Backend Proxy & Security"
+  scope="module"
+  trackSlug="track-2"
+  moduleSlug="module-3"
+  lessonSlug="building-the-express-proxy-layer"
+  questions={[
+    {
+      question: "In ChainElect's Express upload proxy, why do we pass `credentials: 'include'` in React's `fetch()` and set `httpOnly: true` on the session cookie?",
+      options: [
+        "So React can read the Pinata JWT from the cookie",
+        "So the browser sends the session cookie for server auth while preventing client-side JavaScript from reading the cookie token",
+        "So MetaMask signs every HTTP POST request automatically"
+      ],
+      correctIndex: 1,
+      explanation: "`httpOnly: true` shields the session cookie from XSS JavaScript access while `credentials: 'include'` lets the browser attach it to API calls.",
+      topic: "Web3 API Security"
+    },
+    {
+      question: "Tejas tells Cursor to add an IPFS upload proxy route. Even with `isAuthenticated`, an authenticated attacker could spam 5,000 uploads per minute. What two guards should Tejas verify the AI added?",
+      options: [
+        "Per-user/IP rate limiting plus strict file-size and MIME-type validation before calling Pinata",
+        "Disabling CORS completely and removing `try/catch`",
+        "Putting `PINATA_JWT` inside the React `FormData` body"
+      ],
+      correctIndex: 0,
+      explanation: "Auth alone doesn't stop an authenticated spammer—rate limiting and strict size/type checks protect your Pinata billing quota.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "After the backend proxy pins a voter's photo to IPFS, what does it return to React—and what gets stored on-chain?",
+      options: [
+        "The raw base64 image string goes on-chain",
+        "The proxy returns only the compact IPFS `cid`, which can be anchored cleanly off-chain or as a lightweight reference",
+        "The proxy returns `PINATA_JWT` so React can verify the pin"
+      ],
+      correctIndex: 1,
+      explanation: "Returning only the CID keeps secrets server-side and avoids storing bulky image payloads on-chain.",
+      topic: "IPFS Proxy Architecture"
+    }
+  ]}
+/>

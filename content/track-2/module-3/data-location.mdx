@@ -19,59 +19,28 @@ heroProjectContribution: "Architecture decision map for the Visual Blockchain Si
 
 # Where Does Blockchain Data Actually Live?
 
-For the first two months of learning Web3, I had a completely wrong mental model. I thought building a dApp meant: React frontend → smart contract → done. No backend. No server. The blockchain handles everything.
+For my first two months in Web3, I thought "dApp" meant: React frontend → smart contract → done. No server, no database, no backend.
 
-Then I tried to build a real application — a voting system — and hit a wall that shattered that illusion: **the blockchain doesn't run your app. It verifies specific state transitions.** Everything else still needs traditional infrastructure.
-
----
-
-### 1. The Problem: Where Is Processing Actually Happening?
-
-When a user clicks "Vote" in a Web3 application, the beginner mental model looks like this:
-
-```
-User clicks button → Transaction goes to blockchain → Done!
-```
-
-The actual production architecture looks like this:
-
-```
-User clicks button
-  → Frontend validates input
-  → Frontend calls backend API for business logic checks
-  → Backend queries database for user eligibility
-  → Backend queries The Graph for on-chain vote counts
-  → Frontend constructs transaction parameters
-  → Wallet signs transaction locally
-  → Signed transaction sent to RPC provider (Infura/Alchemy)
-  → RPC broadcasts to P2P network
-  → Validator executes smart contract function
-  → Smart contract emits event
-  → The Graph indexes the event
-  → Backend webhook receives event notification
-  → Frontend polls for updated state
-  → UI re-renders with new vote count
-```
-
-That's **14 steps**, and only **one** of them (the validator executing the smart contract) actually happens on the blockchain.
+Then I built ChainElect and watched that illusion shatter: **the blockchain does not run your app. It verifies specific trust-critical state transitions.** Everything else still runs on normal Web2 infrastructure.
 
 ---
 
-### 2. Layman Explanation: The Notary Office
+### 1. What Actually Happens When You Click "Vote"
 
-Think of the blockchain as a **public notary office.** A notary doesn't run your business. A notary doesn't store your files. A notary doesn't process your orders. A notary does exactly one thing: **stamps documents to certify they are authentic and records them permanently.**
+Beginners picture 2 steps (`Button → Blockchain`). Production dApps run a 3-layer loop where only **one** step executes inside the EVM:
 
-Your actual business still needs:
-- A **storefront** (frontend) where customers interact
-- A **back office** (backend) where orders are processed, inventory is checked, and emails are sent
-- A **filing cabinet** (database) where customer records and order history live
-- The **notary** (blockchain) where critical documents are stamped and recorded for public, tamper-proof verification
+```
+1. Frontend (Browser): validates input, prepares tx args, requests wallet signature
+2. Backend (Server):   checks off-chain eligibility, serves cached/indexed reads
+3. Blockchain (EVM):   executes contract.vote(), mutates state, emits Voted() event
+4. Indexer / Cache:    catches Voted(), updates Postgres/Redis for fast next read
+```
 
-Most Web3 tutorials skip layers 2 and 3 entirely, giving beginners the false impression that the blockchain replaces your entire backend. It doesn't. It replaces the **trust layer** — the specific parts where you need tamper-proof, censorship-resistant, publicly verifiable state.
+Think of the blockchain as a **public notary office**. A notary doesn't run your storefront, store your inventory, or email your customers—it stamps the critical proof so nobody can tamper with it later.
 
 ---
 
-### 3. Technical Explanation: The 3-Layer Architecture
+### 2. The 3-Layer Hybrid Architecture
 
 <LessonImage
   src="/images/track-2/three_tier_hybrid_architecture_1780630999897.png"
@@ -79,96 +48,118 @@ Most Web3 tutorials skip layers 2 and 3 entirely, giving beginners the false imp
   caption="A production dApp has three layers. 99% of your code runs on the frontend and backend. The blockchain handles only the critical 1% requiring trustless verification."
 />
 
-**Layer 1: Frontend (React / Next.js)**
-- Renders UI components
-- Manages wallet connection state (wagmi, Privy)
-- Constructs transaction parameters
-- Displays data fetched from backend and blockchain
-- Listens for on-chain events via WebSocket subscriptions
-- *Runs entirely in the user's browser*
-
-**Layer 2: Backend (Node.js / Express / API Routes)**
-- Business logic validation (is this user eligible to vote?)
-- Traditional database queries (Postgres, MongoDB)
-- Indexing blockchain events via The Graph subgraphs
-- IPFS pinning for off-chain metadata
-- Authentication (JWT tokens, OAuth sessions)
-- Rate limiting, caching, analytics
-- *Runs on your server (Vercel, Railway, AWS)*
-
-**Layer 3: Blockchain (Ethereum / Polygon)**
-- Smart contract state (token balances, vote counts, ownership records)
-- Transaction execution and verification
-- Event emission for indexing
-- Immutable record-keeping
-- *Runs on thousands of validator nodes worldwide*
+- **Layer 1 — Frontend (React / Next.js):** Renders UI, connects wallets (wagmi/Privy), and prompts signatures in the browser. Never holds secrets.
+- **Layer 2 — Backend (Express / Next API + Postgres + Redis + Indexer):** Validates sessions, pins IPFS uploads, holds API keys, caches slow responses, and serves sorted queries.
+- **Layer 3 — Blockchain (Ethereum / Polygon / Base):** Enforces ownership, balances, votes, and emits immutable events across validator nodes.
 
 ```typescript
-// Example: A "Vote" button handler in a real production dApp
+// Real production "Vote" flow across all 3 layers
 async function handleVote(proposalId: number) {
-  // LAYER 1 (Frontend): Validate inputs
+  // LAYER 1 (Frontend): Basic input guard
   if (!proposalId) throw new Error("Invalid proposal");
 
-  // LAYER 2 (Backend): Check eligibility via API
+  // LAYER 2 (Backend): Off-chain eligibility / session check
   const res = await fetch(`/api/eligibility?user=${address}`);
   const { eligible, reason } = await res.json();
   if (!eligible) throw new Error(reason);
 
-  // LAYER 3 (Blockchain): Send the on-chain transaction
+  // LAYER 3 (Blockchain): User signs and sends on-chain state change
   const tx = await contract.vote(proposalId);
-  await tx.wait(); // Wait for block confirmation
+  await tx.wait();
 
-  // LAYER 2 (Backend): Notify backend to update cache
+  // LAYER 2 (Backend): Trigger cache refresh
   await fetch("/api/votes/refresh", { method: "POST" });
 }
 ```
 
 ---
 
-### 4. Real-World Usage: What Goes On-Chain vs Off-Chain
-
-In production, the decision of what to put on-chain is driven by **cost and necessity**:
+### 3. On-Chain vs. Off-Chain Decision Table
 
 | Data | On-Chain? | Why |
-|------|-----------|-----|
-| Token balances | ✅ Yes | Must be trustlessly verifiable |
-| Vote records | ✅ Yes | Must be tamper-proof |
-| User profiles | ❌ No | Too expensive, no trust requirement |
-| Images/media | ❌ No | Too large (use IPFS, store CID on-chain) |
-| Search indexes | ❌ No | Too slow (use The Graph) |
-| Notifications | ❌ No | Not a state transition |
-| Analytics | ❌ No | No consensus needed |
+| :--- | :--- | :--- |
+| **Token balances & votes** | ✅ Yes | Must be tamper-proof and publicly verifiable |
+| **User profiles & emails** | ❌ No | Private, mutable, expensive on-chain |
+| **Images & heavy media** | ❌ No | Store on IPFS, save only the CID hash on-chain |
+| **Search, sort & analytics** | ❌ No | EVM has no query engine—use Postgres or The Graph |
 
-**The rule of thumb:** If it doesn't need trustless verification between untrusted parties, it doesn't belong on-chain. A Postgres database is faster, cheaper, and easier.
-
----
+**My rule of thumb:** If untrusted strangers don't need to verify it mathematically, put it in Postgres or IPFS—not Solidity storage.
 
 <RealityCheck>
-  In production dApps like Uniswap, OpenSea, and Aave, the frontend is a React app hosted on Vercel. The backend includes API servers, databases, The Graph subgraphs, and caching layers. The blockchain handles only token swaps, NFT transfers, and lending pool state. If you removed the "Web3" part, 90% of the codebase would look like any other full-stack JavaScript application.
+  Open Uniswap, Aave, or OpenSea and check the Network tab: 90% of the code and requests are standard React + REST/GraphQL APIs + caching. The blockchain only steps in for custody, swaps, mints, and votes.
 </RealityCheck>
 
----
-
 <MistakeCallout>
-  Built my first voting dApp with zero backend. Stored proposal descriptions on-chain (gas nightmare). Had the frontend directly query the blockchain for every page load (slow, rate-limited). Learned the hard way that production Web3 needs the same infrastructure as Web2 — databases, APIs, caching — plus a thin blockchain layer for the trust-critical operations.
+  When I built my first voting prototype with zero backend, I stored full proposal descriptions in Solidity (a gas disaster) and queried the chain directly on every page load (rate-limited). Production Web3 uses normal Web2 infrastructure for speed and reserves the blockchain strictly for trust.
 </MistakeCallout>
-
----
 
 <KeyConfusion>
   **"If I still need a backend, what's the point of blockchain?"**
 
-  The backend handles processing. The blockchain handles *trust*. Without blockchain, users must trust that your backend is honest (not manipulating vote counts, not inflating token balances). With blockchain, the critical state transitions are publicly verifiable by anyone. The backend optimizes; the blockchain guarantees.
+  The backend handles speed, UX, and secrets; the blockchain handles *trust*. Without the chain, users must trust your server not to rig vote counts or freeze balances. With the chain, critical rules are enforced publicly—even if your backend goes offline.
 </KeyConfusion>
 
----
+<AIAgentPlaybook
+  title="Split Your Feature Cleanly Across Frontend, Backend & Chain"
+  prompt="Before writing code for [feature, e.g., a decentralized voting app with profile photos], output a 3-layer architecture table splitting responsibilities across: (1) Next.js client (wallet + tx triggers), (2) Server API / DB / IPFS proxy (secrets, auth, caching), and (3) Solidity smart contract (minimal trust-critical state + events). Flag anything that would waste gas if placed on-chain."
+  watchFor={[
+    "Catch the AI if it proposes storing profile bios, raw JSON blobs, or images inside Solidity state.",
+    "Check that secret keys (Pinata JWT, DB service keys) stay strictly in Layer 2 server routes."
+  ]}
+  deployChecks={[
+    "Verify your contract stores only hashes/IDs/balances and emits events for everything the UI indexes.",
+    "Confirm your app still keeps core proofs verifiable on-chain even if Layer 2 cache is cleared."
+  ]}
+/>
 
 <LessonChallenge>
   Pick any popular dApp (Uniswap, OpenSea, or Aave). Open their website and use browser DevTools (Network tab) to observe the API calls being made. How many requests go to traditional API endpoints vs. blockchain RPC endpoints? You'll be surprised how much of the data comes from traditional servers.
 </LessonChallenge>
 
----
-
 <HeroProject name="Visual Blockchain Simulator" track="0">
   The Visual Blockchain Simulator itself is a hybrid-architecture app: the simulation UI runs entirely on the client (Layer 1), no backend is needed for this project (Layer 2 not required), and the blockchain layer is simulated with local state. This lesson explains why that architecture decision was made.
 </HeroProject>
+
+<LessonQuiz
+  quizId="track-2/module-3/data-location"
+  title="Chapter Check: The 3-Layer Web3 Architecture"
+  scope="chapter"
+  trackSlug="track-2"
+  moduleSlug="module-3"
+  lessonSlug="data-location"
+  questions={[
+    {
+      question: "If a production dApp still uses a Node/Next.js backend and Postgres/Redis, why use a blockchain at all?",
+      options: [
+        "Because Postgres cannot store numbers",
+        "The backend handles speed, secrets, and caching while the blockchain guarantees tamper-proof, publicly verifiable state transitions",
+        "Because browsers cannot talk to REST APIs"
+      ],
+      correctIndex: 1,
+      explanation: "Your backend optimizes UX and protects API keys, while the smart contract enforces trustless ownership and voting rules on-chain.",
+      topic: "Hybrid Architecture"
+    },
+    {
+      question: "Atharva is designing a Web3 social app (Socio3). Which piece of data actually belongs on-chain?",
+      options: [
+        "A user's 4 MB avatar PNG",
+        "Private email address and session cookie",
+        "Post ownership proof / CID hash and core governance/token state"
+      ],
+      correctIndex: 2,
+      explanation: "Keep private PII and bulky media off-chain (DB / IPFS) and anchor only minimal hashes and trust-critical state on-chain.",
+      topic: "Hybrid Architecture"
+    },
+    {
+      question: "When asking Kiro or Cursor to architect a new dApp feature, what is the smartest first instruction?",
+      options: [
+        "Put every form field into Solidity storage so it feels more decentralized",
+        "Split every data field across Frontend, Server API/Cache, and Contract State before generating code",
+        "Expose your database connection string to React so you skip writing an API"
+      ],
+      correctIndex: 1,
+      explanation: "Forcing an explicit 3-layer boundary upfront prevents gas-bloated contracts and leaked server secrets.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

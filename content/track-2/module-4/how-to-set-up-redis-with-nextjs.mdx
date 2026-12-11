@@ -19,15 +19,9 @@ heroProjectContribution: "Practical caching implementation code for voter profil
 
 # Setting Up Redis Caching in Next.js
 
-When I first attempted to implement the caching proxy in Next.js, I imported the standard TCP `redis` package, configured my connection pool, and deployed it to Vercel. 
+When I first wired Redis into Next.js on Vercel for Socio3, I imported the classic TCP `redis` package, opened a connection pool, and deployed. Within 30 minutes my logs were drowning in connection timeouts.
 
-Within 30 minutes, our console was flooded with connection timeout errors. 
-
-In a serverless environment (like Next.js API routes running on Vercel), each request spins up an isolated, ephemeral function. If you use a traditional TCP connection client, every execution container attempts to open and maintain its own connection pool to the Redis database. Under load, you quickly hit your database's connection limit and crash the server.
-
-To avoid this, modern serverless Web3 apps use **HTTP-based Redis clients** like **Upstash Redis** (`@upstash/redis`). It executes queries over HTTP REST requests, which are stateless, pool-free, and perfectly designed for serverless environments.
-
-Let's implement a production-grade IPFS cache route inside Next.js using Upstash Redis.
+Serverless functions spin up ephemeral containers per burst of traffic. Traditional TCP Redis clients hold persistent socket pools—and 200 concurrent serverless lambdas quickly exhaust your Redis connection limit. Switching to **Upstash Redis** (`@upstash/redis`), which talks over stateless HTTP REST, fixed it permanently.
 
 <LessonImage
   src="/images/track-2/nextjs_redis_caching_flow_1780631049409.png"
@@ -37,15 +31,13 @@ Let's implement a production-grade IPFS cache route inside Next.js using Upstash
 
 ---
 
-### 1. Installation and Credentials Setup
-
-First, install the Upstash Redis SDK:
+### 1. Install & Configure Server Env Vars
 
 ```bash
 npm install @upstash/redis
 ```
 
-Next, add your credentials to your `.env.local` file. You can spin up a free Redis database in seconds on Upstash.
+Add credentials to `.env.local` (never `NEXT_PUBLIC_`):
 
 ```env
 UPSTASH_REDIS_REST_URL="https://your-database-name.upstash.io"
@@ -54,17 +46,15 @@ UPSTASH_REDIS_REST_TOKEN="your_access_token_here"
 
 ---
 
-### 2. Initializing the Client
-
-Create a utility file to export a single, reusable Redis client instance:
+### 2. Create a Reusable Server Client
 
 ```typescript
 // lib/redis.ts
+import "server-only";
 import { Redis } from "@upstash/redis";
 
-// Check if credentials are present
 if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
-  console.warn("⚠️ Upstash Redis environment variables are missing. Caching will be disabled.");
+  console.warn("Upstash Redis env vars missing—caching disabled.");
 }
 
 export const redis = new Redis({
@@ -75,9 +65,7 @@ export const redis = new Redis({
 
 ---
 
-### 3. Building the Caching API Route
-
-Now, let's create a Next.js API Route (using Next.js App Router) that acts as a proxy for fetching IPFS metadata:
+### 3. Build the Next.js Route Handler With Safe Fallback
 
 ```typescript
 // app/api/ipfs/[cid]/route.ts
@@ -85,83 +73,121 @@ import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
 
 export async function GET(
-  request: NextRequest,
-  { params }: { params: { cid: string } }
+  _request: NextRequest,
+  { params }: { params: Promise<{ cid: string }> }
 ) {
-  const { cid } = params;
+  const { cid } = await params;
+  if (!/^(Qm[1-9A-HJ-NP-Za-km-z]{44}|baf[a-z0-9]{50,})$/.test(cid)) {
+    return NextResponse.json({ error: "Invalid IPFS CID" }, { status: 400 });
+  }
   const cacheKey = `ipfs:${cid}`;
 
   try {
-    // 1. Attempt to read from Redis cache
+    // 1. Read cache inside its own try/catch so Redis outages never 500 the route
     let cachedData = null;
     try {
       cachedData = await redis.get(cacheKey);
     } catch (redisError) {
-      // If Redis is down, we print a warning but DON'T fail. 
-      // A cache failure should never break our entire application.
       console.error("Redis read error:", redisError);
     }
 
     if (cachedData) {
-      console.log(`🚀 Cache HIT for CID: ${cid}`);
-      return NextResponse.json(cachedData, {
-        headers: { "x-cache": "HIT" },
-      });
+      return NextResponse.json(cachedData, { headers: { "x-cache": "HIT" } });
     }
 
-    console.log(`🐌 Cache MISS for CID: ${cid}. Fetching from IPFS Gateway...`);
-
-    // 2. Cache MISS: Fetch from Pinata IPFS Gateway
+    // 2. Cache MISS: fetch from Pinata gateway server-side
     const gatewayUrl = `https://gateway.pinata.cloud/ipfs/${cid}`;
     const response = await fetch(gatewayUrl, {
       headers: {
-        // Expose credentials only server-side
         "x-pinata-gateway-token": process.env.PINATA_GATEWAY_TOKEN || "",
       },
     });
 
     if (!response.ok) {
-      throw new Error(`IPFS gateway returned status: ${response.status}`);
+      throw new Error(`IPFS gateway returned ${response.status}`);
     }
 
     const payload = await response.json();
 
-    // 3. Attempt to save the payload to Redis (with a 24-hour TTL)
+    // 3. Populate cache (24h TTL) without failing the response if write errors
     try {
-      // We store the raw JSON directly. Upstash handles serialization for us.
       await redis.set(cacheKey, payload, { ex: 86400 });
     } catch (redisError) {
       console.error("Redis write error:", redisError);
     }
 
-    return NextResponse.json(payload, {
-      headers: { "x-cache": "MISS" },
-    });
-
-  } catch (error: any) {
-    console.error("Error in IPFS proxy handler:", error);
-    
-    // Fallback: If both Redis and Pinata fail, return a public gateway redirect link
+    return NextResponse.json(payload, { headers: { "x-cache": "MISS" } });
+  } catch (error) {
+    console.error("IPFS proxy error:", error);
     return NextResponse.json(
-      { 
-        error: "Failed to load IPFS metadata", 
-        fallbackUrl: `https://ipfs.io/ipfs/${cid}` 
-      }, 
+      { error: "Failed to load IPFS metadata", fallbackUrl: `https://ipfs.io/ipfs/${cid}` },
       { status: 502 }
     );
   }
 }
 ```
 
----
-
 <MistakeCallout>
-  **The Silent Fallback Mistake:**
-  When I first added caching, a Redis connection error threw an unhandled exception, causing our entire IPFS proxy API route to return a 500 status code. The frontend couldn't load any voter profile images because the cache server had a brief network hiccup. Always wrap your Redis operations in an independent try-catch block! A cache is an optimization, not a hard requirement. If the cache is down, fall back directly to IPFS.
+  **The Uncaught Cache Crash:** Early on, a brief Redis timeout threw an unhandled exception and turned my entire `/api/ipfs/[cid]` route into HTTP 500s—breaking every profile card on the site. Always wrap `redis.get` and `redis.set` in their own `try/catch` blocks. A cache outage should slow down requests, never break your app.
 </MistakeCallout>
 
----
+<AIAgentPlaybook
+  title="Wire Serverless Upstash Redis Caching in Next.js With AI"
+  prompt="Create `lib/redis.ts` (guarded with `import 'server-only'`) using `@upstash/redis` and a Next.js App Router `GET /api/ipfs/[cid]` handler that validates the CID, checks Redis inside an isolated try/catch, fetches JSON from Pinata on miss using `PINATA_GATEWAY_TOKEN`, sets `{ ex: 86400 }`, and returns an `x-cache: HIT | MISS` header."
+  watchFor={[
+    "Make sure the AI chose `@upstash/redis` (HTTP REST) rather than TCP `ioredis` / `redis` pools if targeting serverless Vercel.",
+    "Check that `redis.get` and `redis.set` have independent `try/catch` blocks so cache downtime falls back to IPFS."
+  ]}
+  deployChecks={[
+    "Run `npm run build` to verify `server-only` and Next.js Route Handler types compile cleanly.",
+    "Temporarily pass a bad Redis token locally to verify your route still falls back to IPFS instead of returning 500."
+  ]}
+/>
 
 <LessonChallenge>
   Notice that our route returns an `x-cache` response header (with values "HIT" or "MISS"). Open your browser dev tools, inspect the network panel, and make multiple requests to your newly created API endpoint. Verify that the first request shows `x-cache: MISS` (and takes > 1 second), and subsequent requests return `x-cache: HIT` in under 50ms.
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-2/module-4/how-to-set-up-redis-with-nextjs"
+  title="Chapter Check: Serverless Redis in Next.js"
+  scope="chapter"
+  trackSlug="track-2"
+  moduleSlug="module-4"
+  lessonSlug="how-to-set-up-redis-with-nextjs"
+  questions={[
+    {
+      question: "Why did Atharva's traditional TCP `redis` client cause connection timeouts after deploying Next.js API routes to Vercel?",
+      options: [
+        "Vercel blocks all JSON responses over 1 KB",
+        "Ephemeral serverless functions each open their own TCP pools under load, quickly exhausting Redis connection limits; HTTP-based Upstash avoids pooling",
+        "Next.js only supports SQLite"
+      ],
+      correctIndex: 1,
+      explanation: "Stateless HTTP REST clients like `@upstash/redis` eliminate persistent TCP connection pools across serverless cold starts.",
+      topic: "Serverless Redis Setup"
+    },
+    {
+      question: "What happens if `redis.get(cacheKey)` throws a network error inside a properly resilient `/api/ipfs/[cid]` route?",
+      options: [
+        "The route logs the error, treats it as a cache miss, and falls back to fetching directly from the IPFS gateway",
+        "The route immediately returns HTTP 500 and breaks the UI",
+        "The route exposes `UPSTASH_REDIS_REST_TOKEN` in the response"
+      ],
+      correctIndex: 0,
+      explanation: "A cache is a performance layer—wrapping Redis reads/writes in isolated `try/catch` blocks keeps the app alive during cache hiccups.",
+      topic: "Serverless Redis Setup"
+    },
+    {
+      question: "Sakshi asks Cursor to scaffold `lib/redis.ts` in Next.js App Router. Which guard should she verify is at the top of the file?",
+      options: [
+        "`'use client'`",
+        "`import 'server-only'` and non-public env vars (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`)",
+        "`NEXT_PUBLIC_UPSTASH_TOKEN`"
+      ],
+      correctIndex: 1,
+      explanation: "`import 'server-only'` prevents client components from ever bundling your Upstash REST credentials.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
