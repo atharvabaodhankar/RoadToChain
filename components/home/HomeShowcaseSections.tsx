@@ -108,25 +108,136 @@ const TOP_MISTAKES = [
   },
 ];
 
-const STACK_LANE_ONE = [
-  "Solidity",
-  "viem",
-  "ERC-4337",
-  "Privy",
-  "Pimlico",
-  "Circom",
-  "snarkjs",
+interface StackTool {
+  name: string;
+  role: string;
+  shippedIn: string;
+  href: string;
+}
+
+interface StackLayer {
+  num: string;
+  layer: string;
+  scope: string;
+  tools: StackTool[];
+}
+
+const STACK_LAYERS: StackLayer[] = [
+  {
+    num: "01",
+    layer: "Contracts & Gasless Accounts",
+    scope: "Base · Smart Wallets · Bundlers",
+    tools: [
+      {
+        name: "Solidity",
+        role: "Core on-chain state machines, audited for storage layout and reentrancy before deploy.",
+        shippedIn: "Track 1 · ChainCure",
+        href: "/learn/track-1",
+      },
+      {
+        name: "ERC-4337",
+        role: "Smart account UserOperations enabling session keys, batching, and sponsored gas.",
+        shippedIn: "Track 4 · erc4337-kit",
+        href: "/learn/track-4",
+      },
+      {
+        name: "Pimlico",
+        role: "Paymaster and bundler infrastructure so new users never fund ETH gas first.",
+        shippedIn: "Track 4 · Paymasters",
+        href: "/learn/track-4",
+      },
+      {
+        name: "Base",
+        role: "Low-fee OP Stack L2 rollup used for live consumer transactions and sub-cent state writes.",
+        shippedIn: "Track 3 · Socio3",
+        href: "/learn/track-3",
+      },
+    ],
+  },
+  {
+    num: "02",
+    layer: "Zero-Knowledge Proofs",
+    scope: "Browser Proving · Constraints",
+    tools: [
+      {
+        name: "Circom",
+        role: "Arithmetic circuits compiled with Poseidon hashing for 904-constraint proofs.",
+        shippedIn: "Track 5 · ZeroLeak",
+        href: "/learn/track-5",
+      },
+      {
+        name: "snarkjs",
+        role: "Sub-second Groth16 proof generation right inside the user browser with zero server trust.",
+        shippedIn: "Track 5 · ProofChain",
+        href: "/learn/track-5",
+      },
+    ],
+  },
+  {
+    num: "03",
+    layer: "Client, Keys & Indexing",
+    scope: "RPC · Auth · Event Subgraphs",
+    tools: [
+      {
+        name: "viem",
+        role: "Type-safe ABI encoding and strict chain client calls without stale provider bugs.",
+        shippedIn: "Track 2 · RPC & ABI",
+        href: "/learn/track-2",
+      },
+      {
+        name: "Privy",
+        role: "Embedded signers tied to email or social login without browser extension popups.",
+        shippedIn: "Track 4 · Embedded Auth",
+        href: "/learn/track-4",
+      },
+      {
+        name: "Next.js",
+        role: "Full-stack app router pairing server metadata reads with reactive wallet actions.",
+        shippedIn: "Track 2 · dApp UI",
+        href: "/learn/track-2",
+      },
+      {
+        name: "The Graph",
+        role: "Indexed GraphQL subgraphs replacing slow eth_getLogs scans in React effects.",
+        shippedIn: "Track 3 · Indexing",
+        href: "/learn/track-3",
+      },
+      {
+        name: "IPFS",
+        role: "Content-addressed pinning for large payloads while only 32-byte hashes sit on-chain.",
+        shippedIn: "Track 1 · Storage",
+        href: "/learn/track-1",
+      },
+    ],
+  },
+  {
+    num: "04",
+    layer: "AI Coding Agents",
+    scope: "Spec Prompts · Security Audits",
+    tools: [
+      {
+        name: "Cursor",
+        role: "Multi-file Solidity and viem scaffolding constrained by explicit architecture checklists.",
+        shippedIn: "Track 0–7 Shortcuts",
+        href: "/learn/track-0",
+      },
+      {
+        name: "Claude Code",
+        role: "Terminal agent workflows for Foundry tests, invariants, and deploy verification.",
+        shippedIn: "Track 6 · Security",
+        href: "/learn/track-6",
+      },
+      {
+        name: "Antigravity",
+        role: "End-to-end spec execution, UI verification, and contract-to-frontend integration.",
+        shippedIn: "All Capstone Tracks",
+        href: "/learn/track-7",
+      },
+    ],
+  },
 ];
 
-const STACK_LANE_TWO = [
-  "Next.js",
-  "The Graph",
-  "IPFS",
-  "Base",
-  "Cursor",
-  "Claude Code",
-  "Antigravity",
-];
+const ALL_STACK_TOOLS = STACK_LAYERS.flatMap((l) => l.tools);
 
 export function AIStrategyAndFlowSections() {
   const flowRef = useRef<HTMLElement | null>(null);
@@ -163,8 +274,8 @@ export function AIStrategyAndFlowSections() {
   return (
     <>
       {/* ── Repositioned: AI-Native Strategy (after Roadmap) ─────── */}
-      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-6xl space-y-12">
+      <section className="border-b border-border px-4 py-16 md:py-20 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-6xl space-y-10 md:space-y-12">
           <motion.div
             initial={prefersReduced ? false : { opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -212,9 +323,9 @@ export function AIStrategyAndFlowSections() {
       {/* ── Repositioned: 6-Beat Parallax Staircase & Timeline ──── */}
       <section
         ref={flowRef}
-        className="border-b border-border bg-bg px-4 py-24 sm:px-6 lg:px-8 overflow-x-clip"
+        className="border-b border-border bg-bg px-4 py-16 md:py-24 sm:px-6 lg:px-8 overflow-x-clip"
       >
-        <div className="mx-auto max-w-6xl space-y-14">
+        <div className="mx-auto max-w-6xl space-y-10 md:space-y-14">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
             <motion.div
               initial={prefersReduced ? false : { opacity: 0, y: 20 }}
@@ -243,7 +354,7 @@ export function AIStrategyAndFlowSections() {
                   style={{ scaleX: prefersReduced ? 1 : smoothFlow }}
                 />
               </div>
-              <div className="grid grid-cols-6 gap-1 pt-1">
+              <div className="flex items-center justify-between gap-2 pt-1">
                 {LEARNING_BEATS.map((beat, idx) => (
                   <span
                     key={beat.num}
@@ -258,8 +369,41 @@ export function AIStrategyAndFlowSections() {
             </div>
           </div>
 
-          {/* 3-Column Differential Scroll-Parallax Staircase */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:pb-16">
+          {/* Mobile Sequential 01-06 Beats (no overlapping Y-parallax or column scrambling) */}
+          <div className="md:hidden grid grid-cols-1 gap-4">
+            {LEARNING_BEATS.map((step, globalIdx) => {
+              const isActive = globalIdx === activeBeat;
+              return (
+                <article
+                  key={step.num}
+                  className={`rounded-2xl border bg-bg p-5 transition-colors duration-200 motion-reduce:transition-none ${
+                    isActive ? "border-accent/60 bg-bg2/50" : "border-border"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-4 mb-2.5">
+                    <span className="font-mono text-xs font-semibold text-accent tabular-nums">
+                      {step.num}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="font-display text-2xl font-bold tracking-tight tabular-nums text-border2/70 leading-none select-none"
+                    >
+                      {step.num}
+                    </span>
+                  </div>
+                  <h3 className="font-display text-lg font-semibold tracking-tight text-text mb-1.5">
+                    {step.title}
+                  </h3>
+                  <p className="text-sm text-muted leading-relaxed">
+                    {step.desc}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Desktop 3-Column Differential Scroll-Parallax Staircase */}
+          <div className="hidden md:grid md:grid-cols-3 gap-6 md:pb-16">
             {[0, 1, 2].map((colIdx) => {
               const colBeats = LEARNING_BEATS.filter((_, i) => i % 3 === colIdx);
               const staggerTop =
@@ -367,9 +511,9 @@ export function MistakesStaggerSection() {
   return (
     <section
       ref={sectionRef}
-      className="relative border-b border-border bg-bg text-text px-4 py-24 sm:px-6 lg:px-8"
+      className="relative border-b border-border bg-bg text-text px-4 py-16 md:py-24 sm:px-6 lg:px-8 overflow-x-clip"
     >
-      <div className="mx-auto max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
+      <div className="mx-auto max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-start">
         {/* Sticky Editorial Rail with Live Scroll Number */}
         <div className="lg:col-span-4 lg:sticky lg:top-24 space-y-6">
           <motion.div
@@ -420,7 +564,7 @@ export function MistakesStaggerSection() {
         </div>
 
         {/* Right Staggered Post-Mortem List with Vertical Scroll Line */}
-        <div className="lg:col-span-8 relative pl-6 sm:pl-10">
+        <div className="lg:col-span-8 relative pl-5 sm:pl-10">
           <div
             aria-hidden="true"
             className="absolute left-0 top-2 bottom-2 w-0.5 bg-border overflow-hidden pointer-events-none"
@@ -440,9 +584,9 @@ export function MistakesStaggerSection() {
                   initial={
                     prefersReduced
                       ? false
-                      : { opacity: 0, x: idx % 2 === 0 ? -20 : 20, y: 18 }
+                      : { opacity: 0, y: 16 }
                   }
-                  whileInView={{ opacity: 1, x: 0, y: 0 }}
+                  whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, amount: 0.25 }}
                   transition={{
                     duration: 0.5,
@@ -501,86 +645,153 @@ export function MistakesStaggerSection() {
 export function KineticStackSection() {
   const sectionRef = useRef<HTMLElement | null>(null);
   const prefersReduced = useReducedMotion();
+  const [selectedTool, setSelectedTool] = useState<string>("ERC-4337");
 
   const { scrollYProgress } = useScroll({
     target: sectionRef,
-    offset: ["start end", "end start"],
+    offset: ["start 80%", "end 60%"],
   });
 
   const smoothScroll = useSpring(scrollYProgress, {
-    stiffness: 100,
-    damping: 24,
+    stiffness: 120,
+    damping: 26,
+    restDelta: 0.001,
   });
 
-  const laneOneX = useTransform(smoothScroll, [0, 1], [32, -56]);
-  const laneTwoX = useTransform(smoothScroll, [0, 1], [-56, 32]);
+  const ruleZero = useTransform(smoothScroll, [0.02, 0.32], [0, 1]);
+  const ruleOne = useTransform(smoothScroll, [0.18, 0.52], [0, 1]);
+  const ruleTwo = useTransform(smoothScroll, [0.36, 0.72], [0, 1]);
+  const ruleThree = useTransform(smoothScroll, [0.54, 0.9], [0, 1]);
+  const ruleScales = [ruleZero, ruleOne, ruleTwo, ruleThree];
+
+  const activeTool =
+    ALL_STACK_TOOLS.find((t) => t.name === selectedTool) ?? ALL_STACK_TOOLS[1];
 
   return (
     <section
       ref={sectionRef}
-      className="border-b border-border bg-bg px-4 py-24 sm:px-6 lg:px-8 overflow-x-clip"
+      className="border-b border-border bg-bg px-4 py-16 md:py-24 sm:px-6 lg:px-8 overflow-x-clip"
     >
-      <div className="mx-auto max-w-6xl space-y-12">
-        <motion.div
-          initial={prefersReduced ? false : { opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-2 max-w-3xl"
-        >
-          <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-text leading-[1.06]">
-            A realistic stack tested across shipped AI workflows
-          </h2>
-          <p className="text-base text-muted">
-            Zero hype tools. Only libraries and AI agents used across live deployments.
-          </p>
-        </motion.div>
-
-        {/* Counter-Gliding Kinetic Typography Lanes */}
-        <div className="space-y-4 py-4">
+      <div className="mx-auto max-w-6xl space-y-8 md:space-y-12">
+        {/* Header + Interactive Spec Status */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <motion.div
-            style={prefersReduced ? undefined : { x: laneOneX }}
-            className="flex flex-wrap md:flex-nowrap items-baseline gap-x-8 gap-y-3"
+            initial={prefersReduced ? false : { opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.3 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="space-y-3 max-w-2xl"
           >
-            {STACK_LANE_ONE.map((tech, idx) => (
-              <motion.span
-                key={tech}
-                initial={prefersReduced ? false : { opacity: 0, y: 16 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.3 }}
-                transition={{
-                  duration: 0.45,
-                  delay: idx * 0.05,
-                  ease: [0.16, 1, 0.3, 1],
-                }}
-                className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-text/25 hover:text-text transition-colors duration-200 motion-reduce:transition-none whitespace-nowrap select-none cursor-default"
-              >
-                {tech}
-              </motion.span>
-            ))}
+            <span className="inline-block font-sans text-sm font-semibold text-accent">
+              Production Tooling
+            </span>
+            <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-text leading-[1.06]">
+              A realistic stack tested across shipped AI workflows
+            </h2>
+            <p className="text-base text-muted leading-relaxed">
+              Zero hype tools. Select any layer below to inspect how it fits inside live deployments.
+            </p>
           </motion.div>
 
-          <motion.div
-            style={prefersReduced ? undefined : { x: laneTwoX }}
-            className="flex flex-wrap md:flex-nowrap items-baseline gap-x-8 gap-y-3 md:pl-12"
+          <Link
+            href={activeTool.href}
+            className="group inline-flex items-center gap-2 font-sans text-sm font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl py-1 shrink-0"
           >
-            {STACK_LANE_TWO.map((tech, idx) => (
-              <motion.span
-                key={tech}
-                initial={prefersReduced ? false : { opacity: 0, y: 16 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.3 }}
-                transition={{
-                  duration: 0.45,
-                  delay: idx * 0.05 + 0.1,
-                  ease: [0.16, 1, 0.3, 1],
-                }}
-                className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-text/25 hover:text-accent transition-colors duration-200 motion-reduce:transition-none whitespace-nowrap select-none cursor-default"
+            <span className="font-mono text-xs text-accent tabular-nums">
+              {activeTool.shippedIn}
+            </span>
+            <ArrowUpRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </Link>
+        </div>
+
+        {/* 4 Scroll-Drawn Architectural Layers */}
+        <div>
+          {STACK_LAYERS.map((group, idx) => (
+            <motion.div
+              key={group.num}
+              initial={
+                prefersReduced
+                  ? false
+                  : { opacity: 0, x: idx % 2 === 0 ? -18 : 18 }
+              }
+              whileInView={{ opacity: 1, x: 0 }}
+              viewport={{ once: true, amount: 0.25 }}
+              transition={{
+                duration: 0.5,
+                delay: idx * 0.06,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              className="relative py-5 sm:py-7 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 lg:gap-8 items-start lg:items-center"
+            >
+              {/* Scroll-wiped top hairline rule */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 top-0 h-px bg-border overflow-hidden"
               >
-                {tech}
-              </motion.span>
-            ))}
-          </motion.div>
+                <motion.span
+                  className="block h-full w-full bg-accent origin-left"
+                  style={{ scaleX: prefersReduced ? 1 : ruleScales[idx] }}
+                />
+              </div>
+
+              {/* Layer Identity */}
+              <div className="lg:col-span-4 space-y-1">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono text-xs font-semibold text-accent tabular-nums">
+                    {group.num}
+                  </span>
+                  <h3 className="font-display text-lg sm:text-xl font-semibold text-text tracking-tight">
+                    {group.layer}
+                  </h3>
+                </div>
+                <p className="font-sans text-sm text-muted">
+                  {group.scope}
+                </p>
+              </div>
+
+              {/* Crisp Interactive Tool Buttons (zero clipping on mobile or desktop) */}
+              <div className="lg:col-span-8 flex flex-wrap gap-2.5">
+                {group.tools.map((tool) => {
+                  const isSelected = selectedTool === tool.name;
+                  return (
+                    <button
+                      key={tool.name}
+                      type="button"
+                      onClick={() => setSelectedTool(tool.name)}
+                      onMouseEnter={() => setSelectedTool(tool.name)}
+                      aria-pressed={isSelected}
+                      className={`min-h-11 px-4 rounded-xl font-display text-base sm:text-lg font-semibold tracking-tight active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer ${
+                        isSelected
+                          ? "border-2 border-accent bg-bg text-accent"
+                          : "border border-border bg-bg2 text-text hover:border-border3 hover:bg-bg"
+                      }`}
+                    >
+                      {tool.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          ))}
+
+          {/* Live Selected Tool Readout */}
+          <div className="border-t border-border pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
+              <span className="font-display text-xl font-bold text-text shrink-0">
+                {activeTool.name}
+              </span>
+              <p className="text-sm sm:text-base text-muted leading-relaxed">
+                {activeTool.role}
+              </p>
+            </div>
+            <Link
+              href={activeTool.href}
+              className="group inline-flex items-center gap-1.5 font-sans text-sm font-semibold text-accent hover:opacity-85 transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg shrink-0"
+            >
+              <span>Inspect in curriculum</span>
+              <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
+            </Link>
+          </div>
         </div>
       </div>
     </section>
@@ -600,7 +811,7 @@ export function ClosingCtaStaggerSection() {
   const opacity = useTransform(scrollYProgress, [0, 1], [0.35, 1]);
 
   return (
-    <section ref={containerRef} className="bg-bg px-4 py-28 sm:px-6 lg:px-8">
+    <section ref={containerRef} className="bg-bg px-4 py-20 md:py-28 sm:px-6 lg:px-8">
       <motion.div
         style={prefersReduced ? undefined : { scale, opacity }}
         className="mx-auto max-w-4xl space-y-6"
