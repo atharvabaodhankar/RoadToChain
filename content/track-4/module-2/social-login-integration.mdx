@@ -19,52 +19,73 @@ heroProjectContribution: "Teaches the basic login routing setup code that replac
 
 # Social Login OAuth Integration
 
-To implement embedded wallets in a React application, we wrap the DOM inside a Privy provider context and invoke standard hooks to trigger the OAuth login lifecycle.
+When I ripped out the MetaMask wall in Socio3 V2, this was the exact integration pattern that replaced it: a single `PrivyProvider` at the app root, a clean `usePrivy` login button on the client, and strict **server-side JWT verification** before our backend touches IPFS or our Paymaster budget.
+
+Let's walk through all three layers—plus the live production code from Socio3 V2.
 
 ---
 
-### 1. Root Configuration
+### 1. Root Provider Setup
 
-First, wrap your root layout or application component inside `PrivyProvider`, passing your unique Application ID.
+Wrap your Next.js app inside a dedicated `"use client"` `Providers` wrapper so `app/layout.tsx` stays a Server Component. Notice `createOnLogin: "users-without-wallets"` and `showWalletLoginFirst: false`—that keeps Google/Apple/email front and center while silently creating an embedded EOA in the background.
+
+```tsx
+// components/Providers.tsx
+"use client";
+
+import { PrivyProvider } from "@privy-io/react-auth";
+
+export default function Providers({ children }: { children: React.ReactNode }) {
+  return (
+    <PrivyProvider
+      appId={process.env.NEXT_PUBLIC_PRIVY_APP_ID || ""}
+      config={{
+        // Configure authentication options
+        loginMethods: ["google", "apple", "email", "sms"],
+        // Automatically generate an embedded EOA wallet upon successful login
+        embeddedWallets: {
+          createOnLogin: "users-without-wallets",
+          requireUserPasswordOnCreate: false, // Set to true for higher value assets
+        },
+        appearance: {
+          theme: "dark",
+          accentColor: "#f59e0b", // Match your track/accent theme color
+          showWalletLoginFirst: false,
+        },
+      }}
+    >
+      {children}
+    </PrivyProvider>
+  );
+}
+```
+
+Then mount `Providers` inside your Server Component `app/layout.tsx`:
 
 ```tsx
 // app/layout.tsx
-import { PrivyProvider } from "@privy-io/react-auth";
+import Providers from "@/components/Providers";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <PrivyProvider
-          appId={process.env.NEXT_PUBLIC_PRIVY_APP_ID || ""}
-          config={{
-            // Configure authentication options
-            loginMethods: ["google", "apple", "email", "sms"],
-            // Automatically generate an embedded EOA wallet upon successful login
-            embeddedWallets: {
-              createOnLogin: "users-without-wallets",
-              requireUserPasswordOnCreate: false, // Set to true for higher value assets
-            },
-            appearance: {
-              theme: "dark",
-              accentColor: "#f59e0b", // Match your track/accent theme color
-              showWalletLoginFirst: false,
-            },
-          }}
-        >
-          {children}
-        </PrivyProvider>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );
 }
 ```
 
+<RealityCheck>
+  **Next.js App Router Gotcha:** `PrivyProvider` uses React Context and browser APIs, so it **must** live inside a `"use client"` wrapper component if you keep `app/layout.tsx` as a Server Component. Putting `"use client"` directly on `app/layout.tsx` breaks Next.js metadata exports.
+</RealityCheck>
+
 ---
 
-### 2. The Login Component
+### 2. The Client Auth Button
 
-Inside your pages, use the `usePrivy` hook to get the user's connection status, login actions, and wallet details.
+Inside your UI, `usePrivy()` gives you `ready`, `authenticated`, `user`, `login`, and `logout`. Always guard on `if (!ready)` first—otherwise you get hydration flicker or premature redirects before Privy finishes reading the local session.
 
 ```tsx
 // components/AuthButton.tsx
@@ -120,11 +141,11 @@ export default function AuthButton() {
 
 ---
 
-### 3. Server-Side Token Verification
+### 3. Server-Side JWT Verification (Do Not Skip This!)
 
-When your client uploads metadata to your Express or Next.js backend proxy layer, the frontend must pass the Privy access token (an RS256 JWT) in the authorization headers.
+Here is where many devs slip up: they trust a `userId` or `walletAddress` sent in a JSON POST body from the browser. Anyone with `curl` can spoof a JSON body and abuse your IPFS pinning or Paymaster sponsorship endpoint.
 
-The backend validates the token using Privy's public keys to ensure the request is authenticated:
+Instead, call `getAccessToken()` on the frontend, send it as `Authorization: Bearer <token>`, and verify the RS256 JWT on your server with `@privy-io/server-auth`:
 
 ```typescript
 // server/middleware/auth.ts
@@ -146,7 +167,7 @@ export async function verifyPrivySession(req: Request, res: Response, next: Next
 
   try {
     // Validate the JWT. If expired or forged, throws an exception.
-    const claims = await privy.verifyClaims(token);
+    const claims = await privy.verifyAuthToken(token);
     
     // Attach verified user claims to request context
     req.user = {
@@ -161,17 +182,76 @@ export async function verifyPrivySession(req: Request, res: Response, next: Next
   }
 }
 ```
-This secure loop prevents unauthorized requests from abusing your backend proxy nodes or IPFS pinning keys.
+
+<MistakeCallout>
+  **Never Trust Client-Supplied `userId`:** Before adding `privy.verifyAuthToken(token)` in Socio3 V2, a plain POST body with `{ walletAddress: "0x..." }` could hit our backend proxy. Verifying the signed Privy JWT on every protected API route ensures only real, authenticated sessions can pin media or request gas sponsorship.
+</MistakeCallout>
 
 ---
 
 ### 4. Live From Production: Socio3's Full Authentication Flow
 
-The code above is simplified for learning. Here's how the complete authentication flow actually works in Socio3 V2 — including the embedded wallet creation, Smart Account initialization, and the 10-step onboarding sequence:
+The code above is simplified for learning. Here is how the complete authentication flow actually works in Socio3 V2—including the embedded wallet creation, Smart Account initialization, and the 10-step onboarding sequence:
 
 <LiveProjectExample repo="Socio3" section="Authentication Flow" showMetadata={false} />
 
-And here's how social interactions (posts, likes, follows, tips) are routed — all gasless for Privy users:
+And here is how social interactions (posts, likes, follows, tips) are routed—all gasless for Privy users:
 
 <LiveProjectExample repo="Socio3" section="Social Interactions" showMetadata={false} />
 
+<AIAgentPlaybook
+  title="Scaffold Full-Stack Privy Auth + Server JWT Guard With AI"
+  prompt="In a Next.js App Router project, create a `'use client'` `Providers.tsx` wrapping `PrivyProvider` (Google + Email login, `createOnLogin: 'users-without-wallets'`), an `AuthButton` that guards on `ready`, and a `/api/sponsor` Route Handler that verifies the `Authorization: Bearer <token>` header using `@privy-io/server-auth`'s `verifyAuthToken` before processing any request."
+  watchFor={[
+    "Check that Cursor, Claude Code, Antigravity, or Kiro places `PrivyProvider` in a separate `'use client'` `Providers.tsx` file instead of turning `app/layout.tsx` into a client component.",
+    "Make sure `PRIVY_APP_SECRET` is NEVER prefixed with `NEXT_PUBLIC_`—it belongs strictly on the server."
+  ]}
+  deployChecks={[
+    "Test calling `/api/sponsor` without a Bearer token (or with a forged token) and confirm it returns HTTP `401`.",
+    "Verify `NEXT_PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_ID`, and `PRIVY_APP_SECRET` are all configured in `.env.local` and your hosting dashboard."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-2/social-login-integration"
+  title="Module 2 Mastery Check: Embedded Wallets & Privy OAuth"
+  scope="module"
+  trackSlug="track-4"
+  moduleSlug="module-2"
+  lessonSlug="social-login-integration"
+  questions={[
+    {
+      question: "Why should your Next.js App Router `PrivyProvider` live in a dedicated `'use client'` `Providers.tsx` wrapper rather than marking `app/layout.tsx` as `'use client'`?",
+      options: [
+        "Marking `app/layout.tsx` as `'use client'` breaks Next.js server `metadata` exports and forces the whole layout client-side",
+        "Privy only works inside `pages/` directory",
+        "Server Components automatically strip `appId` props"
+      ],
+      correctIndex: 0,
+      explanation: "Keeping `app/layout.tsx` as a Server Component preserves SEO metadata and SSR while wrapping `{children}` in a client `<Providers>` component.",
+      topic: "Next.js & Privy Setup"
+    },
+    {
+      question: "Atharva's backend route `/api/pin-post` reads `req.body.userId` directly without checking `Authorization: Bearer <token>`. What is the security risk?",
+      options: [
+        "Google OAuth tokens expire after 1 second",
+        "Any unauthenticated caller can spoof `userId` in a curl request and burn your backend IPFS/Paymaster credits",
+        "Viem refuses to serialize `userId`"
+      ],
+      correctIndex: 1,
+      explanation: "Never trust client-supplied user IDs. Verify the RS256 Privy JWT server-side using `@privy-io/server-auth` (`verifyAuthToken` / `verifyClaims`).",
+      topic: "Server JWT Verification"
+    },
+    {
+      question: "Which env var must NEVER carry the `NEXT_PUBLIC_` prefix when prompting Antigravity or Cursor to build Privy backend verification?",
+      options: [
+        "`NEXT_PUBLIC_PRIVY_APP_ID`",
+        "`NEXT_PUBLIC_CHAIN_ID`",
+        "`PRIVY_APP_SECRET`"
+      ],
+      correctIndex: 2,
+      explanation: "`PRIVY_APP_SECRET` is a server secret; exposing it via `NEXT_PUBLIC_` leaks it in the client JS bundle.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

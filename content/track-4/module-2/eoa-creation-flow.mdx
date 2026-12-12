@@ -17,43 +17,110 @@ hasProject: false
 
 # EOA Creation Mechanics
 
-When a user completes a social login via Google or Apple, the Privy client SDK triggers the silent creation of an **Externally Owned Account (EOA)**. Let's trace the physical execution flow of this process.
+When Manas finishes a Google OAuth login in Socio3 V2, there is no spinning "mining your wallet" blockchain wait screen—his embedded **EOA (Externally Owned Account)** is ready in seconds without touching the chain at all.
+
+Because Ethereum addresses are pure math, generating an EOA happens completely client-side. Let's trace what Privy actually executes under the hood.
 
 ---
 
-### 1. The Key Generation Loop
+### 1. Local Entropy to `0x` Address
 
-The generation of the user's embedded wallet occurs entirely in the browser client using high-performance cryptographic libraries:
+Inside Privy's isolated iframe (`auth.privy.io`), the SDK derives a real secp256k1 keypair using standard Web Cryptography:
 
-1. **Entropy Collection:** The client gathers cryptographically secure pseudo-random numbers using the browser's native Web Crypto API:
+1. **Entropy Generation:** It pulls 256 bits of cryptographic randomness from the browser's CSPRNG:
    ```javascript
+   // Browser-native Web Crypto CSPRNG (never Math.random!)
    const entropy = window.crypto.getRandomValues(new Uint8Array(32));
    ```
-2. **Private Key Generation:** This entropy is used to derive a standard secp256k1 private key (a 256-bit number).
-3. **Public Key Derivation:** The private key is multiplied by the secp256k1 elliptic curve base generator point $G$ to yield the public key:
-   `Q = d * G`
-4. **Address Derivation:** The Keccak-256 hash of the public key's x and y coordinates is computed. The last 20 bytes of this hash are extracted and formatted as the standard hex Ethereum address:
+2. **Private Key & Sharding:** That 256-bit secret is split into shares (Device, Auth, Recovery) so the full key isn't left sitting in plaintext.
+3. **Public Key Derivation:** Multiplying the private scalar $d$ by the secp256k1 generator point $G$ produces the public key $Q = d \cdot G$.
+4. **Address Derivation:** Taking the last 20 bytes of `Keccak256` over the 64-byte uncompressed `(x, y)` public key (without the `0x04` prefix) gives the standard Ethereum address:
    ```
-   Address = 0x + Keccak256(PublicKey).slice(-40)
+   Address = 0x + Keccak256(pubKeyXY).slice(-40)
    ```
+
+Zero RPC calls. Zero gas spent. Manas now has a valid Ethereum address.
 
 ---
 
-### 2. Secure Local Storage Persistence
+### 2. Why IndexedDB + Same-Origin Policy Protect the Device Share
 
-To prevent the user from losing their wallet every time they refresh the page, the client share must be persisted locally:
+Privy persists the **Device Share** in **IndexedDB** inside its own `auth.privy.io` iframe origin rather than dumping it into your app's `localStorage`:
 
-* **IndexedDB:** Privy utilizes **IndexedDB**, a transactional, object-oriented database system built into modern browsers. Unlike `localStorage` which is subject to silent deletion during browser memory cleanups, IndexedDB is more stable and handles structured data objects efficiently.
-* **Origin Sandboxing:** IndexedDB is protected by the browser's **Same-Origin Policy (SOP)**. Only JavaScript running on your exact domain (e.g., `app.socio3.com`) can query or read the stored database. If an attacker hosts a malicious clone at `app-socio3-phish.com`, they cannot access the original domain's IndexedDB.
+* **IndexedDB durability:** Unlike session cookies or volatile memory, IndexedDB survives page reloads and holds structured cryptographic blobs cleanly.
+* **Cross-Origin Isolation:** Because the IndexedDB database belongs to Privy's iframe origin, even if a third-party analytics script or npm package on `app.socio3.com` tries to scrape `window.localStorage` or your domain's IndexedDB, the browser's **Same-Origin Policy (SOP)** blocks it cold.
+
+<RealityCheck>
+  **Don't Build Your Own `localStorage` Key Generator:** Every few weeks I see an AI-generated prototype that runs `ethers.Wallet.createRandom()` and saves `privateKey` directly in `localStorage`. Any XSS snippet or rogue browser extension can read `localStorage` in one line. Let Privy's isolated iframe + HSM handle key custody.
+</RealityCheck>
 
 ---
 
-### 3. Signing a Transaction
+### 3. What Happens When Manas Clicks "Like"
 
-When the user triggers an action (like liking a post or publishing content):
-1. The frontend React app passes the transaction parameters (`to`, `value`, `data`) to the Privy provider.
-2. The Privy client retrieves the Device Share from IndexedDB.
-3. The SDK requests the Auth Share from Privy's HSM by validating the active user session JWT.
-4. Using these two shares, the SDK performs the threshold signature computation inside an isolated iframe sandbox on the client side.
-5. The resulting RLP-encoded, signed Ethereum transaction is returned to the frontend and broadcast to the network.
-6. The user remains entirely unaware of this cryptographic pipeline.
+When your React app sends a transaction or signs a `UserOperation`:
+1. Your frontend passes `{ to, value, data }` (or an EIP-712 typed message) to Privy's embedded provider.
+2. Privy's iframe reads the **Device Share** from its origin-isolated IndexedDB.
+3. It authenticates Manas's active session JWT against Privy's **HSM** to retrieve the **Auth Share** contribution.
+4. Both shares compute the ECDSA signature inside the sandboxed iframe and hand back only the signed payload to your frontend.
+
+<MistakeCallout>
+  **The Private-Mode Wipe Surprise:** If a user signs up inside an ephemeral Safari Private / Incognito tab and closes the window without setting a recovery factor (or using passkey/auto-recovery), that browser's temporary Device Share vanishes on tab close. Always test recovery flows before going to production.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Verify Safe EOA Signer Handling With Your AI Agent"
+  prompt="Inspect our frontend wallet utilities and confirm we use Privy's `getEthereumProvider()` / Viem `custom(provider)` adapter for embedded EOA signing. Flag and remove any `localStorage.setItem` calls storing keys, mnemonics, or raw entropy, and add a helper that extracts the embedded wallet address safely via `useWallets()`."
+  watchFor={[
+    "Make sure Cursor, Claude Code, Antigravity, or Kiro never falls back to `Math.random()` or `ethers.Wallet.createRandom()` stored in `localStorage`.",
+    "Check that `wallet.getEthereumProvider()` is awaited only after `ready && authenticated` are true."
+  ]}
+  deployChecks={[
+    "Open DevTools Application -> Local Storage on your app domain and confirm zero private keys or key shares exist on your origin.",
+    "Test signing a personal message or UserOp hash after a full browser page refresh to confirm IndexedDB persistence works."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-2/eoa-creation-flow"
+  title="Chapter Check: EOA Creation Mechanics"
+  scope="chapter"
+  trackSlug="track-4"
+  moduleSlug="module-2"
+  lessonSlug="eoa-creation-flow"
+  questions={[
+    {
+      question: "Why does generating a new Privy embedded EOA address cost $0 and take zero blockchain confirmations?",
+      options: [
+        "Privy subsidizes a secret Ethereum deployment transaction on signup",
+        "An EOA address is derived locally via pure math (`Keccak256(PublicKey)` last 20 bytes) without touching the blockchain",
+        "IndexedDB mines a zero-gas block in the browser"
+      ],
+      correctIndex: 1,
+      explanation: "EOAs are mathematical coordinates derived from a secp256k1 keypair. No on-chain transaction is needed to create an EOA address.",
+      topic: "EOA Derivation Math"
+    },
+    {
+      question: "Why is storing a key share in Privy's iframe IndexedDB far safer than saving `ethers.Wallet.createRandom().privateKey` in your app's `localStorage`?",
+      options: [
+        "Browser Same-Origin Policy isolates Privy's iframe storage from scripts running on your app's domain, blocking XSS scraping of the Device Share",
+        "`localStorage` is limited to 10 characters",
+        "IndexedDB automatically encrypts transactions on-chain"
+      ],
+      correctIndex: 0,
+      explanation: "Anything in your host domain's `localStorage` is readable by any JS/XSS on that origin. Privy's cross-origin iframe isolates the Device Share.",
+      topic: "Origin Isolation & Security"
+    },
+    {
+      question: "If Claude Code generates a helper that caches `privateKey` in `localStorage` for 'faster signing', what should you do?",
+      options: [
+        "Ship it—`localStorage` is faster than IndexedDB",
+        "Base64-encode the private key in `localStorage`",
+        "Reject it and use `wallet.getEthereumProvider()` from Privy's embedded wallet so keys never touch host JS memory"
+      ],
+      correctIndex: 2,
+      explanation: "Base64 is not encryption, and `localStorage` keys are trivial XSS targets. Always route signing through Privy's provider.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

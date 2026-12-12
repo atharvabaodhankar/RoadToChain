@@ -17,25 +17,25 @@ hasProject: false
 
 # What Privy Actually Does
 
-To understand why embedded wallets are secure, we must look beneath the React hooks and study the cryptographic mechanics. If a web application manages private keys directly in memory or local storage, a single Cross-Site Scripting (XSS) vulnerability or compromised npm package could steal every user's wallet.
+The first skeptical question every engineer asks when I demoed Socio3 V2 was: *"Wait—if users log in with Google and never save a seed phrase, isn't this just a custodial Web2 database holding everyone's private keys?"*
 
-Privy prevents this using **Multi-Party Computation (MPC)** and **Hardware Security Modules (HSMs)**.
+Fair question. If your app stored raw private keys in `localStorage` or on your Express server, a single XSS bug or database leak would wipe out every user. **Privy avoids custody using key sharding and Hardware Security Modules (HSMs).**
 
 ---
 
-### 1. Key Sharding: Shamir's Secret Sharing in Practice
+### 1. Key Sharding: 2-of-3 Threshold Security
 
-Instead of generating a standard private key file and saving it to a server, Privy uses MPC to split the wallet credentials into three distinct mathematical pieces called **shares**:
+Instead of letting one server or one browser hold a complete private key, Privy splits the key into **three cryptographic shares** using Shamir's Secret Sharing:
 
-1. **The Device Share:** Stored on the user's physical device (safeguarded by secure browser storage like IndexedDB, protected by browser sandboxing).
-2. **The Auth Share:** Maintained by Privy's authentication servers, tied directly to the user's identity validation (like their Google OAuth token).
-3. **The Recovery Share:** Encrypted with a user-defined password or recovery system, stored separately.
+1. **Device Share:** Stored on the user's device inside origin-sandboxed browser storage (IndexedDB).
+2. **Auth Share:** Held inside Privy's **HSM (Hardware Security Module)** and unlocked only when the user presents a valid OAuth/email JWT.
+3. **Recovery Share:** Encrypted with user-controlled recovery credentials (or passkey/cloud backup) so a lost phone doesn't mean a lost account.
 
 ```
                   +-----------------------------------+
                   |        ORIGINAL PRIVATE KEY       |
-                  |     (Never reconstructed whole    |
-                  |       in single memory space)     |
+                  |     (Never stored whole on        |
+                  |       Privy servers or yours)     |
                   +-----------------------------------+
                                     │
                ┌────────────────────┼────────────────────┐
@@ -47,29 +47,92 @@ Instead of generating a standard private key file and saving it to a server, Pri
                │                    │
                └─────────┬──────────┘
                          ▼
-             [ Threshold: 2-of-3 MPC ] ──> Sign UserOperation
+             [ 2-of-3 Share Reconstruction ] ──> Isolated Iframe Signer
 ```
 
-To sign a transaction, the client-side SDK coordinates a cryptographic handshake. It uses a **2-of-3 threshold signature protocol** (typically threshold ECDSA):
-* The device share and the auth share collaborate mathematically to generate a valid ECDSA signature.
-* **CRITICAL:** The full private key is **never** assembled in a single memory space or sent over the network. The signature is computed distributively.
+To sign a UserOperation for Tejas, **two shares** (Device Share + Auth Share) collaborate inside Privy's isolated cross-origin iframe (`auth.privy.io`)—so your app's own JavaScript bundle can never read the reconstructed key directly.
+
+<LessonImage
+  src="/images/chapters/smart-account-aa.jpg"
+  alt="Non-custodial embedded wallet and smart account signing architecture"
+  caption="Privy splits custody across Device, Auth (HSM), and Recovery shares so neither you nor Privy can unilaterally move user funds."
+/>
 
 ---
 
-### 2. Hardware Security Modules (HSMs)
+### 2. Why Hardware Security Modules (HSMs) Matter
 
-Where does the Auth Share live? It resides inside an **HSM (Hardware Security Module)** hosted by Privy.
-* An HSM is a physical, tamper-evident computer hardware component that executes cryptographic operations inside a hardened, isolated environment.
-* The auth share is stored inside the HSM's volatile memory.
-* The HSM will only release or use its share to generate signatures if the user presents a valid, authenticated JWT (JSON Web Token) from the social login provider (e.g. Google's OAuth server validating the email address).
+Privy's Auth Share isn't sitting in a plain Postgres table:
+* It lives inside hardened **HSMs** designed to resist physical and memory extraction.
+* The HSM releases its share only after validating a fresh **JWT** from the user's login provider (Google, Apple, email OTP).
+* Your own backend never receives any of the three shares—your app only gets an authenticated `userId`, wallet address, and signed payloads from the iframe.
+
+<RealityCheck>
+  **Non-Custodial Boundary:** Privy holds 1 share (Auth). The user's device holds 1 share (Device). You, the app developer, hold **0 shares**. That means neither Privy nor your company can move funds behind the user's back—yet the user still gets Google-login UX.
+</RealityCheck>
 
 ---
 
-### 3. Non-Custodial Guarantee
+### 3. The Recovery Loop Without Support Tickets
 
-Because Privy requires **two shares** to sign transactions:
-* **Privy cannot sign transactions on behalf of the user** (Privy only holds the Auth Share).
-* **The developer cannot steal user funds** (the developer holds zero shares).
-* **The user can recover their account** on a new device by combining the Auth Share with their Recovery Share.
+If Radhika drops her laptop in water:
+1. She logs in with Google on a new phone (gets the **Auth Share**).
+2. She enters her recovery factor or passkey (unlocks the **Recovery Share**).
+3. Those 2 shares re-provision a new **Device Share** on her new phone—same address, zero seed-phrase panic.
 
-This ensures the user maintains sole authority over their cryptographic identity, meeting the decentralization requirements of Web3 while matching the UX of Web2.
+<AIAgentPlaybook
+  title="Wire Privy Embedded Wallet Signing Without Leaking Auth Boundaries"
+  prompt="Write a React hook `useEmbeddedSigner()` using `@privy-io/react-auth` (`usePrivy`, `useWallets`) that locates the user's `connectorType === 'embedded'` wallet, switches it to Base Sepolia, and exposes a Viem `WalletClient` or `signMessage` wrapper without storing any keys in React state or localStorage."
+  watchFor={[
+    "Ensure Cursor, Claude Code, Antigravity, or Kiro filters `wallets` specifically for `wallet.connectorType === 'embedded'` instead of blindly grabbing `wallets[0]` (which might be MetaMask).",
+    "Verify the agent never tries to export or cache raw private keys in `localStorage` or send them to your backend."
+  ]}
+  deployChecks={[
+    "Confirm Privy's Allowed Origins in the Privy Dashboard match your local (`http://localhost:3000`) and production domain so the iframe sandbox loads.",
+    "Verify signing works inside an incognito tab after fresh Google/email login."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-1/what-privy-does"
+  title="Module 1 Mastery Check: Why Web3 UX Failed & How Privy Fixes It"
+  scope="module"
+  trackSlug="track-4"
+  moduleSlug="module-1"
+  lessonSlug="what-privy-does"
+  questions={[
+    {
+      question: "How many of Privy's 3 key shares does your application backend hold?",
+      options: [
+        "All 3 shares in your Postgres database",
+        "Zero shares—shares are split across the user's Device (IndexedDB), Privy's HSM (Auth), and encrypted Recovery",
+        "2 shares so your backend can sign without the user"
+      ],
+      correctIndex: 1,
+      explanation: "Your app holds zero shares. Requiring 2-of-3 shares prevents both you and Privy from unilaterally controlling the wallet.",
+      topic: "MPC & Key Sharding"
+    },
+    {
+      question: "Why does Privy run signing inside an isolated cross-origin iframe (`auth.privy.io`)?",
+      options: [
+        "To make CSS styling easier",
+        "Because Ethereum RPCs only accept iframe requests",
+        "So your app's JavaScript bundle and third-party npm packages cannot directly read the user's reconstructed key in memory"
+      ],
+      correctIndex: 2,
+      explanation: "Cross-origin iframe isolation protects key material from XSS vulnerabilities in the host application's scripts.",
+      topic: "HSM & Iframe Security"
+    },
+    {
+      question: "When asking Claude Code or Cursor to grab a user's embedded signer from `useWallets()`, what common bug must you catch?",
+      options: [
+        "Taking `wallets[0]` blindly instead of filtering for `connectorType === 'embedded'`",
+        "Using TypeScript instead of JavaScript",
+        "Calling `usePrivy()` inside a client component"
+      ],
+      correctIndex: 0,
+      explanation: "If a user also has MetaMask connected, `wallets[0]` may be the external wallet. Always filter by `connectorType === 'embedded'` when you specifically want the embedded signer.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
