@@ -8,7 +8,7 @@ module: 3
 moduleName: "Account Abstraction"
 lesson: 3
 difficulty: "advanced"
-estimatedMinutes: 5
+estimatedMinutes: 15
 tags: ["erc4337", "account-abstraction", "diagram"]
 hasDiagram: true
 hasMistake: false
@@ -17,7 +17,9 @@ hasProject: false
 
 # ERC-4337 Explained
 
-**One-Sentence Truth:** ERC-4337 upgrades wallets from fragile 12-word seed phrases into **programmable smart accounts**—letting users sign in with FaceID and pay zero gas via sponsors.
+**One-Sentence Truth:** ERC-4337 upgrades wallets from fragile 12-word seed phrases into **programmable smart accounts**—letting users sign in with FaceID or Google and pay zero gas via sponsors, without changing Ethereum's core protocol.
+
+When I first read the ERC-4337 spec, it felt like alphabet soup. Then I shipped it in Socio3 V2 and realized it is just a 4-stop pipeline.
 
 <LessonImage
   src="/images/chapters/smart-account-aa.jpg"
@@ -25,22 +27,88 @@ hasProject: false
   caption="Smart Accounts separate 'who approves the action' (passkey/social login) from 'who pays the gas' (Paymaster)."
 />
 
-## How It Works in 4 Steps (Zero Jargon)
+---
 
-1. **UserOperation (Intent):** Instead of a raw Ethereum transaction, your app creates a signed intent (*"Mint this item for Alice"*).
-2. **Bundler:** A specialized relayer collects intents, bundles them together, and submits them on-chain.
-3. **EntryPoint Contract:** Ethereum's singleton traffic cop verifies the signature and executes the action on Alice's Smart Account.
-4. **Paymaster (Optional):** A sponsor contract steps in and pays the gas bill so Alice needs **$0 ETH** to start.
+### 1. How ERC-4337 Works in 4 Clean Steps
+
+1. **UserOperation (Intent):** Instead of broadcasting a raw Ethereum transaction, your app builds a signed intent (*"Publish this post for Sakshi"*) signed by her Privy EOA or passkey.
+2. **Bundler:** A specialized relayer (like Pimlico's Alto) collects valid UserOperations from an alternative mempool, packs them into one standard transaction, and submits it on-chain.
+3. **EntryPoint Contract:** Ethereum's shared singleton traffic cop (`EntryPoint`) runs two phases: first **verification** (`validateUserOp` on Sakshi's Smart Account and `validatePaymasterUserOp` on the Paymaster), then **execution** (`execute` on Sakshi's Smart Account).
+4. **Paymaster (Optional):** A sponsor contract steps in during validation and pays the gas bill from its EntryPoint deposit—so Sakshi needs **$0 ETH** to start.
+
+```
+[ Sakshi Signs UserOp ] ──> [ Bundler (Alt-Mempool) ] ──> [ EntryPoint.handleOps() ]
+                                                                 │
+                                      ┌──────────────────────────┴──────────────────────────┐
+                                      ▼                                                     ▼
+                       [ Paymaster.validatePaymasterUserOp ]                 [ SmartAccount.validateUserOp ]
+                                      │                                                     │
+                                      └──────────────────────────┬──────────────────────────┘
+                                                                 ▼
+                                                  [ SmartAccount.execute() -> App Contract ]
+```
+
+<RealityCheck>
+  **Why Two Separate Phases?** EntryPoint always validates signatures and gas deposits *first* before running your app's calldata. That guarantees the Bundler gets paid for its gas even if the inner app call (`Socio3.createPost()`) reverts mid-execution!
+</RealityCheck>
+
+<MistakeCallout>
+  **Why You Can't Send a UserOp to Infura/Alchemy:** Standard JSON-RPC endpoints only accept signed EOA transactions via `eth_sendRawTransaction`. If you accidentally pass a `UserOperation` to a normal RPC transport instead of a Bundler RPC (`eth_sendUserOperation`), it immediately rejects the payload.
+</MistakeCallout>
 
 <AIAgentPlaybook
   title="Build a Gasless Smart Account Flow with AI"
-  prompt="Using permissionless.js (Pimlico) and viem on Base Sepolia, write a script that creates an ERC-4337 Smart Account for a user, sponsors gas using a Paymaster policy, and sends one batched UserOperation."
+  prompt="Using `permissionless` (Pimlico) and `viem` on Base Sepolia, write a script and Next.js `/api/paymaster` proxy route that creates an ERC-4337 Smart Account for a user, sponsors gas using a Pimlico Verifying Paymaster policy, and sends one batched UserOperation."
   watchFor={[
-    "Make sure the Paymaster API key stays on your Next.js backend/API route—never in client-side React.",
-    "Verify the AI sets a spending/rate limit on your Paymaster so bots can't drain your gas sponsorship."
+    "Make sure Cursor, Claude Code, Antigravity, or Kiro keeps the Paymaster API key on your Next.js backend/API route—never in client-side React.",
+    "Verify the AI sets a spending/rate limit on your Paymaster policy so bots can't drain your gas sponsorship."
   ]}
   deployChecks={[
-    "Test one sponsored UserOperation on Base Sepolia and inspect the EntryPoint event on the explorer.",
-    "Check that faucet/gas top-ups go to an EOA if a faucet rejects smart contract wallets."
+    "Test one sponsored UserOperation on Base Sepolia and inspect the EntryPoint `UserOperationEvent` on the block explorer.",
+    "Check that testnet faucet drips go to an EOA if a faucet rejects smart contract wallets."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-3/erc-4337-explained"
+  title="Module 3 Mastery Check: Account Abstraction & ERC-4337"
+  scope="module"
+  trackSlug="track-4"
+  moduleSlug="module-3"
+  lessonSlug="erc-4337-explained"
+  questions={[
+    {
+      question: "In the ERC-4337 pipeline, which component actually pays the L1/L2 validator gas when submitting `handleOps` on-chain?",
+      options: [
+        "Privy's OAuth server",
+        "The Bundler pays the network gas up front as an EOA, and EntryPoint reimburses the Bundler from the Smart Account or Paymaster deposit",
+        "The EntryPoint contract prints free ETH"
+      ],
+      correctIndex: 1,
+      explanation: "Bundlers wrap UserOperations into a standard EVM transaction paid by the Bundler's EOA, then EntryPoint refunds them from the Smart Account or Paymaster.",
+      topic: "ERC-4337 Architecture"
+    },
+    {
+      question: "Why does `EntryPoint` run `validateUserOp` and `validatePaymasterUserOp` before executing the target contract call?",
+      options: [
+        "To guarantee authorization and gas payment are locked in before arbitrary app execution runs",
+        "Because Solidity cannot run `require` statements inside `execute`",
+        "To slow down block confirmation"
+      ],
+      correctIndex: 0,
+      explanation: "Separating validation from execution ensures bundlers aren't griefed if the inner execution call reverts.",
+      topic: "EntryPoint Validation Loop"
+    },
+    {
+      question: "When asking Cursor or Claude Code to wire an ERC-4337 `smartAccountClient`, why do you need TWO transports (a public RPC and a bundler/paymaster RPC)?",
+      options: [
+        "One is for CSS and one is for TypeScript",
+        "Base Sepolia bans single RPC connections",
+        "Standard RPCs read chain state (`eth_call`), while Bundler RPCs handle `eth_sendUserOperation` and Paymasters handle `pm_sponsorUserOperation`"
+      ],
+      correctIndex: 2,
+      explanation: "Standard JSON-RPC nodes do not run an alt-mempool or sponsor gas; you use a regular RPC for reads/receipts and a Pimlico URL for bundling and sponsorship.",
+      topic: "Prompting & AI Setup"
+    }
   ]}
 />
