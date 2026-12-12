@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Star, GitFork, ExternalLink, ShieldCheck, Network } from "lucide-react";
+import { ArrowUpRight, GitFork, Star } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 
 interface RepoStats {
   name: string;
@@ -11,201 +12,220 @@ interface RepoStats {
   url: string;
   category: string;
   contracts: string[];
-  mainnet: boolean;
   networkName: string;
   primaryLang: string;
 }
 
-const PRESET_REPOS: Record<string, Partial<RepoStats>> = {
+const PRESET_REPOS: Record<string, Omit<RepoStats, "name" | "stars" | "forks" | "url">> = {
   ZeroLeak: {
     category: "Security & ZK",
-    contracts: ["TBD (Deployable)"],
-    mainnet: false,
+    description: "Zero-knowledge leak prevention and circuit verification pipeline built for audited privacy checks.",
+    contracts: ["Sepolia deployable verifier"],
     networkName: "Sepolia",
     primaryLang: "Solidity",
   },
   Zkredential: {
     category: "Zero-Knowledge",
-    contracts: [
-      "0x11688F2cB72403Afe18b98Fb11103fCC2a3A9A3e",
-      "0xC75798D7e9d1366bE7E5EC7dc8c402d71dC57001",
-      "0x2cb799d38bfb786df012d44fa8c30d073c493ef0",
-    ],
-    mainnet: false,
+    description: "Poseidon-based Groth16 credential prover running 904-constraint verification inside the browser.",
+    contracts: ["0x11688F2cB72403Afe18b98Fb11103fCC2a3A9A3e"],
     networkName: "Polygon Amoy",
-    primaryLang: "Solidity / Circom",
+    primaryLang: "Solidity · Circom",
   },
   ChainNotesV2: {
-    category: "Production Web3 / AA",
+    category: "Account Abstraction",
+    description: "Gasless decentralized publishing interface powered by smart accounts and relayed user operations.",
     contracts: ["0x1Daaa7e5FCaBdEf7e7299109bcF71E676Dd2C297"],
-    mainnet: false,
     networkName: "Polygon Amoy",
-    primaryLang: "Solidity / TS",
+    primaryLang: "Solidity · TS",
   },
   "erc4337-kit": {
     category: "Infrastructure",
-    contracts: ["0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359 (EntryPoint)"],
-    mainnet: false,
+    description: "Modular ERC-4337 SDK automating bundler encoding and EntryPoint paymaster signatures.",
+    contracts: ["0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"],
     networkName: "Multi-Chain",
     primaryLang: "TypeScript",
   },
   Socio3: {
-    category: "Social Media DApp",
-    contracts: [
-      "0x5d5C1d313f580027204e04E8D4E3162f37A661CF",
-      "0x314FBc86715eD6a8f07C775e775CD4E61CF903Df",
-    ],
-    mainnet: false,
+    category: "Social Protocol",
+    description: "On-chain social graph and creator tipping contracts indexed for instant client timelines.",
+    contracts: ["0x5d5C1d313f580027204e04E8D4E3162f37A661CF"],
     networkName: "Sepolia",
     primaryLang: "Solidity",
   },
   ChainElect: {
-    category: "Voting System",
-    contracts: ["Localhost / Configured"],
-    mainnet: false,
+    category: "Governance",
+    description: "Transparent commit-reveal on-chain voting mechanics designed to prevent premature vote bias.",
+    contracts: ["Local devnet deployment"],
     networkName: "Ethereum Devnet",
     primaryLang: "JavaScript",
   },
 };
 
+const INITIAL_REPOS: RepoStats[] = Object.entries(PRESET_REPOS).map(
+  ([name, preset]) => ({
+    name,
+    description: preset.description,
+    stars: name === "ZeroLeak" ? 3 : 0,
+    forks: 0,
+    url: `https://github.com/atharvabaodhankar/${name}`,
+    category: preset.category,
+    contracts: preset.contracts,
+    networkName: preset.networkName,
+    primaryLang: preset.primaryLang,
+  })
+);
+
+function formatContractLabel(address: string) {
+  if (address.startsWith("0x") && address.length > 16) {
+    return `${address.slice(0, 8)}...${address.slice(-6)}`;
+  }
+  return address;
+}
+
 export default function GithubMetrics() {
-  const [repos, setRepos] = useState<RepoStats[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [repos, setRepos] = useState<RepoStats[]>(INITIAL_REPOS);
+  const prefersReduced = useReducedMotion();
 
   useEffect(() => {
+    let active = true;
+
     async function fetchStats() {
       try {
-        const response = await fetch("https://api.github.com/users/atharvabaodhankar/repos?per_page=100");
-        if (!response.ok) throw new Error("Rate limit or fetch error");
-        const data = await response.json();
-        
-        const mapped: RepoStats[] = Object.keys(PRESET_REPOS).map(name => {
-          const apiRepo = (data as Array<{ name: string; description?: string; stargazers_count?: number; forks_count?: number; html_url?: string; language?: string }>).find(r => r.name.toLowerCase() === name.toLowerCase());
-          const preset = PRESET_REPOS[name];
-          return {
-            name,
-            description: apiRepo?.description || preset.category + " Project Hub",
-            stars: apiRepo?.stargazers_count ?? 0,
-            forks: apiRepo?.forks_count ?? 0,
-            url: apiRepo?.html_url || `https://github.com/atharvabaodhankar/${name}`,
-            category: preset.category || "Web3",
-            contracts: preset.contracts || [],
-            mainnet: preset.mainnet || false,
-            networkName: preset.networkName || "Testnet",
-            primaryLang: preset.primaryLang || apiRepo?.language || "Solidity",
-          };
-        });
-        
-        setRepos(mapped);
+        const response = await fetch(
+          "https://api.github.com/users/atharvabaodhankar/repos?per_page=100"
+        );
+        if (!response.ok) return;
+        const data = (await response.json()) as Array<{
+          name: string;
+          description?: string;
+          stargazers_count?: number;
+          forks_count?: number;
+          html_url?: string;
+        }>;
+
+        if (!active) return;
+
+        setRepos(
+          Object.entries(PRESET_REPOS).map(([name, preset]) => {
+            const apiRepo = data.find(
+              (r) => r.name.toLowerCase() === name.toLowerCase()
+            );
+            return {
+              name,
+              description: apiRepo?.description || preset.description,
+              stars: apiRepo?.stargazers_count ?? (name === "ZeroLeak" ? 3 : 0),
+              forks: apiRepo?.forks_count ?? 0,
+              url:
+                apiRepo?.html_url ||
+                `https://github.com/atharvabaodhankar/${name}`,
+              category: preset.category,
+              contracts: preset.contracts,
+              networkName: preset.networkName,
+              primaryLang: preset.primaryLang,
+            };
+          })
+        );
       } catch {
-        // Fallback to static values if offline or rate-limited
-        const fallback: RepoStats[] = Object.keys(PRESET_REPOS).map(name => {
-          const preset = PRESET_REPOS[name];
-          return {
-            name,
-            description: `Decentralized system codebase for ${name}. Includes custom smart contracts and front-end interface integrations.`,
-            stars: name === "ZeroLeak" ? 3 : 0,
-            forks: 0,
-            url: `https://github.com/atharvabaodhankar/${name}`,
-            category: preset.category || "Web3",
-            contracts: preset.contracts || [],
-            mainnet: preset.mainnet || false,
-            networkName: preset.networkName || "Testnet",
-            primaryLang: preset.primaryLang || "Solidity",
-          };
-        });
-        setRepos(fallback);
-      } finally {
-        setLoading(false);
+        // Silent fallback preserves static preset data when offline or rate-limited
       }
     }
 
     fetchStats();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  if (loading) {
-    return (
-      <div className="py-6 flex justify-center">
-        <div className="font-mono text-xs text-muted animate-pulse">Loading live portfolio index...</div>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between border-b border-border/40 pb-3">
-        <div className="flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-text font-bold">
-          <ShieldCheck className="h-4 w-4 text-accent" />
-          Live Portfolio Authenticity Registry
+    <div className="space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-2">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-text">
+            Shipped contract registry
+          </h2>
+          <p className="text-sm sm:text-base text-muted">
+            Public repositories and deployed addresses from the systems behind each track.
+          </p>
         </div>
-        <div className="font-mono text-[9px] text-muted">
-          Dynamic GitHub API Sync &bull; Verified Shipped Code
-        </div>
+
+        <a
+          href="https://github.com/atharvabaodhankar"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="group inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-text hover:text-accent active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg py-1 shrink-0"
+        >
+          <span>@atharvabaodhankar</span>
+          <ArrowUpRight className="h-3.5 w-3.5 transition-transform motion-reduce:transition-none group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+        </a>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {repos.map(repo => (
-          <div 
-            key={repo.name} 
-            className="group relative flex flex-col justify-between rounded-xl border border-border/60 bg-bg2/30 backdrop-blur-md p-4 transition-all duration-300 hover:border-accent/50 hover:bg-bg2/60 hover:shadow-[0_4px_20px_rgba(124,58,237,0.05)]"
-          >
-            <div className="space-y-2.5">
-              {/* Header Info */}
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[9px] font-semibold uppercase tracking-wider text-accent bg-accent/5 px-2 py-0.5 rounded-full border border-accent/10">
-                  {repo.category}
-                </span>
-                
-                <span className="font-mono text-[9px] text-muted flex items-center gap-1">
-                  <Network className="h-3 w-3" />
-                  {repo.networkName}
-                </span>
-              </div>
+      {/* Swiss Editorial Architectural Matrix */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 border-t border-l border-border">
+        {repos.map((repo, idx) => {
+          const primaryContract = repo.contracts[0] ?? "Local build";
+          return (
+            <motion.a
+              key={repo.name}
+              href={repo.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              initial={prefersReduced ? false : { opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{
+                duration: 0.4,
+                delay: idx * 0.04,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              className="group flex flex-col justify-between border-r border-b border-border bg-bg p-6 hover:bg-bg2 transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-sans text-xs font-semibold text-accent">
+                    {repo.category}
+                  </span>
+                  <span className="font-mono text-xs text-muted">
+                    {repo.networkName}
+                  </span>
+                </div>
 
-              {/* Title & Description */}
-              <div className="space-y-1">
-                <h4 className="font-sans text-sm font-bold tracking-tight text-text group-hover:text-accent transition-colors flex items-center gap-1">
-                  {repo.name}
-                  <a href={repo.url} target="_blank" rel="noopener noreferrer" className="opacity-0 group-hover:opacity-100 transition-opacity ml-1">
-                    <ExternalLink className="h-3 w-3 text-muted hover:text-text" />
-                  </a>
-                </h4>
-                <p className="text-[11px] leading-relaxed text-muted line-clamp-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-lg font-semibold tracking-tight text-text group-hover:text-accent transition-colors motion-reduce:transition-none">
+                    {repo.name}
+                  </h3>
+                  <ArrowUpRight className="h-4 w-4 text-muted group-hover:text-accent transition-transform motion-reduce:transition-none group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
+                </div>
+
+                <p className="text-sm text-muted leading-relaxed">
                   {repo.description}
                 </p>
               </div>
-            </div>
 
-            {/* Deployments & Tech Info */}
-            <div className="mt-4 pt-3 border-t border-border/30 space-y-2">
-              {repo.contracts && repo.contracts.length > 0 && (
-                <div className="space-y-1">
-                  <div className="font-mono text-[8px] text-dim uppercase tracking-wider">Contracts:</div>
-                  <div className="space-y-0.5">
-                    {repo.contracts.map((c, i) => (
-                      <div key={i} className="font-mono text-[8.5px] text-muted truncate select-all" title={c}>
-                        {c}
-                      </div>
-                    ))}
+              <div className="mt-6 pt-4 border-t border-border space-y-2.5">
+                <div
+                  className="font-mono text-xs text-text truncate"
+                  title={primaryContract}
+                >
+                  {formatContractLabel(primaryContract)}
+                </div>
+
+                <div className="flex items-center justify-between font-mono text-xs text-muted tabular-nums">
+                  <span>{repo.primaryLang}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex items-center gap-1">
+                      <Star className="h-3.5 w-3.5" />
+                      {repo.stars}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <GitFork className="h-3.5 w-3.5" />
+                      {repo.forks}
+                    </span>
                   </div>
                 </div>
-              )}
-
-              {/* Stats Footer */}
-              <div className="flex items-center justify-between font-mono text-[9px] text-muted pt-1">
-                <span>{repo.primaryLang}</span>
-                <div className="flex items-center gap-2.5">
-                  <span className="flex items-center gap-0.5">
-                    <Star className="h-3 w-3 text-amber-500 fill-amber-500/20" /> {repo.stars}
-                  </span>
-                  <span className="flex items-center gap-0.5">
-                    <GitFork className="h-3 w-3" /> {repo.forks}
-                  </span>
-                </div>
               </div>
-            </div>
-          </div>
-        ))}
+            </motion.a>
+          );
+        })}
       </div>
     </div>
   );

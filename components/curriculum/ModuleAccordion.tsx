@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Module } from "@/lib/curriculum";
 import LessonItem from "./LessonItem";
 import { ChevronDown } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 
 interface ModuleAccordionProps {
   module: Module;
@@ -20,54 +20,68 @@ export default function ModuleAccordion({
   defaultOpen = false,
 }: ModuleAccordionProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
+  const prefersReduced = useReducedMotion();
+
+  const totalMinutes = module.lessons.reduce(
+    (sum, lesson) => sum + (lesson.estimatedMinutes || 0),
+    0
+  );
 
   return (
-    <div className="border-b border-border bg-bg/50">
-      {/* Header Button */}
+    <div className="bg-bg">
       <button
-        onClick={() => setIsOpen(!isOpen)}
-        className="flex w-full items-start justify-between gap-4 p-5 text-left transition-colors hover:bg-bg2/40"
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        className="group flex w-full items-start justify-between gap-4 p-5 sm:p-6 text-left hover:bg-bg2 active:scale-[0.995] disabled:opacity-45 disabled:pointer-events-none transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent cursor-pointer"
       >
-        <div className="flex-1">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs font-semibold uppercase tracking-wider text-dim">
+        <div className="space-y-2 min-w-0">
+          <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
+            <span className="font-semibold text-accent">
               {module.number}
             </span>
-            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: trackColor }} />
-            <span className="font-mono text-xs text-muted">
-              {module.lessons.length} lessons
+            <span className="text-muted">
+              {module.lessons.length} lessons &middot; {totalMinutes}m
             </span>
           </div>
-          <h3 className="mt-1.5 font-sans text-base font-semibold tracking-tight text-text">
+
+          <h3 className="font-display text-lg sm:text-xl font-semibold tracking-tight text-text group-hover:text-accent transition-colors motion-reduce:transition-none">
             {module.name}
           </h3>
-          <p className="mt-1 text-xs text-muted leading-relaxed">
+
+          <p className="text-sm text-muted leading-relaxed">
             {module.description}
           </p>
         </div>
-        
-        {/* Toggle Arrow */}
-        <div className="mt-1 flex h-8 w-8 items-center justify-center rounded-md border border-border text-muted transition-colors hover:bg-bg3 hover:text-text">
-          <motion.div
-            animate={{ rotate: isOpen ? 180 : 0 }}
+
+        <span
+          aria-hidden="true"
+          className={`mt-1 flex h-9 w-9 items-center justify-center rounded-full border shrink-0 transition-colors motion-reduce:transition-none ${
+            isOpen
+              ? "border-accent bg-accent text-white"
+              : "border-border bg-bg text-muted group-hover:border-border2 group-hover:text-text"
+          }`}
+        >
+          <motion.span
+            animate={prefersReduced ? undefined : { rotate: isOpen ? 180 : 0 }}
             transition={{ duration: 0.2 }}
+            className="inline-flex"
           >
             <ChevronDown className="h-4 w-4" />
-          </motion.div>
-        </div>
+          </motion.span>
+        </span>
       </button>
 
-      {/* Accordion Content Container */}
       <AnimatePresence initial={false}>
         {isOpen && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
+            initial={prefersReduced ? false : { height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2, ease: "easeInOut" }}
-            className="overflow-hidden"
+            exit={prefersReduced ? undefined : { height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="overflow-hidden border-t border-border"
           >
-            <div className="flex flex-col gap-2.5 px-5 pb-5 border-t border-border/20 pt-4 bg-bg2/20">
+            <div className="divide-y divide-border">
               {module.lessons.map((lesson, index) => {
                 const moduleSlug = `module-${module.number.split(".")[1]}`;
                 return (
