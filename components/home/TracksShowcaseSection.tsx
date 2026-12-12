@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   motion,
@@ -13,44 +13,212 @@ import {
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { tracks } from "@/lib/curriculum";
 
-// Smooth S-bend winding road path aligned to 8 alternating stops in 800x1600 space
-const WINDING_ROAD_PATH = [
-  "M 400 40",
-  "C 260 110, 260 170, 400 240",
-  "C 540 310, 540 370, 400 440",
-  "C 260 510, 260 570, 400 640",
-  "C 540 710, 540 770, 400 840",
-  "C 260 910, 260 970, 400 1040",
-  "C 540 1110, 540 1170, 400 1240",
-  "C 260 1310, 260 1390, 400 1480",
-  "L 400 1560",
-].join(" ");
+interface MeasuredStop {
+  pinX: number;
+  pinY: number;
+  cardX: number;
+  isLeft: boolean;
+}
+
+interface RoadGeometry {
+  width: number;
+  height: number;
+  mainPath: string;
+  startPoint: { x: number; y: number };
+  endPoint: { x: number; y: number };
+  stops: MeasuredStop[];
+}
+
+// Measures layout box coordinates ignoring CSS transforms (framer-motion / translate)
+function getOffsetRelativeTo(el: HTMLElement, ancestor: HTMLElement) {
+  let left = 0;
+  let top = 0;
+  let cur: HTMLElement | null = el;
+  while (cur && cur !== ancestor) {
+    left += cur.offsetLeft;
+    top += cur.offsetTop;
+    cur = cur.offsetParent as HTMLElement | null;
+  }
+  return {
+    left,
+    top,
+    width: el.offsetWidth,
+    height: el.offsetHeight,
+  };
+}
+
+function buildRoadGeometry(
+  width: number,
+  height: number,
+  stops: MeasuredStop[]
+): RoadGeometry | null {
+  if (width <= 0 || height <= 0 || stops.length === 0) return null;
+
+  const centerX = width / 2;
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+
+  const startPoint = {
+    x: centerX,
+    y: Math.max(28, first.pinY - 72),
+  };
+  const endPoint = {
+    x: centerX,
+    y: Math.min(height - 36, last.pinY + 72),
+  };
+
+  const segments: string[] = [
+    `M ${startPoint.x.toFixed(1)} ${startPoint.y.toFixed(1)}`,
+  ];
+
+  const leadMidY = (startPoint.y + first.pinY) / 2;
+  segments.push(
+    `C ${startPoint.x.toFixed(1)} ${leadMidY.toFixed(1)}, ${first.pinX.toFixed(1)} ${leadMidY.toFixed(1)}, ${first.pinX.toFixed(1)} ${first.pinY.toFixed(1)}`
+  );
+
+  for (let i = 0; i < stops.length - 1; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    const midY = (a.pinY + b.pinY) / 2;
+    segments.push(
+      `C ${a.pinX.toFixed(1)} ${midY.toFixed(1)}, ${b.pinX.toFixed(1)} ${midY.toFixed(1)}, ${b.pinX.toFixed(1)} ${b.pinY.toFixed(1)}`
+    );
+  }
+
+  const tailMidY = (last.pinY + endPoint.y) / 2;
+  segments.push(
+    `C ${last.pinX.toFixed(1)} ${tailMidY.toFixed(1)}, ${endPoint.x.toFixed(1)} ${tailMidY.toFixed(1)}, ${endPoint.x.toFixed(1)} ${endPoint.y.toFixed(1)}`
+  );
+
+  return {
+    width,
+    height,
+    mainPath: segments.join(" "),
+    startPoint,
+    endPoint,
+    stops,
+  };
+}
 
 export default function TracksShowcaseSection() {
   const roadRef = useRef<HTMLDivElement | null>(null);
+  const activePathRef = useRef<SVGPathElement | null>(null);
+  const beaconRef = useRef<SVGCircleElement | null>(null);
   const stopRefs = useRef<Array<HTMLLIElement | null>>([]);
+  const pinRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
+
   const prefersReduced = useReducedMotion();
   const [activeIndex, setActiveIndex] = useState(0);
+  const [geometry, setGeometry] = useState<RoadGeometry | null>(null);
 
   const { scrollYProgress } = useScroll({
     target: roadRef,
-    offset: ["start 70%", "end 75%"],
+    offset: ["start 65%", "end 65%"],
   });
 
   const smoothProgress = useSpring(scrollYProgress, {
-    stiffness: 120,
-    damping: 26,
-    restDelta: 0.001,
+    stiffness: 140,
+    damping: 28,
+    restDelta: 0.0005,
   });
 
   const pathLength = useTransform(smoothProgress, [0, 1], [0, 1]);
 
+  const measureRoad = useCallback(() => {
+    const container = roadRef.current;
+    if (!container) return;
+
+    // Matches Tailwind md: breakpoint (768px) where desktop pins become visible
+    const width = container.offsetWidth;
+    const height = container.offsetHeight;
+    if (width < 768) {
+      setGeometry(null);
+      return;
+    }
+
+    const measuredStops: MeasuredStop[] = [];
+    for (let i = 0; i < tracks.length; i++) {
+      const pinEl = pinRefs.current[i];
+      const cardEl = cardRefs.current[i];
+      if (!pinEl || !cardEl) return;
+
+      const pinBox = getOffsetRelativeTo(pinEl, container);
+      const cardBox = getOffsetRelativeTo(cardEl, container);
+      const isLeft = i % 2 === 0;
+
+      measuredStops.push({
+        pinX: pinBox.left + pinBox.width / 2,
+        pinY: pinBox.top + pinBox.height / 2,
+        cardX: isLeft ? cardBox.left + cardBox.width : cardBox.left,
+        isLeft,
+      });
+    }
+
+    setGeometry(buildRoadGeometry(width, height, measuredStops));
+  }, []);
+
+  useEffect(() => {
+    measureRoad();
+    const container = roadRef.current;
+    if (!container || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => {
+      measureRoad();
+    });
+    observer.observe(container);
+    window.addEventListener("resize", measureRoad);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measureRoad);
+    };
+  }, [measureRoad]);
+
+  // Move beacon directly via SVG attribute ref; update React state only when active stop changes
+  const updateProgress = useCallback(
+    (progress: number) => {
+      const clamped = Math.min(1, Math.max(0, progress));
+      const pathEl = activePathRef.current;
+
+      if (pathEl && geometry) {
+        const total = pathEl.getTotalLength();
+        if (total > 0) {
+          const pt = pathEl.getPointAtLength(total * clamped);
+          beaconRef.current?.setAttribute(
+            "transform",
+            `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})`
+          );
+
+          let nearestIdx = 0;
+          let minDist = Infinity;
+          for (let i = 0; i < geometry.stops.length; i++) {
+            const d = Math.abs(geometry.stops[i].pinY - pt.y);
+            if (d < minDist) {
+              minDist = d;
+              nearestIdx = i;
+            }
+          }
+          setActiveIndex((prev) => (prev === nearestIdx ? prev : nearestIdx));
+          return;
+        }
+      }
+
+      const fallbackIdx = Math.min(
+        tracks.length - 1,
+        Math.max(0, Math.round(clamped * (tracks.length - 1)))
+      );
+      setActiveIndex((prev) => (prev === fallbackIdx ? prev : fallbackIdx));
+    },
+    [geometry]
+  );
+
+  useEffect(() => {
+    updateProgress(prefersReduced ? 1 : smoothProgress.get());
+  }, [geometry, prefersReduced, smoothProgress, updateProgress]);
+
   useMotionValueEvent(smoothProgress, "change", (latest) => {
-    const idx = Math.min(
-      tracks.length - 1,
-      Math.max(0, Math.round(latest * (tracks.length - 1)))
-    );
-    setActiveIndex(idx);
+    updateProgress(prefersReduced ? 1 : latest);
   });
 
   const jumpToStop = (idx: number) => {
@@ -62,14 +230,17 @@ export default function TracksShowcaseSection() {
     });
   };
 
+  const activeTrack = tracks[activeIndex] ?? tracks[0];
+  const isEndReached = activeIndex === tracks.length - 1;
+
   return (
-    <section className="relative border-b border-border bg-bg px-4 py-24 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl space-y-14">
-        {/* Section Header + Quick Milestone Jumper */}
+    <section className="relative border-b border-border bg-bg px-4 py-16 md:py-24 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-6xl space-y-8 md:space-y-12">
+        {/* Section Header */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
           <div className="space-y-4 max-w-2xl">
             <span className="inline-block font-sans text-sm font-semibold text-accent">
-              Engineering Roadmap
+              The road
             </span>
             <h2 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-text leading-[1.03]">
               8 tracks from shipped production systems
@@ -79,21 +250,27 @@ export default function TracksShowcaseSection() {
             </p>
           </div>
 
-          <div className="flex flex-col sm:items-end gap-4 shrink-0">
-            <Link
-              href="/curriculum"
-              className="group inline-flex items-center gap-2 font-sans text-sm font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl py-1"
-            >
-              <span>Explore full curriculum map</span>
-              <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
-            </Link>
+          <Link
+            href="/curriculum"
+            className="group inline-flex items-center gap-2 font-sans text-sm font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl py-1 shrink-0"
+          >
+            <span>Explore full curriculum map</span>
+            <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
+          </Link>
+        </div>
 
-            {/* Quick Waypoint Strip */}
-            <div
-              className="inline-flex items-center gap-1 rounded-xl border border-border bg-bg2 p-1 flex-wrap"
-              role="navigation"
-              aria-label="Jump to track stop"
-            >
+        {/* Sticky Track Switcher */}
+        <div className="sticky top-16 md:top-20 z-30 flex justify-center pointer-events-none">
+          <div
+            className="pointer-events-auto w-full sm:w-auto max-w-full inline-flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 rounded-2xl border border-border bg-bg px-3 py-2"
+            role="navigation"
+            aria-label="Jump to track"
+          >
+            <span className="font-sans text-xs font-semibold text-text max-w-full sm:max-w-44 truncate sm:pl-1">
+              {activeTrack.name}
+            </span>
+
+            <div className="flex flex-wrap items-center justify-center gap-1">
               {tracks.map((t, i) => {
                 const isReached = i <= activeIndex;
                 const isCurrent = i === activeIndex;
@@ -102,12 +279,13 @@ export default function TracksShowcaseSection() {
                     key={t.id}
                     type="button"
                     onClick={() => jumpToStop(i)}
-                    className={`min-h-8 px-2.5 rounded-lg font-mono text-xs font-semibold tabular-nums active:scale-[0.96] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer ${
+                    aria-label={`Jump to ${t.number}: ${t.name}`}
+                    className={`min-h-8 px-2 sm:px-2.5 rounded-lg font-mono text-xs font-semibold tabular-nums active:scale-[0.96] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer ${
                       isCurrent
                         ? "bg-accent text-white"
                         : isReached
-                          ? "text-text bg-bg hover:bg-bg3"
-                          : "text-muted hover:text-text"
+                          ? "bg-bg3 text-text hover:bg-bg4"
+                          : "text-muted hover:text-text hover:bg-bg2"
                     }`}
                   >
                     {t.number}
@@ -118,50 +296,121 @@ export default function TracksShowcaseSection() {
           </div>
         </div>
 
-        {/* Interactive Scroll-Drawn Staggered Roadmap */}
-        <div ref={roadRef} className="relative pt-4 pb-8">
-          {/* Desktop Winding S-Curve Highway SVG */}
-          <div
-            aria-hidden="true"
-            className="hidden md:block absolute inset-y-0 left-0 right-0 pointer-events-none z-0"
-          >
-            <svg
-              className="w-full h-full"
-              viewBox="0 0 800 1600"
-              fill="none"
-              preserveAspectRatio="none"
+        {/* Scroll-Drawn Road */}
+        <div ref={roadRef} className="relative pt-6 pb-6 md:pt-16 md:pb-16">
+          {geometry && (
+            <div
+              aria-hidden="true"
+              className="hidden md:block absolute inset-0 pointer-events-none z-0"
             >
-              {/* Subtle dotted shoulder guide */}
-              <path
-                d={WINDING_ROAD_PATH}
-                stroke="var(--border)"
-                strokeWidth="12"
-                strokeLinecap="round"
-                opacity="0.35"
-              />
-              {/* Resting road spine */}
-              <path
-                d={WINDING_ROAD_PATH}
-                stroke="var(--border2)"
-                strokeWidth="2"
-                strokeDasharray="6 8"
-                strokeLinecap="round"
-              />
-              {/* Live scroll-drawn active road */}
-              <motion.path
-                d={WINDING_ROAD_PATH}
-                stroke="var(--accent)"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                style={{ pathLength: prefersReduced ? 1 : pathLength }}
-              />
-            </svg>
-          </div>
+              <svg
+                width={geometry.width}
+                height={geometry.height}
+                viewBox={`0 0 ${geometry.width} ${geometry.height}`}
+                fill="none"
+              >
+                <text
+                  x={geometry.startPoint.x}
+                  y={geometry.startPoint.y - 18}
+                  textAnchor="middle"
+                  fontSize={12}
+                  className="fill-muted font-sans font-semibold"
+                >
+                  Start
+                </text>
 
-          {/* Mobile Vertical Scroll Spine */}
+                {/* Branch lines connecting track nodes to cards */}
+                {geometry.stops.map((stop, idx) => {
+                  const isReached = idx <= activeIndex;
+                  return (
+                    <g key={tracks[idx].id}>
+                      <line
+                        x1={stop.pinX}
+                        y1={stop.pinY}
+                        x2={stop.cardX}
+                        y2={stop.pinY}
+                        stroke={isReached ? "var(--accent)" : "var(--border)"}
+                        strokeWidth={isReached ? 2 : 1.5}
+                      />
+                      <circle
+                        cx={stop.cardX}
+                        cy={stop.pinY}
+                        r={3.5}
+                        fill={isReached ? "var(--accent)" : "var(--bg)"}
+                        stroke={isReached ? "var(--accent)" : "var(--border2)"}
+                        strokeWidth={1.5}
+                      />
+                    </g>
+                  );
+                })}
+
+                {/* Resting 4px track line */}
+                <path
+                  d={geometry.mainPath}
+                  stroke="var(--border)"
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+
+                {/* Active scroll-drawn 4px purple fill */}
+                <motion.path
+                  ref={activePathRef}
+                  d={geometry.mainPath}
+                  stroke="var(--accent)"
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  style={{ pathLength: prefersReduced ? 1 : pathLength }}
+                />
+
+                {/* Start dot */}
+                <circle
+                  cx={geometry.startPoint.x}
+                  cy={geometry.startPoint.y}
+                  r={4.5}
+                  fill="var(--accent)"
+                />
+
+                {/* Destination terminal */}
+                <g transform={`translate(${geometry.endPoint.x}, ${geometry.endPoint.y})`}>
+                  <circle
+                    r={5}
+                    fill={isEndReached ? "var(--accent)" : "var(--bg)"}
+                    stroke={isEndReached ? "var(--accent)" : "var(--border2)"}
+                    strokeWidth={2}
+                  />
+                  <text
+                    x={0}
+                    y={24}
+                    textAnchor="middle"
+                    fontSize={12}
+                    className={`font-sans font-semibold ${
+                      isEndReached ? "fill-accent" : "fill-muted"
+                    }`}
+                  >
+                    Mainnet ready
+                  </text>
+                </g>
+
+                {/* Live tip beacon moved strictly via ref */}
+                {!prefersReduced && (
+                  <circle
+                    ref={beaconRef}
+                    cx={0}
+                    cy={0}
+                    r={6}
+                    fill="var(--bg)"
+                    stroke="var(--accent)"
+                    strokeWidth={2.5}
+                  />
+                )}
+              </svg>
+            </div>
+          )}
+
+          {/* Mobile Vertical Track Line */}
           <div
             aria-hidden="true"
-            className="md:hidden absolute top-6 bottom-6 left-4 w-0.5 bg-border overflow-hidden pointer-events-none"
+            className="md:hidden absolute top-6 bottom-6 left-3 w-1 rounded-full bg-border overflow-hidden pointer-events-none"
           >
             <motion.div
               className="w-full h-full bg-accent origin-top"
@@ -169,11 +418,12 @@ export default function TracksShowcaseSection() {
             />
           </div>
 
-          {/* 8 Staggered Alternating Stops */}
-          <ol className="relative z-10 space-y-10 md:space-y-16">
+          {/* 8 Staggered Track Stops */}
+          <ol className="relative z-10 space-y-6 md:space-y-20">
             {tracks.map((track, idx) => {
               const isLeft = idx % 2 === 0;
               const isReached = idx <= activeIndex;
+              const isCurrent = idx === activeIndex;
               const isStart = idx === 0;
               const actualLessons = track.modules.reduce(
                 (sum, m) => sum + m.lessons.length,
@@ -186,19 +436,21 @@ export default function TracksShowcaseSection() {
                   ref={(el) => {
                     stopRefs.current[idx] = el;
                   }}
-                  className="relative grid grid-cols-1 md:grid-cols-12 items-center gap-6 pl-10 md:pl-0"
+                  className="relative grid grid-cols-1 md:grid-cols-12 items-center gap-4 md:gap-6 pl-8 sm:pl-10 md:pl-0"
                 >
-                  {/* Mobile Node Pin */}
+                  {/* Mobile 16px Node */}
                   <span
                     aria-hidden="true"
-                    className={`md:hidden absolute left-[9px] top-8 w-4 h-4 rounded-full border-2 transition-colors motion-reduce:transition-none ${
-                      isReached
-                        ? "bg-accent border-accent scale-110"
-                        : "bg-bg border-border2"
+                    className={`md:hidden absolute left-1.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 transition-colors motion-reduce:transition-none ${
+                      isCurrent
+                        ? "bg-accent border-bg ring-2 ring-accent"
+                        : isReached
+                          ? "bg-accent border-accent"
+                          : "bg-bg border-border2"
                     }`}
                   />
 
-                  {/* Opposite Giant Milestone Number (Desktop Left when Card is Right, and vice versa) */}
+                  {/* Opposite Giant Milepost (T0-T7) */}
                   <div
                     className={`hidden md:flex md:col-span-5 flex-col justify-center ${
                       isLeft
@@ -207,61 +459,62 @@ export default function TracksShowcaseSection() {
                     }`}
                   >
                     <motion.div
-                      initial={prefersReduced ? false : { opacity: 0, y: 20 }}
+                      initial={prefersReduced ? false : { opacity: 0, y: 16 }}
                       whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true, amount: 0.4 }}
+                      viewport={{ once: true, amount: 0.35 }}
                       transition={{
-                        duration: 0.5,
+                        duration: 0.45,
                         ease: [0.16, 1, 0.3, 1],
                       }}
-                      className="space-y-1 select-none"
+                      className="space-y-2 select-none"
                     >
                       <span
-                        className={`block font-display text-6xl lg:text-7xl font-bold tracking-tight tabular-nums leading-none transition-colors duration-300 motion-reduce:transition-none ${
-                          isReached ? "text-text" : "text-border2"
+                        aria-hidden="true"
+                        className={`block font-display text-7xl lg:text-8xl font-bold tracking-tight tabular-nums leading-none transition-colors duration-300 motion-reduce:transition-none ${
+                          isCurrent
+                            ? "text-accent"
+                            : isReached
+                              ? "text-text"
+                              : "text-border2"
                         }`}
                       >
-                        0{idx}
+                        {track.number}
                       </span>
-                      <span className="block font-sans text-sm font-semibold text-muted">
-                        {track.heroProject.name}
-                      </span>
-                      <span className="block font-mono text-xs text-muted tabular-nums">
+
+                      <p className="font-mono text-xs text-muted tabular-nums">
                         {track.modules.length} mod &middot; {actualLessons} lessons &middot; {track.estimatedHours}h
-                      </span>
+                      </p>
                     </motion.div>
                   </div>
 
-                  {/* Center Waypoint Pin on the Road */}
+                  {/* Center 16px Road Node */}
                   <div className="hidden md:flex md:order-2 md:col-span-2 justify-center items-center">
-                    <motion.div
-                      animate={
-                        prefersReduced
-                          ? undefined
-                          : { scale: isReached ? 1.15 : 1 }
-                      }
-                      transition={{ duration: 0.25 }}
-                      className={`w-11 h-11 rounded-full flex items-center justify-center font-mono text-xs font-bold tabular-nums border-2 transition-colors duration-300 motion-reduce:transition-none ${
-                        isReached
-                          ? "bg-accent border-accent text-white"
-                          : "bg-bg border-border2 text-muted"
+                    <div
+                      ref={(el) => {
+                        pinRefs.current[idx] = el;
+                      }}
+                      className={`w-4 h-4 rounded-full border-2 transition-colors duration-300 motion-reduce:transition-none ${
+                        isLeft ? "md:ml-10" : "md:mr-10"
+                      } ${
+                        isCurrent
+                          ? "bg-accent border-bg ring-4 ring-accent/25"
+                          : isReached
+                            ? "bg-accent border-accent"
+                            : "bg-bg border-border2"
                       }`}
-                    >
-                      {track.number}
-                    </motion.div>
+                    />
                   </div>
 
-                  {/* Track Card */}
+                  {/* Track Card (animates opacity and y only so layout box stays fixed) */}
                   <motion.div
-                    initial={
-                      prefersReduced
-                        ? false
-                        : { opacity: 0, x: isLeft ? -32 : 32, y: 12 }
-                    }
-                    whileInView={{ opacity: 1, x: 0, y: 0 }}
+                    ref={(el) => {
+                      cardRefs.current[idx] = el;
+                    }}
+                    initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+                    whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.25 }}
                     transition={{
-                      duration: 0.55,
+                      duration: 0.45,
                       ease: [0.16, 1, 0.3, 1],
                     }}
                     className={`md:col-span-5 ${
@@ -272,35 +525,29 @@ export default function TracksShowcaseSection() {
                       href={`/learn/${track.slug}`}
                       className={`group relative block rounded-2xl border p-6 sm:p-7 overflow-hidden transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         track.isSignature
-                          ? "border-2 border-accent bg-bg2"
-                          : isStart
-                            ? "border-border2 bg-bg2/60 hover:border-accent"
-                            : "border-border bg-bg hover:border-border2 hover:bg-bg2/50"
+                          ? isCurrent
+                            ? "border-2 border-accent bg-bg2"
+                            : "border-2 border-accent/70 bg-bg2 hover:border-accent"
+                          : isCurrent
+                            ? "border-2 border-accent bg-bg"
+                            : isStart
+                              ? "border-border2 bg-bg2/60 hover:border-accent"
+                              : "border-border bg-bg hover:border-border2 hover:bg-bg2/50"
                       }`}
                     >
-                      {/* Animated top border sheen on hover */}
                       <span
                         aria-hidden="true"
-                        className="absolute inset-x-0 top-0 h-1 origin-left scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-out motion-reduce:transition-none"
-                        style={{ backgroundColor: track.color }}
+                        className="absolute inset-x-0 top-0 h-1 bg-accent origin-left scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-out motion-reduce:transition-none"
                       />
 
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="font-mono text-xs font-semibold tabular-nums"
-                            style={{ color: track.color }}
-                          >
-                            Track {track.number}
+                      <div className={track.isSignature ? "space-y-5 py-2" : "space-y-4"}>
+                        <div className={`items-center justify-between gap-2 ${isStart || track.isSignature ? "flex" : "flex md:hidden"}`}>
+                          <span className="md:hidden font-mono text-xs font-semibold text-accent tabular-nums">
+                            {track.number}
                           </span>
-                          {isStart && (
+                          {(isStart || track.isSignature) && (
                             <span className="font-sans text-xs font-semibold text-accent">
-                              Start here, free
-                            </span>
-                          )}
-                          {track.isSignature && (
-                            <span className="font-sans text-xs font-semibold text-accent">
-                              Signature track
+                              {isStart ? "Start here, free" : "Signature track"}
                             </span>
                           )}
                         </div>
