@@ -14,12 +14,19 @@ export default function Nav() {
   const [isOpen, setIsOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
+  const [shortcutKey, setShortcutKey] = useState<"Ctrl K" | "⌘ K">("Ctrl K");
 
   useEffect(() => {
     const activeTheme =
       (document.documentElement.getAttribute("data-theme") as "light" | "dark") ||
       "dark";
     setTheme(activeTheme);
+    if (
+      typeof navigator !== "undefined" &&
+      /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+    ) {
+      setShortcutKey("⌘ K");
+    }
   }, []);
 
   useEffect(() => {
@@ -103,13 +110,15 @@ export default function Nav() {
             <button
               type="button"
               onClick={() => setIsSearchOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-bg2 border border-border text-muted hover:text-text hover:border-border2 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none px-3 h-9 text-sm font-sans transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
-              title="Search curriculum (Cmd + K)"
+              aria-label="Search curriculum"
+              className="group inline-flex items-center justify-between gap-4 rounded-xl bg-bg border border-border text-muted hover:text-text hover:border-border2 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none px-3 h-9 text-sm font-sans transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
             >
-              <Search className="h-3.5 w-3.5" />
-              <span>Search</span>
-              <kbd className="hidden lg:inline-block font-mono text-xs text-muted px-1 rounded bg-bg border border-border">
-                ⌘K
+              <span className="inline-flex items-center gap-2">
+                <Search className="h-3.5 w-3.5 text-muted group-hover:text-accent transition-colors motion-reduce:transition-none" />
+                <span>Search</span>
+              </span>
+              <kbd className="hidden lg:inline-flex items-center justify-center rounded-md bg-bg2 border border-border px-1.5 py-1 font-sans text-xs font-semibold leading-none text-muted tabular-nums">
+                {shortcutKey}
               </kbd>
             </button>
 
@@ -148,15 +157,26 @@ export default function Nav() {
             </Link>
           </div>
 
-          {/* Mobile Menu Toggle */}
-          <button
-            type="button"
-            onClick={() => setIsOpen(!isOpen)}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-border text-muted hover:bg-bg3 hover:text-text active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent md:hidden"
-            aria-label="Toggle navigation menu"
-          >
-            {isOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-          </button>
+          {/* Mobile Search & Menu Controls */}
+          <div className="flex items-center gap-2 md:hidden">
+            <button
+              type="button"
+              onClick={() => setIsSearchOpen(true)}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-bg text-muted hover:bg-bg2 hover:text-text active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+              aria-label="Search curriculum"
+            >
+              <Search className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsOpen(!isOpen)}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-bg text-muted hover:bg-bg2 hover:text-text active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+              aria-label="Toggle navigation menu"
+            >
+              {isOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
       </header>
 

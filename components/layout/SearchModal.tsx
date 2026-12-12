@@ -1,22 +1,21 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Search, X, BookOpen, CornerDownLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowUpRight, CornerDownLeft, Search, X } from "lucide-react";
 import { tracks } from "@/lib/curriculum";
+import { GLOSSARY_ENTRIES } from "@/lib/glossary";
 
 interface SearchResult {
-  trackSlug: string;
-  trackName: string;
-  trackNumber: string;
-  trackColor: string;
-  moduleNumber: string;
-  moduleName: string;
-  moduleSlug: string;
-  lessonSlug: string;
+  id: string;
+  kind: "Lesson" | "Glossary";
+  badge: string;
+  subBadge: string;
   title: string;
   description: string;
-  tags: string[];
+  href: string;
+  searchBlob: string;
 }
 
 export default function SearchModal({
@@ -26,66 +25,71 @@ export default function SearchModal({
   isOpen: boolean;
   onClose: () => void;
 }) {
+  const router = useRouter();
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsContainerRef = useRef<HTMLDivElement>(null);
 
-  // Flatten curriculum dataset for fast searching
-  const allLessons: SearchResult[] = React.useMemo(() => {
+  const allItems: SearchResult[] = useMemo(() => {
     const list: SearchResult[] = [];
+
     for (const track of tracks) {
       for (const mod of track.modules) {
         const mSlug = `module-${mod.number.split(".")[1]}`;
         for (const les of mod.lessons) {
+          const tags = (les.tags || []).join(" ");
           list.push({
-            trackSlug: track.slug,
-            trackName: track.name,
-            trackNumber: track.number,
-            trackColor: track.color,
-            moduleNumber: mod.number,
-            moduleName: mod.name,
-            moduleSlug: mSlug,
-            lessonSlug: les.slug,
+            id: `lesson-${track.slug}-${mSlug}-${les.slug}`,
+            kind: "Lesson",
+            badge: track.number,
+            subBadge: mod.number,
             title: les.title,
             description: les.description,
-            tags: les.tags || [],
+            href: `/learn/${track.slug}/${mSlug}/${les.slug}`,
+            searchBlob:
+              `${les.title} ${les.description} ${track.name} ${mod.name} ${tags}`.toLowerCase(),
           });
         }
       }
     }
+
+    for (const entry of GLOSSARY_ENTRIES) {
+      list.push({
+        id: `glossary-${entry.slug}`,
+        kind: "Glossary",
+        badge: "Glossary",
+        subBadge: entry.category,
+        title: entry.term,
+        description: entry.shortDef,
+        href: entry.lessonUrl,
+        searchBlob:
+          `${entry.term} ${entry.shortDef} ${entry.gotcha} ${entry.category}`.toLowerCase(),
+      });
+    }
+
     return list;
   }, []);
 
-  // Filter lessons based on search query
-  const filteredResults = React.useMemo(() => {
-    if (!query.trim()) return allLessons.slice(0, 8); // Default recommendations
-    const q = query.toLowerCase().trim();
-    return allLessons.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.tags.some((t) => t.toLowerCase().includes(q)) ||
-        item.trackName.toLowerCase().includes(q) ||
-        item.moduleName.toLowerCase().includes(q)
-    ).slice(0, 15);
-  }, [query, allLessons]);
+  const filteredResults = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return allItems.slice(0, 8);
+    return allItems.filter((item) => item.searchBlob.includes(q)).slice(0, 14);
+  }, [query, allItems]);
 
-  // Focus input on open
   useEffect(() => {
     if (isOpen) {
       setQuery("");
       setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
+      const timer = setTimeout(() => inputRef.current?.focus(), 30);
+      return () => clearTimeout(timer);
     }
   }, [isOpen]);
 
-  // Reset selected index when results change
   useEffect(() => {
     setSelectedIndex(0);
   }, [filteredResults]);
 
-  // Keyboard navigation within modal
   useEffect(() => {
     if (!isOpen) return;
 
@@ -96,155 +100,170 @@ export default function SearchModal({
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         setSelectedIndex((prev) =>
-          prev < filteredResults.length - 1 ? prev + 1 : 0
+          filteredResults.length > 0 && prev < filteredResults.length - 1
+            ? prev + 1
+            : 0
         );
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         setSelectedIndex((prev) =>
-          prev > 0 ? prev - 1 : filteredResults.length - 1
+          filteredResults.length > 0 && prev > 0
+            ? prev - 1
+            : Math.max(0, filteredResults.length - 1)
         );
       } else if (e.key === "Enter" && filteredResults[selectedIndex]) {
         e.preventDefault();
         const target = filteredResults[selectedIndex];
-        window.location.href = `/learn/${target.trackSlug}/${target.moduleSlug}/${target.lessonSlug}`;
         onClose();
+        router.push(target.href);
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, filteredResults, selectedIndex, onClose]);
+  }, [isOpen, filteredResults, selectedIndex, onClose, router]);
 
-  // Auto scroll selected item into view
   useEffect(() => {
-    if (resultsContainerRef.current) {
-      const selectedEl = resultsContainerRef.current.children[selectedIndex] as HTMLElement;
-      if (selectedEl) {
-        selectedEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }
-    }
+    const container = resultsContainerRef.current;
+    if (!container) return;
+    const selectedEl = container.children[selectedIndex] as
+      | HTMLElement
+      | undefined;
+    selectedEl?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [selectedIndex]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-      <div 
-        className="fixed inset-0" 
-        onClick={onClose} 
-        aria-hidden="true" 
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 bg-black/50"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Search curriculum and glossary"
+    >
+      <button
+        type="button"
+        onClick={onClose}
+        tabIndex={-1}
+        aria-label="Close search modal"
+        className="fixed inset-0 w-full h-full cursor-default focus:outline-none"
       />
 
-      <div className="relative w-full max-w-2xl bg-bg border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] z-10">
-        
+      <div className="relative z-10 w-full max-w-2xl bg-bg border border-border rounded-2xl overflow-hidden flex flex-col max-h-[78vh]">
         {/* Search Input Bar */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-border bg-bg2/50">
-          <Search className="h-5 w-5 text-muted shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-border bg-bg2">
+          <Search className="h-4 w-4 text-accent shrink-0" />
+          <label htmlFor="modal-search-input" className="sr-only">
+            Search lessons, tracks, and Web3 terms
+          </label>
           <input
+            id="modal-search-input"
+            aria-label="Search lessons, tracks, and Web3 terms"
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search lessons, tracks, topics (e.g. reentrancy, ERC-4337, gas)..."
-            className="flex-1 bg-transparent text-text placeholder:text-muted/60 text-sm font-sans outline-none"
+            placeholder="Search lessons, ERC-4337, Circom, gas, opcodes..."
+            className="flex-1 min-w-0 bg-transparent text-text placeholder:text-muted text-sm sm:text-base font-sans outline-none"
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery("")}
-              className="p-1 text-dim hover:text-text rounded"
+              aria-label="Clear search query"
+              className="p-1.5 rounded-lg text-muted hover:text-text hover:bg-bg3 active:scale-[0.96] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
           )}
-          <kbd className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 font-mono text-[10px] text-muted border border-border rounded bg-bg3">
-            ESC
-          </kbd>
+          <button
+            type="button"
+            onClick={onClose}
+            className="hidden sm:inline-flex items-center px-2 py-1 font-mono text-xs font-semibold text-muted hover:text-text border border-border rounded-lg bg-bg active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+          >
+            Esc
+          </button>
         </div>
 
-        {/* Search Results List */}
-        <div 
+        {/* Results */}
+        <div
           ref={resultsContainerRef}
-          className="flex-1 overflow-y-auto p-2 space-y-1 divide-y divide-border/20"
+          className="flex-1 overflow-y-auto divide-y divide-border"
         >
           {filteredResults.length === 0 ? (
-            <div className="p-8 text-center space-y-2">
-              <BookOpen className="h-8 w-8 text-dim mx-auto" />
-              <p className="text-sm font-semibold text-text">No matching lessons found</p>
-              <p className="text-xs text-muted">Try searching for terms like &quot;solidity&quot;, &quot;redis&quot;, or &quot;zk proof&quot;</p>
+            <div className="p-10 text-center space-y-2">
+              <p className="font-display text-base font-semibold text-text">
+                No matching lessons or terms
+              </p>
+              <p className="text-sm text-muted">
+                Try searching for solidity, paymaster, circom, or calldata.
+              </p>
             </div>
           ) : (
             filteredResults.map((item, idx) => {
               const isSelected = idx === selectedIndex;
-              const lessonUrl = `/learn/${item.trackSlug}/${item.moduleSlug}/${item.lessonSlug}`;
 
               return (
                 <Link
-                  key={`${item.trackSlug}-${item.moduleSlug}-${item.lessonSlug}`}
-                  href={lessonUrl}
+                  key={item.id}
+                  href={item.href}
                   onClick={onClose}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`block p-3 rounded-xl transition-colors text-left ${
+                  className={`flex items-start justify-between gap-4 px-5 py-4 border-l-2 transition-colors motion-reduce:transition-none text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
                     isSelected
-                      ? "bg-accent/10 border-accent/30"
-                      : "hover:bg-bg3/60"
+                      ? "bg-bg2 border-accent"
+                      : "bg-bg border-transparent hover:bg-bg2/60"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 font-mono text-xs tabular-nums">
                       <span
-                        className="font-bold px-1.5 py-0.2 rounded"
-                        style={{
-                          color: item.trackColor,
-                          backgroundColor: `${item.trackColor}15`,
-                        }}
+                        className={`font-semibold ${
+                          isSelected ? "text-accent" : "text-muted"
+                        }`}
                       >
-                        {item.trackNumber}
+                        {item.badge}
                       </span>
-                      <span className="text-dim">/</span>
-                      <span className="text-muted">{item.moduleNumber}</span>
+                      <span className="text-border3">&middot;</span>
+                      <span className="text-muted truncate">
+                        {item.subBadge}
+                      </span>
                     </div>
 
-                    {isSelected && (
-                      <span className="hidden sm:flex items-center gap-1 font-mono text-[9px] text-accent font-semibold">
-                        <span>Select</span>
-                        <CornerDownLeft className="h-3 w-3" />
-                      </span>
+                    <div className="font-sans text-sm sm:text-base font-semibold text-text">
+                      {item.title}
+                    </div>
+
+                    <p className="text-sm text-muted line-clamp-1">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  <span className="pt-1 shrink-0 text-muted">
+                    {isSelected ? (
+                      <CornerDownLeft className="h-4 w-4 text-accent" />
+                    ) : (
+                      <ArrowUpRight className="h-4 w-4" />
                     )}
-                  </div>
-
-                  <h5 className="text-sm font-bold text-text tracking-tight mb-1">
-                    {item.title}
-                  </h5>
-
-                  <p className="text-xs text-muted line-clamp-1 mb-2">
-                    {item.description}
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {item.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="font-mono text-[9px] text-dim bg-bg3 px-1.5 py-0.5 rounded border border-border/40"
-                      >
-                        #{tag}
-                      </span>
-                    ))}
-                  </div>
+                  </span>
                 </Link>
               );
             })
           )}
         </div>
 
-        {/* Footer shortcuts helper */}
-        <div className="px-4 py-2 border-t border-border bg-bg2/40 flex items-center justify-between text-[11px] font-mono text-muted">
-          <div className="flex items-center gap-3">
-            <span><kbd className="px-1.5 py-0.5 border border-border rounded bg-bg3">↑</kbd> <kbd className="px-1.5 py-0.5 border border-border rounded bg-bg3">↓</kbd> Navigate</span>
-            <span><kbd className="px-1.5 py-0.5 border border-border rounded bg-bg3">↵</kbd> Open</span>
+        {/* Footer */}
+        <div className="px-5 py-3 border-t border-border bg-bg2 flex items-center justify-between text-xs font-sans text-muted tabular-nums">
+          <div className="hidden sm:flex items-center gap-4">
+            <span>Up/Down to move</span>
+            <span>Enter to open</span>
+            <span>Esc to close</span>
           </div>
-          <span>{filteredResults.length} lessons</span>
+          <span>
+            {filteredResults.length}{" "}
+            {filteredResults.length === 1 ? "result" : "results"}
+          </span>
         </div>
-
       </div>
     </div>
   );
