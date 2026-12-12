@@ -13,17 +13,29 @@ tags: ["zk", "r1cs", "security", "mistake"]
 hasDiagram: true
 hasMistake: true
 hasProject: false
+realProjectSource: "ZKredential — MIT Velora 1.0 hackathon top-15 finalist"
+heroProjectContribution: "Circuit security rule that prevents forged credential proofs in ZKredential."
 ---
 
-The #1 catastrophic bug in real-world ZK circuits is an **under-constrained circuit**: the witness generator computes the right value, but the <GlossaryTerm term="r1cs">R1CS</GlossaryTerm> constraints never actually force the prover to use it.
+# Breaking Under-Constrained ZK Circuits
 
-## Interactive R1CS Constraint Lab
+When I was reviewing an early Circom helper that Tejas generated with an AI assistant for **ZKredential**, everything compiled cleanly and all the happy-path unit tests passed. Then we audited the `.circom` file line by line and realized a single `<--` operator had quietly turned our entire credential check into a toy: **anyone could forge a valid proof with a fake CGPA.**
+
+The #1 catastrophic bug in real-world ZK circuits is an **under-constrained circuit**: the witness generator computes the right value for honest users, but the <GlossaryTerm term="r1cs">R1CS</GlossaryTerm> constraints never actually force a malicious prover to obey the math.
+
+## 1. Interactive R1CS Constraint Lab
 
 Toggle between a **Safe (`<==`)** constraint and an **Under-Constrained (`<--`)** assignment below to see how a malicious prover can forge a witness that still passes verification.
 
 <ZKConstraintVisualizer />
 
-## The Fatal Difference: `<--` vs `<==`
+## 2. The Fatal Difference: `<--` vs `<==`
+
+In Circom, **witness generation** (computing intermediate values) and **constraint checking** (enforcing R1CS equations) are two completely separate steps:
+
+- `<--` **ONLY** tells the C++/WASM witness calculator how an *honest* prover fills in signal values. It adds **zero** equations to the `.r1cs` file.
+- `===` **ONLY** adds an algebraic equation (`A * B = C`) to the `.r1cs` verifier circuit.
+- `<==` does **both** at once: it assigns the signal AND creates the R1CS constraint.
 
 ```circom
 // VULNERABLE: computes inv, but never constrains inv * in === 1
@@ -44,6 +56,88 @@ template SafeInverse() {
 }
 ```
 
-<MistakeCallout title="Silent Proof Forgery">
-A `<--` assignment only tells `snarkjs` how an *honest* prover fills the witness array. A malicious prover can edit the witness JSON directly with **any** number—and if `===` is missing, the Groth16 verifier on-chain will still return `true`!
+Wait—why did `SafeInverse` still use `<--`? Because **division (`1 / in`) and ternary operators (`?:`) are non-quadratic**, so Circom cannot put them inside `<==` directly. You *must* compute the hint with `<--`, and then immediately lock it down with quadratic `===` equations.
+
+<MistakeCallout>
+  **Silent Proof Forgery:** A `<--` assignment only tells `snarkjs` how an *honest* prover fills the witness array. A malicious prover can bypass your WASM file, edit `witness.json` directly with **any** number—say `out = 999`—and if `===` is missing, the Groth16 verifier on-chain will still return `true`!
 </MistakeCallout>
+
+## 3. Hidden Range-Check Traps (Field Wrap-Around)
+
+Another subtle under-constrained bug happens with comparisons. Every signal in Circom lives in a 254-bit prime field `F_p`, not a 64-bit integer. If you forget to constrain bit widths (`Num2Bits(16)`) before comparing `cgpa >= minimumCgpa`, a prover can pass a negative-equivalent field element (`p - 1`) that wraps around and fools arithmetic checks.
+
+<RealityCheck>
+  When an AI coding agent writes Circom circuits, it loves using `<--` for division, modulo, or bit extraction (`(in >> i) & 1`) and frequently forgets the matching `===` constraints. Never ship a circuit without checking every single `<--` line and verifying `circom --inspect` reports zero unconstrained signals.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Audit a Circom Circuit for Under-Constrained Signals"
+  prompt="Inspect this Circom 2.1 circuit [paste code]. List every signal assigned with `<--` or `-->`, verify whether subsequent `===` constraints uniquely determine its value for ALL field elements, check that bit-width range checks (`Num2Bits` / `LessThan`) bound inputs against prime-field wrap-around, and rewrite any unsafe `<--` into `<==` or properly constrained inverse/binary checks."
+  watchFor={[
+    "Every `<--` (for division, modulo, or bit extraction) MUST be paired with `===` constraints (including `b * (b - 1) === 0` for bits).",
+    "Run `circom circuit.circom --r1cs --inspect` to catch unused or unconstrained signals automatically."
+  ]}
+  deployChecks={[
+    "Write a negative test that tampers with witness values manually and asserts `groth16.verify` returns `false`.",
+    "Never deploy a `Verifier.sol` without auditing all custom templates that use `<--`."
+  ]}
+/>
+
+<LessonChallenge id="under-constrained-audit">
+Suppose Manas writes `isZero <-- (in == 0 ? 1 : 0);` and adds `in * isZero === 0;` without adding `(1 - isZero) * inv === in`. If `in = 0`, can a malicious prover forge `isZero = 0` and still satisfy `in * isZero === 0`?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-5/module-1/under-constrained-circuits"
+  title="Module 1 Mastery Check: ZK Foundations"
+  scope="module"
+  trackSlug="track-5"
+  moduleSlug="module-1"
+  lessonSlug="under-constrained-circuits"
+  questions={[
+    {
+      question: "In Circom, what does the `<--` operator actually add to the compiled `.r1cs` constraint file?",
+      options: [
+        "One quadratic R1CS constraint",
+        "Zero constraints—it only instructs the witness calculator how an honest prover computes the value",
+        "A Solidity require() check inside Verifier.sol"
+      ],
+      correctIndex: 1,
+      explanation: "`<--` only affects witness generation. A malicious prover can replace the witness with arbitrary values unless `===` constraints bind it.",
+      topic: "Under-Constrained Circuits"
+    },
+    {
+      question: "When must you legitimately use `<--` followed by `===` instead of `<==`?",
+      options: [
+        "Whenever computing non-quadratic operations like `1 / x` (division) or bit shifts before constraining them quadratically",
+        "For all additions like `c <== a + b`",
+        "Never—`<--` is completely banned in Circom 2.1"
+      ],
+      correctIndex: 0,
+      explanation: "R1CS only accepts quadratic equations (`A * B = C`). Non-quadratic hints like `1 / x` use `<--` for witness calculation, immediately followed by `x * out === 1`.",
+      topic: "R1CS Constraint Rules"
+    },
+    {
+      question: "Which Circom CLI flag helps catch unconstrained signals and missing constraints before you export `Verifier.sol`?",
+      options: [
+        "`circom circuit.circom --inspect`",
+        "`circom circuit.circom --skip-r1cs`",
+        "`snarkjs zkey export --unsafe`"
+      ],
+      correctIndex: 0,
+      explanation: "The `--inspect` flag analyzes your compiled circuit and warns about signals that are assigned without participating in R1CS constraints.",
+      topic: "Prompting & Circuit Audits"
+    },
+    {
+      question: "Why can't unsalted `keccak256(cgpa)` protect student privacy on-chain?",
+      options: [
+        "CGPA values have tiny entropy (~1,000 values), so anyone can hash all possible CGPAs and match the public commitment",
+        "Keccak-256 outputs are reversible with a private key",
+        "Polygon reveals function arguments only for keccak hashes"
+      ],
+      correctIndex: 0,
+      explanation: "Small-domain values are trivially brute-forced unless combined with a high-entropy private salt inside a ZK commitment.",
+      topic: "On-Chain Privacy"
+    }
+  ]}
+/>

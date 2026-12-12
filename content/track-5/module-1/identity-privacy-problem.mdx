@@ -1,0 +1,139 @@
+---
+title: "Why privacy matters in on-chain identity"
+description: "Public ledgers vs credential privacy. Selective disclosures and why naïve hashes leak user data."
+track: 5
+trackName: "Zero Knowledge & Privacy Engineering"
+trackColor: "#ec4899"
+module: 1
+moduleName: "ZK Foundations"
+lesson: 2
+difficulty: "intermediate"
+estimatedMinutes: 10
+tags: ["identity", "privacy", "zkredential"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: "ZKredential — MIT Velora 1.0 hackathon top-15 finalist"
+heroProjectContribution: "Explains the selective disclosure privacy problem that motivated ZKredential's architecture."
+---
+
+# Why Privacy Matters in On-Chain Identity
+
+Blockchains are **forever public read-only billboards**. Every call, event, and storage slot you write to Polygon or Ethereum today can be scraped by anyone—recruiters, advertisers, hackers, or AI crawlers—ten years from now.
+
+When we started designing **ZKredential**, Sakshi asked a seemingly clever question: *"Why not just store `keccak256("Esha|8.50|CS")` on-chain so nobody can read her CGPA?"* That single assumption is one of the most dangerous privacy traps in Web3.
+
+---
+
+### 1. Why Naïve On-Chain Hashes Leak Everything
+
+A hash without high-entropy salt is **not private** when the input domain is small or predictable.
+
+- **Small Input Space:** A university CGPA only has ~1,000 possible values (`0.00` to `10.00`). Student IDs follow predictable formats (`2024CS001` to `2024CS999`).
+- **Rainbow Table Attack:** An attacker runs a 5-line Node script hashing every `(studentId, cgpa, degreeCode)` combination in 200 milliseconds and compares it against the public on-chain event log.
+- **Permanent Wallet Doxxing:** Once your `0x` address is tied to your legal identity or university degree, anyone watching that wallet knows your net worth, salary, DeFi positions, and voting history forever.
+
+<MistakeCallout>
+  **The Unsalted Hash Leak:** Never publish `keccak256(abi.encodePacked(nationalId))` or `keccak256(abi.encodePacked(studentId, cgpa))` on-chain without a secret high-entropy salt. Anyone with a laptop can brute-force low-entropy PII in seconds and permanently link it to your wallet address.
+</MistakeCallout>
+
+---
+
+### 2. Full Disclosure vs. Selective Disclosure
+
+Consider a real hiring portal run by Manas, who requires candidates to have `CGPA >= 7.5` and an active Computer Science degree:
+
+| Approach | What Manas Learns | What Public Chain Sees | Risk Level |
+| :--- | :--- | :--- | :--- |
+| **Plaintext JSON on IPFS** | Exact CGPA (`8.84`), Name, Roll No. | Full transcript forever | **Critical** |
+| **Unsalted Hash On-Chain** | Exact values after 0.2s brute force | Linkable hash + wallet | **High** |
+| **ZK Selective Disclosure** | Only boolean: `CGPA >= 7.5` is `true` | ~200-byte proof + public commitment | **Minimal** |
+
+With **selective disclosure** in ZKredential:
+1. The university signs or commits to a salted credential hash `Poseidon(studentId, cgpa, degreeCode, secretSalt)`.
+2. Esha keeps `cgpa`, `studentId`, and `secretSalt` strictly inside her browser.
+3. She generates a proof stating: *"I know private fields matching the issuer's valid commitment, AND `cgpa >= 750`."*
+4. Manas's smart contract verifies the proof and issues a non-transferable badge—without ever seeing `8.84` or her roll number.
+
+---
+
+### 3. Nullifiers: Preventing Proof Reuse Without Identity Leaks
+
+If Esha proves she is an eligible graduate to claim a one-time scholarship or vote in a student DAO, how do you stop her from submitting the same valid proof from five fresh wallets—without knowing *which* student she is?
+
+You compute a deterministic **nullifier** inside the circuit:
+
+```circom
+// Deterministic per-action tag, unlinkable to Esha's identity
+component nullifierHash = Poseidon(2);
+nullifierHash.inputs[0] <== secretTrapdoor;
+nullifierHash.inputs[1] <== externalActionId; // e.g., electionId or scholarshipId
+nullifier <== nullifierHash.out;
+```
+
+The smart contract stores `usedNullifiers[nullifier] = true`. If Esha tries to claim twice, the contract rejects the duplicate nullifier—while still having zero idea which student generated it.
+
+<RealityCheck>
+  Privacy is only as strong as your weakest link: **wallet address correlation**. If Atharva proves a credential privately using ZK, but submits the proof transaction from `atharva.eth`—which also holds his ENS name and Coinbase withdrawals—observers still link the proof to Atharva. Use a relayer or sponsored Account Abstraction paymaster to break sender linkage.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Audit a Credential Schema for PII Leaks with AI"
+  prompt="Review this identity verification design [paste schema/contract]. Identify every field that can be brute-forced from low entropy (dates of birth, GPAs, roll numbers, phone numbers), add a 256-bit private salt to the Poseidon commitment, and add a scoped nullifier `Poseidon(secretKey, actionId)` so proofs cannot be replayed across wallets."
+  watchFor={[
+    "Ensure the AI keeps the secret salt strictly as a private signal (`signal input salt;`) and never emits it in Solidity events.",
+    "Check that the nullifier includes an `actionId` or `scope` so using a credential in App A doesn't invalidate it in App B."
+  ]}
+  deployChecks={[
+    "Verify zero PII strings or unsalted hashes appear in contract storage or event logs.",
+    "Test double-claim rejection with the same nullifier in Foundry before testnet deploy."
+  ]}
+/>
+
+<LessonChallenge id="identity-privacy-nullifier">
+Why does adding `secretSalt` stop a rainbow-table brute-force attack on a public CGPA commitment—and why must the salt live in the student's browser rather than on-chain?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-5/module-1/identity-privacy-problem"
+  title="Chapter Check: On-Chain Identity Privacy"
+  scope="chapter"
+  trackSlug="track-5"
+  moduleSlug="module-1"
+  lessonSlug="identity-privacy-problem"
+  questions={[
+    {
+      question: "Radhika stores `keccak256(abi.encodePacked(studentId, cgpa))` directly on-chain with no salt. Why is this still a privacy leak?",
+      options: [
+        "Keccak-256 is broken for all inputs",
+        "Student IDs and GPAs have low entropy, so anyone can brute-force all combinations in milliseconds and match the public hash",
+        "Solidity automatically decrypts hashes in block explorers"
+      ],
+      correctIndex: 1,
+      explanation: "Low-entropy inputs (like 0.00–10.00 GPAs and sequential roll numbers) are trivial to dictionary-hash and reverse against public logs.",
+      topic: "Credential Privacy Leaks"
+    },
+    {
+      question: "What problem does a ZK `nullifier` solve in an anonymous voting or scholarship claim system?",
+      options: [
+        "It speeds up IPFS pinning",
+        "It prevents the same user from claiming twice without revealing which user claimed",
+        "It replaces the Groth16 trusted setup"
+      ],
+      correctIndex: 1,
+      explanation: "A nullifier is a deterministic hash of a private secret and an action ID—unique per user per action, so contracts block double claims while preserving anonymity.",
+      topic: "Selective Disclosure & Nullifiers"
+    },
+    {
+      question: "Even with a perfect ZK proof, how can Tejas accidentally dox himself when submitting the proof on-chain?",
+      options: [
+        "By submitting the transaction directly from his public ENS wallet (`tejas.eth`) instead of using a relayer or Paymaster",
+        "By using Poseidon instead of SHA-256",
+        "By keeping his private inputs in browser memory"
+      ],
+      correctIndex: 0,
+      explanation: "On-chain `msg.sender` metadata leaks identity if the caller's EOA is already linked to their real-world identity. Relayers or ERC-4337 Paymasters break that link.",
+      topic: "Metadata & Relayer Privacy"
+    }
+  ]}
+/>
