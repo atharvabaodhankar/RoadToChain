@@ -17,34 +17,100 @@ hasProject: false
 
 # Invisible Wallets & Term Hiding
 
-Mainstream users do not care about the underlying technology stack of your application. When they use a Web2 app, they don't see buttons like `WRITE_TO_POSTGRESQL` or `INSERT_ROW_IN_REDIS`. They see `Save` and `Publish`.
+Here is a gut check I used on every single screen of Socio3 V2: **Would a non-crypto friend understand this button without asking me what it means?**
 
-In early Web3, we failed this copywriting check. We put technical details directly on our buttons.
+Web2 apps never show buttons labeled `INSERT INTO POSTGRES_POSTS` or `ROTATE_JWT_SESSION`. They say **Post**, **Like**, and **Save**. Early Web3 apps failed this test completely by printing backend implementation jargon onto every button.
 
 ---
 
-### 1. The Copywriting Shift
+### 1. The Copywriting Translation Table
 
-To make wallets "invisible," we must translate cryptographic actions into standard web interactions:
+Making wallets "invisible" is half infrastructure (Privy + Pimlico) and half **product copywriting**:
 
-| Cryptographic Operation | Traditional Web3 Copy | Modern Web3 Copy |
+| Underlying Action | Jargon-Heavy Web3 Copy | Consumer-Ready Copy |
 | :--- | :--- | :--- |
-| Deploy User Wallet | `Initialize Smart Wallet` | `Creating Profile...` |
+| Deploy Smart Account | `Initialize Smart Wallet` | `Setting up your profile...` |
 | ERC-20 Token Transfer | `Send 10 USDC` | `Pay $10` |
-| ERC-721 Token Mint | `Mint NFT` | `Save Digital Collectible` |
-| Contract Write call | `Sign hex signature` | `Like` / `Publish` / `Follow` |
-| RPC Connection error | `RPC error -32000` | `Poor network connection` |
+| ERC-721 Token Mint | `Mint NFT` | `Save Collectible` / `Claim Pass` |
+| Contract Write Call | `Sign Hex UserOp` | `Like` / `Publish` / `Follow` |
+| Bundler / RPC Failure | `RPC Error -32000 (AA25)` | `Could not save right now—tap to retry` |
 
-By changing the copywriting, you lower the cognitive load on the user. They interact with your app using terms they already understand from platforms like Instagram or Twitter.
+<LessonImage
+  src="/images/chapters/smart-account-aa.jpg"
+  alt="Invisible Smart Account UX hiding cryptographic jargon behind familiar consumer buttons"
+  caption="Great consumer Web3 UX keeps the cryptographic guarantees underneath while presenting clean, familiar product language on the surface."
+/>
 
 ---
 
-### 2. The Invisible Signing Sandbox
+### 2. Optimistic UI + Invisible Error Recovery
 
-In Socio3 V2:
-* When a user upvotes, they tap a thumbs-up icon.
-* The button changes state immediately to indicate success.
-* In the background, the app signs the `UserOperation` using the embedded session key and pushes it to the bundler.
-* If the transaction fails on-chain, the frontend UI reverts the button state gracefully and shows a standard error banner.
+In Socio3 V2, when Esha taps the heart icon to like a post:
+1. **Instant UI feedback:** The heart turns amber immediately (optimistic update)—no 3-second spinner blocking her thumb.
+2. **Background UserOp:** Her session key signs the `UserOperation`, routes it through our JWT-gated Paymaster proxy, and sends it to Pimlico's bundler.
+3. **Graceful rollback:** Only if the UserOp actually reverts or times out do we roll back the heart state and show a plain-English retry toast (never dumping raw `0x` revert bytes in a user modal).
 
-The user experiences a responsive Web2 platform, despite the app executing transactions on a decentralized ledger.
+<RealityCheck>
+  **Keep "Web3 Escape Hatches" Tucked Inside Settings:** Hiding jargon on the main feed does NOT mean hiding custody from users who want it. Put "View On-Chain Address", "Export Recovery Key", and explorer links cleanly inside **Account Settings -> Security**, out of the main consumer path.
+</RealityCheck>
+
+<MistakeCallout>
+  **Don't Leak Raw `AAxx` or Hex Reverts to Users:** In an early build, a Pimlico rate-limit error rendered raw JSON-RPC stack traces directly inside a toast notification. Log the full `userOpHash`, `AAxx` code, and revert trace to your server telemetry/Sentry—and show Manas a clean `"Something went wrong—please try again"` button.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Audit UI Copy & Add Optimistic UserOp Rollback With AI"
+  prompt="Scan our React UI components for raw Web3 jargon ('Sign Transaction', 'UserOperation', 'Gas Sponsor', 'RPC Error', raw `0x` errors in user-facing toasts) and rewrite them into clean consumer copy. Wrap our Like button mutation in an optimistic state pattern that updates immediately, submits the UserOperation in the background, logs technical AA errors to console/monitoring, and rolls back cleanly on failure."
+  watchFor={[
+    "Make sure Cursor, Claude Code, Antigravity, or Kiro keeps a dedicated 'Wallet & Explorer Details' section inside Settings so transparency and self-custody remain accessible.",
+    "Verify optimistic UI rollback handles rapid re-toggles or failed Paymaster calls without leaving the UI out of sync with on-chain state."
+  ]}
+  deployChecks={[
+    "Walk through every user screen as a non-crypto tester and verify zero raw `AAxx` codes, gas unit strings, or hex calldata appear in normal flows.",
+    "Simulate a failing `/api/paymaster` response (`500`) and confirm the UI rolls back smoothly with a friendly retry message."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-5/invisible-wallets"
+  title="Chapter Check: Invisible Wallets & Consumer Copy"
+  scope="chapter"
+  trackSlug="track-4"
+  moduleSlug="module-5"
+  lessonSlug="invisible-wallets"
+  questions={[
+    {
+      question: "When a Pimlico UserOperation fails with `AA25 invalid account nonce`, what should the consumer UI show?",
+      options: [
+        "The raw JSON-RPC stack trace and hex `callData`",
+        "A clean human-readable retry prompt, while logging the `AA25` code and `userOpHash` to developer telemetry",
+        "A prompt asking the user to manually increment their nonce in MetaMask"
+      ],
+      correctIndex: 1,
+      explanation: "Keep technical AA error codes in developer logs/monitoring and show clear, actionable recovery copy to end users.",
+      topic: "Error UX & Telemetry"
+    },
+    {
+      question: "How does Optimistic UI make a Smart Account 'Like' action feel as fast as Instagram?",
+      options: [
+        "It skips putting the like on-chain completely",
+        "It reduces Ethereum block time to 1 millisecond",
+        "It updates the UI immediately while signing and bundling the UserOperation in the background, rolling back only if execution fails"
+      ],
+      correctIndex: 2,
+      explanation: "Optimistic updates hide the 1–3 second L2 confirmation window while keeping on-chain state truthful via rollback on failure.",
+      topic: "Optimistic UI Pattern"
+    },
+    {
+      question: "If you ask Antigravity or Cursor to 'hide all wallet details everywhere', what important principle should you still preserve in Settings?",
+      options: [
+        "Keep an optional Settings panel where users can view their address, explorer link, or backup/export recovery options",
+        "Put a mandatory 12-word seed quiz on login",
+        "Display raw `paymasterAndData` bytes on every post"
+      ],
+      correctIndex: 0,
+      explanation: "Consumer flows should stay jargon-free, while advanced users should still be able to inspect their address, verify on-chain receipts, or manage recovery in Settings.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

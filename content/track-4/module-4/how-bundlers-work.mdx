@@ -17,31 +17,32 @@ hasProject: false
 
 # How Bundlers Work
 
-The **Bundler** is the primary driver of the ERC-4337 transaction engine. It bridges the gap between off-chain UserOperations and on-chain EVM transactions.
+Once a UserOperation is built and sponsored, how does it actually land inside a block on Base or Polygon? Ethereum validators only process standard EOA transactions—they don't natively run an ERC-4337 mempool.
+
+The **Bundler** is the bridge between the off-chain UserOperation world and the on-chain EVM.
 
 ---
 
 ### 1. The Alternative Mempool (Alt-Mempool)
 
-Standard Ethereum mempools only hold standard transactions signed by EOAs.
-To prevent spamming the L1 network, ERC-4337 defines a decentralized network of Bundlers that share an **Alternative Mempool (Alt-Mempool)**.
+Standard mempools only accept RLP-signed EOA transactions. To keep UserOperations from crashing or spamming regular nodes, ERC-4337 defines a separate **Alt-Mempool**:
 
-1. The client broadcasts the `UserOperation` to a bundler node via the `eth_sendUserOperation` RPC method.
-2. The receiving bundler validates the UserOp locally (verifying the signature and checking if the wallet or Paymaster has deposited gas).
-3. If valid, the bundler propagates the UserOp to other bundler nodes in the alt-mempool.
+1. Your React app (or backend proxy) sends the signed `UserOperation` to a bundler via `eth_sendUserOperation`.
+2. The bundler runs strict **ERC-4337 validation rules** locally via `simulateValidation`—checking signature validity, gas deposits, and banned opcodes (like reading unpredictable `block.timestamp` or external storage during `validateUserOp` so a UserOp can't magically pass simulation and then revert on-chain!).
+3. Valid UserOps enter the bundler's queue (and are gossiped across public alt-mempool peers).
 
 ---
 
-### 2. Bundling and Execution
+### 2. Packing `UserOperation[]` into `EntryPoint.handleOps()`
 
-The bundler is a standard EOA account on the target blockchain network. At regular intervals or when its local queue reaches a threshold, the bundler packages the UserOperations:
+Under the hood, a bundler is just a fast backend worker controlling a funded EOA on the target chain. Every block (or batch interval):
 
-1. **Aggregation:** The bundler aggregates multiple UserOps into an array.
-2. **Transaction Construction:** The bundler constructs a standard EVM transaction that targets the `EntryPoint` smart contract:
-   * **Target:** `EntryPointAddress`
+1. **Aggregation:** It collects valid UserOps from its queue into an array `[userOp1, userOp2, userOp3]`.
+2. **EVM Transaction:** It signs one normal EVM transaction calling:
+   * **To:** `EntryPoint` singleton contract
    * **Value:** `0`
-   * **Data:** A call to `entryPoint.handleOps(UserOperation[] ops, address beneficiary)`
-3. **Submission:** The bundler signs the transaction with its own EOA private key and broadcasts it to the standard blockchain mempool.
+   * **Data:** `entryPoint.handleOps(ops, bundlerBeneficiaryAddress)`
+3. **Broadcast:** The bundler pays the L1/L2 gas from its own EOA and broadcasts the transaction to the regular block builder / sequencer.
 
 ```
 +-------------------------------------------------------------+
@@ -61,13 +62,75 @@ The bundler is a standard EOA account on the target blockchain network. At regul
 
 ---
 
-### 3. Bundler Economics
+### 3. How Bundlers Make Money (And Why Simulation Rules Are Strict)
 
-Why do bundlers perform this service? Running node infrastructure and submitting transactions costs gas.
+Running bundler infrastructure and fronting ETH/POL for `handleOps` costs real money. Bundlers earn a margin via `preVerificationGas` and `maxPriorityFeePerGas`:
 
-Bundlers make a profit through a gas markup system:
-* Each `UserOperation` specifies a `preVerificationGas` and `maxPriorityFeePerGas` (the tip).
-* The EntryPoint contract calculates the total gas used by the operations during execution and pays the bundler out of the user's Smart Account or Paymaster deposit.
-* The payout is executed in native tokens at the end of the `handleOps` frame:
-  `Payout = GasUsed * GasPrice`
-* If the bundler executes the transaction efficiently, the gas they pay to the network is less than the aggregated fees they collect from the operations, yielding a profit.
+* At the end of `handleOps()`, `EntryPoint` measures exact gas consumed by each UserOp and transfers `GasUsed * GasPrice` from each Smart Account (or its Paymaster's EntryPoint deposit) to the bundler's `beneficiary` address.
+* Because multiple UserOps share one outer transaction's `21,000` base tx overhead, batching saves gas—and the bundler pockets the efficiency spread.
+* **Why bundlers enforce opcode/storage bans during validation:** If Sakshi's Smart Account read `block.number % 2 == 0` inside `validateUserOp`, it could pass simulation in the alt-mempool and then revert 2 seconds later on-chain, forcing the bundler to pay failed gas out of pocket!
+
+<RealityCheck>
+  **Simulation Is Your Best Friend:** When a bundler rejects your UserOp before it even hits a block (e.g., `AA25 invalid account nonce` or `banned opcode`), it just saved you wasted on-chain gas. Treat bundler simulation errors as immediate pre-flight diagnostics.
+</RealityCheck>
+
+<MistakeCallout>
+  **The Parallel-Click Nonce Race:** In Socio3 V2, if Tejas double-clicked "Like" rapidly using the same default nonce key `0`, the second UserOp failed at the bundler with `AA25 invalid account nonce` or replacement-underpriced errors because the first UserOp hadn't confirmed yet. Either disable/optimistically lock the button while pending or assign distinct 192-bit nonce keys for independent actions.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Add Optimistic Locking & UserOp Retry Handling With AI"
+  prompt="Write a TypeScript `submitSponsoredAction` wrapper around `smartAccountClient.sendUserOperation` and `pimlicoClient.waitForUserOperationReceipt` that (1) prevents duplicate double-click submissions on the same nonce key, (2) catches ERC-4337 `AAxx` error codes and maps them to actionable logs, and (3) returns both `userOpHash` and the resolved on-chain `transactionHash`."
+  watchFor={[
+    "Make sure Cursor, Claude Code, Antigravity, or Kiro handles rapid consecutive clicks cleanly (either queuing behind the previous receipt or using separate 192-bit nonce keys).",
+    "Ensure any `AA25` nonce error fetches a fresh nonce from `EntryPoint` rather than blindly retrying with the stale `UserOperation`."
+  ]}
+  deployChecks={[
+    "Rapid-click an action button twice in local testing and verify your UI prevents an unhandled `AA25` crash.",
+    "Log the resolved `transactionHash` from `waitForUserOperationReceipt` and verify it opens cleanly on BaseScan / PolygonScan."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-4/how-bundlers-work"
+  title="Module 4 Mastery Check: Paymasters, UserOps & Bundlers"
+  scope="module"
+  trackSlug="track-4"
+  moduleSlug="module-4"
+  lessonSlug="how-bundlers-work"
+  questions={[
+    {
+      question: "How does a Bundler get reimbursed for the ETH/POL it spends calling `EntryPoint.handleOps()`?",
+      options: [
+        "Privy sends an invoice to the user's Gmail",
+        "EntryPoint calculates gas used per UserOp and transfers native tokens from the Smart Account or Paymaster deposit to the bundler's `beneficiary` address",
+        "Validators waive the 21,000 base gas fee for bundlers"
+      ],
+      correctIndex: 1,
+      explanation: "EntryPoint settles gas reimbursements on-chain at the end of `handleOps()` directly from the Smart Account or Paymaster deposit.",
+      topic: "Bundler Economics"
+    },
+    {
+      question: "Why do ERC-4337 bundlers ban `validateUserOp` from reading arbitrary external contract storage or unpredictable environment opcodes like `TIMESTAMP`?",
+      options: [
+        "To prevent a UserOp from passing bundler simulation and then suddenly failing validation on-chain, which would cost the bundler gas without reimbursement",
+        "Because Solidity doesn't support `block.timestamp`",
+        "Because `EntryPoint` only works on Bitcoin"
+      ],
+      correctIndex: 0,
+      explanation: "ERC-4337 validation rules (ERC-7562) keep simulation deterministic so bundlers aren't griefed by time-dependent validation reverts.",
+      topic: "Alt-Mempool Validation Rules"
+    },
+    {
+      question: "When asking Kiro or Cursor to fix an `AA25 invalid account nonce` error triggered by double-clicking a button, what is the proper fix?",
+      options: [
+        "Retry the exact same stale UserOp object in a `while(true)` loop",
+        "Set `paymasterAndData` to `0x`",
+        "Serialize/lock submissions per nonce lane or use distinct 192-bit nonce keys, and re-fetch the nonce on retry"
+      ],
+      correctIndex: 2,
+      explanation: "Two UserOps with the same `(sender, nonce)` cannot both confirm. Lock the UI/queue sequentially or use separate 192-bit nonce keys.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

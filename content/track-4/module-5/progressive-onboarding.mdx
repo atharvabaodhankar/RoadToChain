@@ -17,19 +17,21 @@ hasProject: false
 
 # Progressive Onboarding in dApps
 
-One of the greatest mistakes in Web3 design is the **"wallet wall"**: forcing users to connect their wallet before they can see a single pixel of your application. 
+The single biggest conversion killer I see in Web3 portfolios isn't even MetaMask—it is the **Wallet Wall**: slapping a blocking `"Connect Wallet to Enter"` modal over the entire screen before the user has seen a single pixel of your product.
 
-Modern consumer Web3 platforms use **Progressive Onboarding** to allow users to experience the value of the app first, delaying authentication until it is strictly necessary.
+Think about Web2 apps you actually use. You can browse YouTube, read Reddit threads, or scroll X feeds before anyone asks you to sign in. You only hit an auth prompt when you try to *write* (like, post, save, or buy).
+
+In Socio3 V2, we adopted **Progressive Onboarding** so users feel the product before they ever trigger Privy or a Smart Account.
 
 ---
 
-### 1. Delaying the Wallet Wall
+### 1. The 3-Stage Progressive Funnel
 
-The progressive onboarding user flow follows a clear funnel:
+Instead of gating the front door, split your app into three stages:
 
-1. **Browse Mode (No Wallet):** The user lands on the site and can immediately read posts, view leaderboards, and inspect the interface. They are treated like a standard Web2 guest.
-2. **Draft Mode (Local Identity):** If the user wants to draft a post or customize their feed, the app saves this state in local browser storage (or memory) without prompting any signups.
-3. **Commit Mode (Silent Generation):** When the user takes an active on-chain action (like publishing the post or voting), the app prompts a simple social OAuth login. The EOA is generated in the background, their local drafts are uploaded, and the transaction is executed.
+1. **Browse Mode (Zero Wallet, Zero Auth):** Sakshi opens the site and immediately reads the feed, checks profiles, and explores the UI. Your Next.js Server Components / Redis cache serve public indexed data instantly.
+2. **Draft Mode (Local State):** If Sakshi clicks "Write Post" or customizes filters, let her type her whole post or draft items right away—saving drafts in React state or `sessionStorage`.
+3. **Commit Mode (Just-In-Time Auth + Lazy Deploy):** Only when she hits **"Publish"** do you pop Privy's Google/email sign-in. Once she logs in, Privy creates her embedded signer, we compute her counterfactual Smart Account, sponsor gas via Pimlico, and publish her saved draft automatically.
 
 ```
 TRADITIONAL BLOCKCHAIN FUNNEL:
@@ -41,9 +43,73 @@ PROGRESSIVE ONBOARDING FUNNEL:
 
 ---
 
-### 2. The Conversion Benefit
+### 2. Why Deferring Wallet Creation Multiplies Conversion
 
-By deferring wallet creation:
-* You capture user intent first. A user who has already spent 2 minutes drafting a post is highly motivated to complete a simple Google signup to publish it.
-* You eliminate the friction of empty states. Users see an active community before being asked to join.
-* You build trust before asking for cryptographic authorization.
+* **Sunk-cost motivation:** Once Radhika has spent 90 seconds writing a thoughtful post, logging in with Google to publish it feels effortless.
+* **No empty-state bounce:** People don't sign up for a blank box. Showing live community content first proves your app is real.
+* **Zero wasted gas on lurkers:** Remember counterfactual `CREATE2` Smart Accounts? Users who only browse never deploy a contract, keeping your infrastructure bill near zero.
+
+<RealityCheck>
+  **Read Publicly, Write Authenticated:** Never gate read-only feeds behind `if (!authenticated) return <LoginWall />`! Public blockchain data is already public—index it on your backend/Redis and render it immediately on first paint.
+</RealityCheck>
+
+<MistakeCallout>
+  **Losing the User's Draft on Login:** In an early prototype, clicking "Publish" while logged out opened the login modal, and after OAuth redirected back, the textarea wiped clean! Persist pending drafts in `sessionStorage` (keyed by action type) and auto-resume the publish flow once `ready && authenticated` becomes true.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Build a Draft-Preserving Progressive Auth Flow With AI"
+  prompt="Refactor this Next.js post composer so unauthenticated visitors can browse the feed and type a full draft post without hitting a login wall. When an unauthenticated user clicks 'Publish', save the draft to `sessionStorage`, call Privy's `login()`, and use a `useEffect` watching `ready && authenticated` to restore the draft and trigger the sponsored Smart Account `createPost` UserOperation automatically."
+  watchFor={[
+    "Make sure Cursor, Claude Code, Antigravity, or Kiro clears the `sessionStorage` draft ONLY after the UserOperation succeeds (not right when login starts, in case the user cancels).",
+    "Ensure public read routes (`/api/feed`) never require a Privy JWT so guests can load content immediately."
+  ]}
+  deployChecks={[
+    "Test in an incognito window: browse feed -> type a post -> click Publish -> complete Google/email login -> verify the exact drafted text publishes without retyping.",
+    "Check that refreshing mid-draft still keeps the unsaved text safely in `sessionStorage`."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-5/progressive-onboarding"
+  title="Chapter Check: Progressive Onboarding in dApps"
+  scope="chapter"
+  trackSlug="track-4"
+  moduleSlug="module-5"
+  lessonSlug="progressive-onboarding"
+  questions={[
+    {
+      question: "What is the core rule of Progressive Onboarding for consumer Web3 apps?",
+      options: [
+        "Block the entire homepage with a Connect Wallet modal until the user signs a message",
+        "Let users browse public state and draft actions first, triggering Privy social auth + Smart Account creation only at the moment of an on-chain write",
+        "Deploy a Smart Account contract on page load for every visitor IP"
+      ],
+      correctIndex: 1,
+      explanation: "Letting visitors experience value first and deferring auth until commit time dramatically improves conversion and avoids paying deployment costs for lurkers.",
+      topic: "Progressive Funnel"
+    },
+    {
+      question: "Tejas types a 200-word post while logged out, clicks 'Publish', completes Privy login, and finds an empty textarea. How do you fix this?",
+      options: [
+        "Require Tejas to log in before visiting the homepage",
+        "Store the draft inside a Solidity `mapping` before login",
+        "Save the pending draft in `sessionStorage` before triggering `login()`, and resume submission once `ready && authenticated`"
+      ],
+      correctIndex: 2,
+      explanation: "Persisting drafts locally across the auth step preserves user intent and makes login-to-publish feel seamless.",
+      topic: "Draft Continuity"
+    },
+    {
+      question: "When asking Cursor or Kiro to implement progressive onboarding, what must remain accessible without a Privy Bearer token?",
+      options: [
+        "Public read feeds and profiles, while state-mutating sponsorship/pinning routes remain JWT-protected",
+        "Your `/api/paymaster` gas sponsorship route",
+        "Your `PRIVY_APP_SECRET` environment variable"
+      ],
+      correctIndex: 0,
+      explanation: "Public read endpoints should work for guests so the app loads fast; write/sponsor endpoints stay strictly authenticated.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

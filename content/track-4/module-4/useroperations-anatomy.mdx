@@ -17,15 +17,18 @@ hasProject: false
 
 # UserOperations Field Anatomy
 
-To write custom clients or parse logs in ERC-4337 systems, you must understand the fields of the **UserOperation (UserOp)** struct. A UserOp represents the user's intent, packaged as a Solidity struct definition.
+The first time a `UserOperation` failed in Socio3 V2 with `AA23` or `AA14`, I stared at a wall of hex fields and had no idea which field was broken. Once you actually understand what each field inside a `UserOperation` does, debugging ERC-4337 errors becomes straightforward.
+
+Think of a **UserOperation** as the Smart Account equivalent of an Ethereum transaction—packaged as a Solidity struct instead of an RLP-encoded EOA payload.
 
 ---
 
-### 1. The UserOperation Struct Definition
+### 1. The `UserOperation` Struct (EntryPoint v0.6 Reference)
 
-Here is the exact Solidity representation of a `UserOperation` defined in the `IEntryPoint` interface:
+Here is the classic `UserOperation` layout defined in `IEntryPoint` (note: EntryPoint v0.7 packs gas limits and factory/paymaster fields tighter on-chain via `PackedUserOperation` to save calldata gas, while SDKs like `permissionless` still let you inspect the exact same logical fields):
 
 ```solidity
+// EntryPoint v0.6 UserOperation struct (v0.7 packs factory & paymaster fields for calldata savings)
 struct UserOperation {
     address sender;
     uint256 nonce;
@@ -41,36 +44,119 @@ struct UserOperation {
 }
 ```
 
+```
++-------------------------------------------------------------------+
+|             HOW USEROP FIELDS MAP TO ENTRYPOINT PHASES            |
+|                                                                   |
+| 1. DEPLOY (if first tx): initCode -> deploys `sender` via CREATE2 |
+| 2. VERIFY (verificationGasLimit):                                 |
+|      - sender.validateUserOp(signature, nonce)                    |
+|      - paymaster.validatePaymasterUserOp(paymasterAndData)        |
+| 3. EXECUTE (callGasLimit):                                        |
+|      - sender.execute(callData) -> Socio3.createPost(...)         |
+| 4. SETTLE (preVerificationGas + gasUsed * maxFee/priorityFee):    |
+|      - EntryPoint reimburses Bundler from Paymaster or sender     |
++-------------------------------------------------------------------+
+```
+
+<LessonImage
+  src="/images/chapters/smart-account-aa.jpg"
+  alt="UserOperation field anatomy mapping verification, gas sponsorship, and execution"
+  caption="Each UserOperation field feeds a specific phase of EntryPoint: initCode deploys, signature + paymasterAndData verify, and callData executes."
+/>
+
 ---
 
-### 2. Field-by-Field Dissection
+### 2. Field-by-Field Breakdown (With Real Debugging Clues)
 
 #### `sender` (address)
-The address of the user's Smart Account contract. This is the contract that will validate and execute the operation.
+The counterfactual or deployed address of Manas's **Smart Account** contract—NOT his Privy EOA address.
 
 #### `nonce` (uint256)
-A counter to prevent replay attacks. Unlike EOA nonces, which are simple sequential numbers, ERC-4337 nonces can have **key namespaces** (the upper 192 bits represent a namespace key, allowing out-of-order parallel transactions).
+Replay protection, with a superpower: ERC-4337 splits `nonce` into a **192-bit `key` namespace + 64-bit `sequence`**. That means your app can submit parallel UserOps under different nonce keys without waiting for one action to confirm before the next!
 
 #### `initCode` (bytes)
-If the user's Smart Account has not been deployed on-chain yet, this field contains the creation payload: the factory contract address (first 20 bytes) followed by the constructor arguments. The EntryPoint contract uses this payload to deploy the wallet contract dynamically on the user's first transaction.
+Empty (`0x`) once the Smart Account is already deployed on-chain. On Manas's **very first transaction**, `initCode` carries the factory contract address (first 20 bytes) + factory creation calldata so `EntryPoint` deploys his Smart Account just-in-time.
+*(Bug clue: if `sender` is already deployed and `initCode` is non-empty, EntryPoint reverts with `AA10 sender already constructed`!)*
 
 #### `callData` (bytes)
-The execution payload passed to the Smart Account during the execution phase. This defines which target contract to call and with what function arguments (e.g., calling the `Socio3` contract's `createPost` function).
+The encoded call passed to `sender` (usually `smartAccount.execute(target, value, innerCallData)` or `executeBatch(...)` for Socio3's `createPost`).
 
-#### `callGasLimit` (uint256)
-The amount of gas allocated for the execution phase (`executeUserOp`).
+#### `callGasLimit`, `verificationGasLimit`, `preVerificationGas`
+* **`verificationGasLimit`:** Gas budget for `validateUserOp` + `validatePaymasterUserOp` (+ `initCode` deployment if first tx!). Too low? You hit `AA26 over verificationGasLimit` or `AA13 initCode failed`.
+* **`callGasLimit`:** Gas budget for the actual `execute()` call on your app contract.
+* **`preVerificationGas`:** Extra gas paid to the bundler to cover calldata bytes, L1 data fees (critical on L2s like Base/Optimism!), and `handleOps` overhead.
 
-#### `verificationGasLimit` (uint256)
-The amount of gas allocated for the validation phase (`validateUserOp`). This is critical: if validation uses too much gas or accesses forbidden state, the bundler will discard the operation to prevent spam.
-
-#### `preVerificationGas` (uint256)
-The gas to cover the overhead of transmission, serializing, and bundling. This is paid to the bundler to cover their transaction submission cost.
-
-#### `maxFeePerGas` and `maxPriorityFeePerGas` (uint256)
-EIP-1559 gas pricing parameters, defining the maximum fee and tip the user (or Paymaster) is willing to pay.
+#### `maxFeePerGas` & `maxPriorityFeePerGas`
+Standard EIP-1559 fee ceiling and tip. Must satisfy the bundler's current floor—fetch them from `pimlico_getUserOperationGasPrice` instead of hardcoding stale gwei numbers.
 
 #### `paymasterAndData` (bytes)
-If gas is sponsored, this field contains the address of the Paymaster contract (first 20 bytes), followed by any verification parameters (like the verification signature generated by your backend server). If empty, the Smart Account contract pays for its own gas.
+Empty (`0x`) if the Smart Account pays its own ETH/POL. When sponsored, it starts with the 20-byte Paymaster address followed by validity timestamps and the Paymaster's cryptographic signature.
 
 #### `signature` (bytes)
-The cryptographic signature generated by the user's Privy EOA signer. The Smart Account's verification code reads this signature to validate that the EOA owner approved the UserOp.
+The signature over `userOpHash` produced by Manas's Privy EOA (or session key). Passed into `SmartAccount.validateUserOp` to prove Manas authorized this exact operation.
+
+<RealityCheck>
+  **Never Hardcode `preVerificationGas` or Gas Prices:** On L2 rollups like Base, Arbitrum, and Optimism, L1 data-posting fees fluctuate constantly. Always query `eth_estimateUserOperationGas` and `pimlico_getUserOperationGasPrice` right before Paymaster sponsorship so your UserOp doesn't get rejected by the bundler!
+</RealityCheck>
+
+<MistakeCallout>
+  **The "First Transaction `AA13` Failure":** When testing a new Smart Account with a custom factory, our very first UserOp kept failing with `AA13 initCode failed or OOG`. Why? We had manually overridden `verificationGasLimit` to `50_000`—enough for signature verification, nowhere near enough to deploy a brand-new Smart Account proxy via `CREATE2`! Letting the bundler estimate `verificationGasLimit` fixed it immediately.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Build a UserOperation Inspector & Error Decoder With AI"
+  prompt="Write a TypeScript helper `decodeUserOpFields(userOp)` using `viem` that prints a human-readable debug summary of a `UserOperation` before submission: whether `initCode` is deploying a fresh account (`initCode !== '0x'`), the decoded 192-bit nonce key vs 64-bit sequence, whether `paymasterAndData` is attached, and total max gas cost (`(callGasLimit + verificationGasLimit + preVerificationGas) * maxFeePerGas`)."
+  watchFor={[
+    "Verify Cursor, Claude Code, Antigravity, or Kiro handles both EntryPoint v0.6 fields (`initCode`, `paymasterAndData`) and v0.7 fields (`factory`, `factoryData`, `paymaster`, `paymasterData`) if your `permissionless` version uses v0.7.",
+    "Ensure the inspector never logs sensitive `PRIVY_APP_SECRET` or `PIMLICO_API_KEY` values."
+  ]}
+  deployChecks={[
+    "Run your inspector against both a fresh counterfactual Smart Account (`initCode` present) and an already-deployed account (`initCode === '0x'`).",
+    "Confirm gas price values come dynamically from Pimlico rather than hardcoded constants."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-4/useroperations-anatomy"
+  title="Chapter Check: UserOperations Field Anatomy"
+  scope="chapter"
+  trackSlug="track-4"
+  moduleSlug="module-4"
+  lessonSlug="useroperations-anatomy"
+  questions={[
+    {
+      question: "On Esha's first-ever transaction with a counterfactual Smart Account, which field deploys her Smart Account contract on-chain?",
+      options: [
+        "`callData`",
+        "`initCode` (or `factory` + `factoryData` in v0.7), which calls the Smart Account factory during EntryPoint validation",
+        "`preVerificationGas`"
+      ],
+      correctIndex: 1,
+      explanation: "EntryPoint inspects `initCode` / `factory` on the first UserOp to deploy the Smart Account via `CREATE2` before validating and executing `callData`.",
+      topic: "initCode & Deployment"
+    },
+    {
+      question: "How does ERC-4337 allow a social app to send two independent UserOperations in parallel without classic EOA nonce blocking?",
+      options: [
+        "It disables nonces completely",
+        "The `nonce` field has a 192-bit `key` namespace and a 64-bit sequential counter, enabling parallel queues per key",
+        "It sends one to Polygon and one to Bitcoin"
+      ],
+      correctIndex: 1,
+      explanation: "Using distinct 192-bit nonce keys lets Smart Accounts maintain independent sequential lanes simultaneously.",
+      topic: "2D Nonces"
+    },
+    {
+      question: "If you prompt Cursor or Antigravity to populate `maxFeePerGas` and `preVerificationGas` for a Base Sepolia UserOp, what mistake must you reject?",
+      options: [
+        "Using `viem` `bigint` values",
+        "Passing the Smart Account address as `sender`",
+        "Hardcoding static gas numbers instead of calling `pimlico_getUserOperationGasPrice` and `eth_estimateUserOperationGas`"
+      ],
+      correctIndex: 2,
+      explanation: "Bundlers reject UserOps with insufficient `preVerificationGas` or stale `maxFeePerGas`. Always fetch live gas prices and estimates from your bundler.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

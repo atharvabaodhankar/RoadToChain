@@ -17,31 +17,28 @@ hasProject: false
 
 # Session Keys: Clickless Interaction
 
-Even with embedded wallets and Paymasters, a user must still approve every single transaction signature by clicking a confirmation button in the frontend client. For actions like playing a game (e.g., moving a character) or engaging in a social feed (e.g., liking multiple posts in quick succession), this constant popping of auth screens makes the app unusable.
+Even after we shipped Privy embedded wallets + Pimlico Paymasters in Socio3 V2, one subtle UX annoyance remained: if a user wanted to like 10 posts in a row—or make rapid moves in an on-chain game—triggering a fresh user-approval prompt on every single click still felt clunky.
 
-We solve this using **Session Keys**.
-
----
-
-### 1. The Concept of Session Keys
-
-A Session Key is a temporary, restricted key pair generated in the browser that is granted limited access to execute transactions on behalf of the user's Smart Account.
-
-Instead of sharing the main private key:
-1. The client generates a new, ephemeral EOA key pair in memory (the "Session Key").
-2. The user signs a single transaction that authorizes this Session Key on their Smart Account contract.
-3. The authorization defines strict boundaries:
-   * **Expiry Time:** The key is only valid for 1 hour.
-   * **Target Contract:** The key can only call the `Socio3` contract address.
-   * **Allowed Functions:** The key can only call the `upvotePost` function. It cannot transfer assets or call `withdraw`.
-   * **Value Limit:** The key can only execute transactions with 0 native value.
-4. Once authorized, the client can use this Session Key to sign and broadcast UserOperations **automatically** in the background, without showing any popups to the user.
+That is what **Session Keys** solve: **one explicit approval at the start of a session, followed by clickless, instant actions.**
 
 ---
 
-### 2. High-Frequency Interaction
+### 1. How Scoped Session Keys Work
 
-With Session Keys, the interaction flow becomes:
+A **Session Key** is a temporary, tightly restricted key pair created in browser memory (or session storage) that gets limited permission on Manas's Smart Account contract:
+
+1. The client generates an ephemeral ECDSA keypair in memory (`generatePrivateKey()`).
+2. Manas signs **one** setup approval authorizing that session key's public address on his Smart Account (e.g., via an ERC-7579 / ZeroDev / Biconomy / Safe session module).
+3. That on-chain permission enforces strict guardrails:
+   * **Expiry Window:** Valid only until `now + 1 hour` (or 24 hours).
+   * **Target Contract:** Allowed ONLY to call `Socio3` (`0xSocio3Address`).
+   * **Function Selector:** Allowed ONLY to call `upvotePost(uint256)` and `createComment(...)`—never `transfer`, `approve`, or `withdraw`.
+   * **Native Value Limit:** `value == 0` (cannot spend ETH/POL).
+4. For the rest of the session, every time Manas clicks "Like," the browser signs the `UserOperation` silently in memory using that scoped session key and fires it to Pimlico—zero popups.
+
+---
+
+### 2. The Clickless Flow
 
 ```
 INITIAL SESSION SETUP:
@@ -55,4 +52,67 @@ SUBSEQUENT ACTIONS (Within 1 hour):
                                          (No popups! Clickless UX!)
 ```
 
-This brings the application UX on par with Web2 apps. The user clicks "Like," the interface updates instantly, and the system executes the transaction in the background. If the session expires, the app prompts the user to renew the authorization.
+<RealityCheck>
+  **Scope Is Everything:** A session key sitting in browser memory is exposed if your site ever suffers an XSS injection. Because the Smart Account contract enforces **target address + function selector + expiry + spend cap** on-chain, even a stolen session key can only upvote posts for an hour—it physically cannot drain Manas's USDC or NFTs.
+</RealityCheck>
+
+<MistakeCallout>
+  **The Unbounded Session Trap:** Never ask your AI agent to generate a "session key" with `allowAllTargets: true` or a 10-year expiry just to avoid writing permission filters. An unrestricted session key is identical to leaving a hot private key in plaintext browser memory. Always lock down `target`, `selector`, `valueLimit: 0n`, and `validUntil`.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Configure Scoped Smart Account Session Keys With AI"
+  prompt="Using `permissionless` / ERC-7579 session key modules on Base Sepolia, generate a scoped session key setup where a user signs once to grant a temporary browser session key permission ONLY to call `upvotePost(uint256)` on `SOCIO3_ADDRESS` with `valueLimit: 0n` and a `1 hour` `validUntil` timestamp."
+  watchFor={[
+    "Verify Cursor, Claude Code, Antigravity, or Kiro explicitly restricts `target`, `selector` (4-byte function signature), `valueLimit`, and `validUntil`—reject wildcard permissions.",
+    "Check that expired session keys trigger a clean 'Renew session' flow rather than failing silently with `AA23`."
+  ]}
+  deployChecks={[
+    "Write a negative test proving the session key REVERTS if it tries to call `transfer()` or send native ETH.",
+    "Verify clicking 'Upvote' twice after the single setup approval fires UserOps with zero confirmation modals."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-5/session-keys-ux"
+  title="Chapter Check: Session Keys & Clickless UX"
+  scope="chapter"
+  trackSlug="track-4"
+  moduleSlug="module-5"
+  lessonSlug="session-keys-ux"
+  questions={[
+    {
+      question: "Why can't an attacker who steals an active Socio3 session key via XSS drain the user's ETH or ERC-20 tokens?",
+      options: [
+        "Session keys are stored on Ethereum Mainnet",
+        "The Smart Account enforces on-chain policies restricting the session key to specific contract addresses, function selectors, zero native value, and a short expiry",
+        "Privy blocks all transfers over $1"
+      ],
+      correctIndex: 1,
+      explanation: "Because permissions are verified by the Smart Account contract itself during `validateUserOp`, calls outside the allowed target/selector/value revert on-chain.",
+      topic: "Scoped Security"
+    },
+    {
+      question: "How many times does Esha need to approve a session key during an hour-long social feed session?",
+      options: [
+        "Once at session start—subsequent likes/upvotes are signed silently by the ephemeral session key in memory",
+        "Before every single click",
+        "Zero times—any website can create session keys without user authorization"
+      ],
+      correctIndex: 0,
+      explanation: "The root signer authorizes the session key once; after that, the ephemeral key signs UserOps in memory until expiry.",
+      topic: "Clickless UX Flow"
+    },
+    {
+      question: "When reviewing session-key code written by Claude Code or Antigravity, what configuration should you immediately reject?",
+      options: [
+        "A 1-hour expiry and selector allowlist for `upvotePost(uint256)`",
+        "Storing the ephemeral session key in React memory rather than committing it to git",
+        "Wildcard permissions (`allowAllTargets` / `valueLimit` unset) with a multi-year expiry"
+      ],
+      correctIndex: 2,
+      explanation: "Unbounded session keys negate the entire security model of Account Abstraction. Always lock down targets, selectors, value, and expiry.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

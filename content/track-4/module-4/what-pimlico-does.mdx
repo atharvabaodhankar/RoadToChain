@@ -17,32 +17,103 @@ hasProject: false
 
 # What Pimlico Actually Does
 
-To run an ERC-4337 system, you need node infrastructure that operates outside the standard Ethereum mainnet mempool. This is where **Pimlico** comes in.
+When I switched Socio3 V2 to Smart Accounts, I quickly realized you don't just deploy a Smart Account contract and magically get gasless transactions. Standard RPC providers like Alchemy or Infura speak `eth_sendRawTransaction`—they have no idea what an ERC-4337 `UserOperation` is.
 
-Pimlico is an infrastructure provider that operates two critical services for Account Abstraction:
-1. **alto-bundler:** A high-speed, open-source Bundler client that listens to the alternative mempool for UserOperations and packages them into blockchain transactions.
-2. **verifying-paymaster:** A service that generates cryptographic sponsorship signatures, allowing web applications to cover their users' gas fees gaslessly.
+If you fire a UserOp at a normal RPC node, it throws a JSON-RPC parsing error immediately. That is why you need **Account Abstraction infrastructure**—and in Socio3 V2, that layer was **Pimlico**.
 
 ---
 
-### 1. The Role of the Bundler
+### 1. Pimlico's Two Core Engines
 
-Standard RPC nodes (like Infura or Alchemy) do not understand the `UserOperation` object. If you send a UserOp to `eth_sendRawTransaction`, the node will throw a parsing error.
+Pimlico runs the off-chain execution plumbing for ERC-4337 so you don't have to operate your own bundler nodes and paymaster signers:
 
-Pimlico's Bundler exposes a set of custom RPC endpoints (defined in the ERC-4337 specification) such as:
-* `eth_sendUserOperation`
-* `eth_estimateUserOperationGas`
-* `eth_getUserOperationReceipt`
+1. **Alto (The Bundler):** Pimlico's high-speed bundler that listens to the alt-mempool, simulates your UserOp against ERC-4337 validation rules, estimates UserOp gas, and packs valid UserOps into standard EVM transactions calling `EntryPoint.handleOps()`.
+2. **Verifying & ERC-20 Paymasters:** Off-chain APIs + on-chain Paymaster contracts that either **sponsor gas for free** (Verifying Paymaster) or let users **pay gas in USDC** instead of ETH/POL (ERC-20 Paymaster).
 
-When your React app submits a UserOp, it sends it to Pimlico's bundler endpoint. The bundler validates the gas parameters, holds the UserOp in its local queue (alt-mempool), merges it with other UserOps, and broadcasts the bundle as a single standard transaction to the network.
+<LessonImage
+  src="/images/chapters/smart-account-aa.jpg"
+  alt="Pimlico bundler and paymaster routing gasless UserOperations on-chain"
+  caption="Your app sends a UserOperation to Pimlico; Pimlico's Paymaster signs gas coverage and Alto bundles it onto EntryPoint."
+/>
 
 ---
 
-### 2. The Paymaster Integration
+### 2. Why Normal RPCs Can't Replace Pimlico's Bundler
 
-Pimlico provides the API endpoints that allow developers to configure **sponsorship rules**:
-* **Sponsor All:** The app pays for all transactions matching a specific smart contract method (e.g., liking a post on Socio3 V2).
-* **Token-based payment:** Users pay gas fees using ERC-20 tokens (like USDC) instead of native gas tokens. Pimlico's paymaster automatically swaps the USDC to cover the native gas fee behind the scenes.
-* **Rate Limits:** Restricting gas sponsorship per user or IP address to prevent abuse.
+Pimlico exposes ERC-4337-specific JSON-RPC methods defined by the spec:
 
-In Socio3 V2, Pimlico acts as the communication layer that enables MetaMask-free, gasless social actions.
+* `eth_sendUserOperation` — submits a signed UserOp into the alt-mempool.
+* `eth_estimateUserOperationGas` — simulates `validateUserOp` + execution to fill `callGasLimit`, `verificationGasLimit`, and `preVerificationGas`.
+* `eth_getUserOperationReceipt` — polls until the Bundler's `handleOps` transaction confirms on-chain and returns the inner UserOp status.
+
+And on top of those, Pimlico exposes Paymaster methods like `pm_sponsorUserOperation` and `pimlico_getUserOperationGasPrice`.
+
+<RealityCheck>
+  **Don't Confuse Receipt Hashes:** `eth_sendUserOperation` returns a **userOpHash**, NOT a standard Ethereum transaction hash! If you paste a `userOpHash` into Etherscan, it says "Not Found." You need Pimlico's `waitForUserOperationReceipt` (or JiffyScan / Blockscout's AA explorer) to resolve the outer `transactionHash`.
+</RealityCheck>
+
+---
+
+### 3. How Socio3 V2 Uses Pimlico Sponsorship Policies
+
+In Socio3 V2, we did not sponsor the entire internet blindly—we configured rules inside Pimlico:
+* **Contract/Method Whitelist:** Only sponsor calls targeting our `Socio3` contract (`createPost`, `likePost`, `followUser`), never arbitrary external DEX swaps.
+* **Per-User Rate Caps:** Limit sponsored UserOps per Smart Account per day so one bot cannot burn our monthly gas deposit.
+* **Backend Proxy Key:** Keep `PIMLICO_API_KEY` on our server proxy route so nobody can copy-paste our key from Chrome DevTools.
+
+<AIAgentPlaybook
+  title="Set Up Pimlico Bundler + Paymaster Client Safely With AI"
+  prompt="Write a TypeScript server/client integration using `permissionless` (`createPimlicoClient`) and `viem` for Base Sepolia. Fetch current Pimlico gas prices via `pimlicoClient.getUserOperationGasPrice()`, proxy `pm_sponsorUserOperation` through a Next.js `/api/pimlico` route handler with rate limiting, and never expose `PIMLICO_API_KEY` to the browser."
+  watchFor={[
+    "Make sure Cursor, Claude Code, Antigravity, or Kiro does NOT put `?apikey=...` directly inside a `'use client'` React component.",
+    "Check that the agent uses `waitForUserOperationReceipt({ hash: userOpHash })` instead of `publicClient.waitForTransactionReceipt({ hash: userOpHash })`."
+  ]}
+  deployChecks={[
+    "Configure a Pimlico Sponsorship Policy in the Pimlico dashboard restricted to your contract address and target testnet before shipping.",
+    "Verify `.env.local` holds `PIMLICO_API_KEY` (no `NEXT_PUBLIC_` prefix) and is in `.gitignore`."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-4/what-pimlico-does"
+  title="Chapter Check: What Pimlico Actually Does"
+  scope="chapter"
+  trackSlug="track-4"
+  moduleSlug="module-4"
+  lessonSlug="what-pimlico-does"
+  questions={[
+    {
+      question: "Tejas calls `publicClient.waitForTransactionReceipt({ hash: userOpHash })` right after `sendUserOperation` and gets a timeout/not-found error. Why?",
+      options: [
+        "Base Sepolia is paused",
+        "`eth_sendUserOperation` returns a `userOpHash`, not an EVM transaction hash—you must use the bundler's `waitForUserOperationReceipt`",
+        "Privy forgot to sign the transaction"
+      ],
+      correctIndex: 1,
+      explanation: "A `userOpHash` identifies the intent inside the alt-mempool; the bundler wraps it in an outer `handleOps` transaction with its own `transactionHash`.",
+      topic: "UserOp vs Tx Hash"
+    },
+    {
+      question: "Why can't you send an ERC-4337 `UserOperation` directly to a standard Alchemy/Infura `eth_sendRawTransaction` endpoint?",
+      options: [
+        "Standard JSON-RPC nodes only accept RLP-encoded EOA transactions, not ERC-4337 UserOp structs",
+        "Pimlico owns the Solidity compiler",
+        "Infura blocks Polygon Amoy"
+      ],
+      correctIndex: 0,
+      explanation: "Bundlers implement the ERC-4337 alt-mempool RPCs (`eth_sendUserOperation`, `eth_estimateUserOperationGas`) that standard nodes do not expose.",
+      topic: "Bundler Infrastructure"
+    },
+    {
+      question: "When asking Antigravity or Cursor to integrate Pimlico's Paymaster, what critical security rule should you enforce?",
+      options: [
+        "Put `NEXT_PUBLIC_PIMLICO_API_KEY` in the React button component",
+        "Disable `getUserOperationGasPrice()`",
+        "Proxy Paymaster sponsorship requests through a rate-limited backend route and restrict the Pimlico policy to your contract addresses"
+      ],
+      correctIndex: 2,
+      explanation: "Keeping the Pimlico API key server-side and scoping sponsorship policies prevents attackers from draining your gas deposit on arbitrary contracts.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

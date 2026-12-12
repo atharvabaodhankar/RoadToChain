@@ -17,29 +17,28 @@ hasProject: false
 
 # Gas Sponsorship Mechanics
 
-To sponsor a user's transaction, a **Paymaster contract** must intervene during the ERC-4337 execution flow. The EntryPoint contract checks that the Paymaster has deposited sufficient native tokens (e.g. MATIC) on-chain to cover the transaction cost, and then executes the transaction payload.
+When a user with `$0 ETH` and `$0 POL` likes a post in Socio3 V2, someone still has to pay the blockchain validators. That someone is the **Paymaster smart contract**.
 
-Let's look at the validation handshake that makes this secure.
+During `EntryPoint.handleOps()`, EntryPoint checks that the Paymaster listed in `paymasterAndData` has enough native gas deposited on-chain—and that the Paymaster's contract agrees to foot the bill for *this specific UserOperation*.
 
 ---
 
-### 1. The Verifying Paymaster Pattern
+### 1. The Verifying Paymaster Handshake
 
-How does the Paymaster contract know it should pay for a specific user's action? If it sponsors everything blindly, malicious actors could drain its funds.
+If a Paymaster sponsored every UserOp blindly, someone would drain your entire deposit in five minutes. That is why production apps use a **Verifying Paymaster**:
 
-To solve this, we use the **Verifying Paymaster** pattern:
-1. The client SDK generates the `UserOperation` payload (excluding gas paymaster signatures).
-2. The client sends the UserOp to the developer's backend server (or directly to a verified API gateway like Pimlico).
-3. The backend validates the request (e.g. checks if the user is logged in, has not exceeded their daily rate limit, and is calling an approved function).
-4. If approved, the backend signs the hash of the UserOp using a **private key controlled by the Paymaster owner**:
+1. The client builds the `UserOperation` (sender, nonce, callData, gas estimates) without `paymasterAndData`.
+2. The client sends it to your backend proxy (or Pimlico's Paymaster API behind your backend).
+3. Your server checks auth, rate limits, and target contract/selector—e.g., confirming Radhika is logged in via Privy and calling `Socio3.createPost()`.
+4. Your server signs the UserOp sponsorship hash using the **Paymaster's authorized signing key**:
    ```typescript
    // Backend code generating verification signature
    const paymasterSigningKey = new ethers.Wallet(process.env.PAYMASTER_PRIVATE_KEY);
    const userOpHash = entryPoint.getUserOpHash(userOp);
    const paymasterSignature = await paymasterSigningKey.signMessage(ethers.getBytes(userOpHash));
    ```
-5. The signature is appended to the `paymasterAndData` field of the `UserOperation`.
-6. When the EntryPoint contract validates the transaction on-chain, it extracts the signature from `paymasterAndData` and validates it against the registered Paymaster signer:
+5. That signature (plus validity timestamps + Paymaster address) is placed into `paymasterAndData`.
+6. On-chain, `EntryPoint` calls `validatePaymasterUserOp` on the Paymaster contract, which recovers the signer and confirms it matches `registeredSignerAddress`:
    ```solidity
    // Inside the Paymaster smart contract on-chain
    function validatePaymasterUserOp(UserOperation calldata userOp, bytes32 userOpHash, uint256 maxCost)
@@ -53,46 +52,150 @@ To solve this, we use the **Verifying Paymaster** pattern:
    }
    ```
 
----
+*(Note: Real production Verifying Paymasters like Pimlico's v0.6/v0.7 contracts compute a sponsorship hash excluding the signature field itself and pack `validUntil` / `validAfter` timestamps into `validationData` so sponsorship signatures expire quickly!)*
+
+```
++----------------------------------------------------------------------+
+|                   VERIFYING PAYMASTER HANDSHAKE                      |
+|                                                                      |
+| [Client] ──(UserOp + Privy JWT)──> [/api/paymaster Proxy]            |
+|                                          │                           |
+|                                          ├─ Verify JWT + Rate Limit  |
+|                                          ├─ Check callData allowlist |
+|                                          ▼                           |
+|                              [Pimlico Paymaster Signer]              |
+|                                          │                           |
+|                                          ▼                           |
+| [Client Signs UserOp] <── Returns paymasterAndData + gas limits      |
+|           │                                                          |
+|           ▼                                                          |
+| [Bundler -> EntryPoint] ── Validates Paymaster signature + deposit   |
++----------------------------------------------------------------------+
+```
+
+<LessonImage
+  src="/images/chapters/smart-account-aa.jpg"
+  alt="Verifying Paymaster handshake sponsoring gas for Smart Account UserOperations"
+  caption="Your backend verifies auth and calldata first, attaches Paymaster sponsorship data, and lets EntryPoint settle gas from the Paymaster deposit."
+/>
 
 <Diagram type="paymaster-handshake" caption="The Verifying Paymaster verification flow: Client sends UserOp to Backend -> Backend checks limits and signs hash -> EntryPoint validates signature on-chain." />
 
----
-
 <MistakeCallout>
-  When I first set up a Paymaster on Polygon, I forgot to deposit funds into the EntryPoint contract for my Paymaster address. Even though my backend was generating valid signatures, all client transactions reverted with the error `AA31: paymaster deposit too low`. Remember: a Paymaster must maintain an active deposit of native tokens on the EntryPoint contract to fund executions.
+  When I first set up a Paymaster on Polygon, I forgot to deposit funds into the EntryPoint contract for my Paymaster address. Even though my backend was generating valid signatures, all client transactions reverted with `AA31: paymaster deposit too low`. A Paymaster contract does not just hold ETH in its normal balance—it must maintain an active deposit *inside* the EntryPoint contract to fund executions.
 </MistakeCallout>
 
+<RealityCheck>
+  **Know Your `AA3x` Error Codes:** Almost every Paymaster bug you hit in development starts with `AA3`: `AA31` = Paymaster deposit in EntryPoint is too low; `AA33` = Paymaster validation reverted (expired signature, wrong signer, or wrong gas limits); `AA34` = invalid Paymaster signature.
+</RealityCheck>
+
 ---
 
-### 2. Sponsoring Gas in Socio3 V2
+### 2. Sponsoring Gas in Socio3 V2 With `permissionless`
 
-In Socio3 V2, the frontend uses Viem's `smartAccountClient` to route actions. The client configuration specifies the paymaster endpoint:
+In Socio3 V2, our client routes sponsorship through our own JWT-protected `/api/paymaster` proxy so `PIMLICO_API_KEY` never enters the browser bundle:
 
 ```typescript
+// lib/smartAccount.ts (client-side: routes sponsorship through your JWT-gated backend)
 import { createSmartAccountClient } from "permissionless";
-import { privateKeyToSimpleSmartAccount } from "permissionless/accounts";
-import { http } from "viem";
+import { toSimpleSmartAccount } from "permissionless/accounts";
+import { createPublicClient, http } from "viem";
+import { polygonAmoy } from "viem/chains";
 
-const smartAccount = await privateKeyToSimpleSmartAccount(client, {
-  owner: eoaSigner,
-  entryPoint: ENTRYPOINT_ADDRESS,
-});
+export async function buildSponsoredClient(
+  privySigner: Parameters<typeof toSimpleSmartAccount>[0]["owners"][number],
+  getAccessToken: () => Promise<string | null>
+) {
+  const publicClient = createPublicClient({
+    chain: polygonAmoy,
+    transport: http(process.env.NEXT_PUBLIC_AMOY_RPC_URL),
+  });
 
-const smartAccountClient = createSmartAccountClient({
-  account: smartAccount,
-  chain: polygonAmoy,
-  bundlerTransport: http("https://api.pimlico.io/v2/amoy/rpc?apikey=PIMLICO_KEY"),
-  middleware: {
-    // Redirect transaction gas sponsorship requests to the Pimlico verifying paymaster
-    sponsorUserOperation: async ({ userOperation }) => {
-      const paymasterClient = http("https://api.pimlico.io/v2/amoy/rpc?apikey=PIMLICO_KEY");
-      return paymasterClient.request({
-        method: "pm_sponsorUserOperation",
-        params: [userOperation, { entryPoint: ENTRYPOINT_ADDRESS }],
-      });
+  const smartAccount = await toSimpleSmartAccount({
+    client: publicClient,
+    owners: [privySigner],
+    entryPoint: { address: ENTRYPOINT_V07_ADDRESS, version: "0.7" },
+  });
+
+  return createSmartAccountClient({
+    account: smartAccount,
+    chain: polygonAmoy,
+    // Public bundler RPC (or proxy both bundler & paymaster through /api/pimlico)
+    bundlerTransport: http("/api/pimlico/bundler"),
+    paymaster: {
+      getPaymasterData: async (userOp) => {
+        const token = await getAccessToken();
+        const res = await fetch("/api/paymaster", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ userOp }),
+        });
+        if (!res.ok) throw new Error("Paymaster sponsorship rejected");
+        return res.json();
+      },
     },
-  },
-});
+  });
+}
 ```
-This client automatically queries Pimlico's verifying paymaster API, populates the `paymasterAndData` field with the sponsorship signature, and submits it to the bundler.
+
+Your `/api/paymaster` Route Handler verifies the Privy Bearer token, inspects `userOp.callData` against your allowed contract/selector list, and forwards `pm_sponsorUserOperation` to Pimlico using server-side `process.env.PIMLICO_API_KEY`.
+
+<AIAgentPlaybook
+  title="Build a JWT-Gated Paymaster Proxy Endpoint With Your AI Agent"
+  prompt="Create a Next.js App Router `/api/paymaster` POST route that (1) verifies the caller's Privy Bearer token via `@privy-io/server-auth`, (2) checks that the UserOperation's `callData` only targets our allowed contract address, (3) enforces a per-user daily sponsorship limit, and (4) forwards `pm_sponsorUserOperation` to Pimlico using server-side `process.env.PIMLICO_API_KEY`."
+  watchFor={[
+    "Check that Cursor, Claude Code, Antigravity, or Kiro validates the inner `callData` target—not just whether the user has a valid login token—so someone can't hijack your Paymaster to sponsor unrelated token swaps.",
+    "Remember that `pm_sponsorUserOperation` mutates gas fields (`callGasLimit`, `verificationGasLimit`, `preVerificationGas`, `paymasterAndData`) BEFORE the user signs the final UserOp."
+  ]}
+  deployChecks={[
+    "Check your Paymaster's EntryPoint deposit balance (or Pimlico dashboard balance) before testing to prevent `AA31: paymaster deposit too low`.",
+    "Verify a request calling an unauthorized contract address returns `403` from `/api/paymaster`."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-4/module-4/gas-sponsorship-mechanics"
+  title="Chapter Check: Gas Sponsorship & Verifying Paymasters"
+  scope="chapter"
+  trackSlug="track-4"
+  moduleSlug="module-4"
+  lessonSlug="gas-sponsorship-mechanics"
+  questions={[
+    {
+      question: "Sakshi gets `AA31: paymaster deposit too low` when sending a sponsored UserOp, even though her Paymaster contract address holds 2 ETH. What is missing?",
+      options: [
+        "She needs to switch from TypeScript to Python",
+        "The Paymaster's funds must be staked/deposited inside the `EntryPoint` contract (`entryPoint.depositTo(paymaster)`), not just sitting in the Paymaster's balance",
+        "MetaMask needs to approve the Paymaster"
+      ],
+      correctIndex: 1,
+      explanation: "EntryPoint deducts gas directly from the Paymaster's deposit ledger inside EntryPoint itself, not from `address(paymaster).balance`.",
+      topic: "Paymaster Deposits & AA31"
+    },
+    {
+      question: "In the Verifying Paymaster flow, why MUST sponsorship (`pm_sponsorUserOperation`) happen BEFORE the user's Privy key signs the `UserOperation`?",
+      options: [
+        "Because `paymasterAndData` and Paymaster-returned gas limits are part of the `UserOperation` hash that the user signs",
+        "Because Privy deletes the EOA after signing",
+        "Because Bundlers cannot read `nonce` before Paymaster signing"
+      ],
+      correctIndex: 0,
+      explanation: "Changing `paymasterAndData` or gas limits after the user signs invalidates the user's signature (`AA24 signature error`). Sponsor first, then sign!",
+      topic: "UserOp Signing Order"
+    },
+    {
+      question: "When asking Claude Code or Kiro to write a `/api/paymaster` proxy route, what check stops a logged-in user from abusing your Paymaster to sponsor random Uniswap trades?",
+      options: [
+        "Checking CSS theme mode",
+        "Increasing `maxFeePerGas` to 500 gwei",
+        "Decoding/checking the UserOp's `callData` target contract and function selector against an allowlist before calling Pimlico"
+      ],
+      correctIndex: 2,
+      explanation: "Always inspect the UserOp target contract and function selector server-side alongside per-user rate limits.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
