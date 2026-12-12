@@ -1,27 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { ChevronRight } from "lucide-react";
+import { useState } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import Link from "next/link";
-import { RtcWarningIcon, RtcShieldIcon, RtcNodeIcon } from "@/components/ui/RtcIcons";
 import { AutopsyBlueprintBanner } from "@/components/ui/TabAmbientEffect";
-
-const GithubIcon = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg
-    viewBox="0 0 24 24"
-    width="24"
-    height="24"
-    stroke="currentColor"
-    strokeWidth="2"
-    fill="none"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    {...props}
-  >
-    <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22" />
-  </svg>
-);
 
 
 interface Autopsy {
@@ -188,162 +171,261 @@ const autopsies: Autopsy[] = [
 
 export default function AutopsiesPage() {
   const [activeTab, setActiveTab] = useState<string>("chainelect");
-  const current = autopsies.find((a) => a.id === activeTab) || autopsies[0];
+  const prefersReduced = useReducedMotion();
+
+  const currentIdx = Math.max(
+    0,
+    autopsies.findIndex((a) => a.id === activeTab)
+  );
+  const current = autopsies[currentIdx] ?? autopsies[0];
+  const caseNumber = String(currentIdx + 1).padStart(2, "0");
+  const totalCases = String(autopsies.length).padStart(2, "0");
 
   return (
-    <div className="min-h-screen bg-bg text-text selection:bg-accent/30 font-sans">
+    <div className="min-h-screen bg-bg text-text selection:bg-accent/30 font-sans overflow-x-clip">
       {/* Header */}
-      <section className="relative overflow-hidden border-b border-border px-4 py-16 sm:py-20 sm:px-6 lg:px-8">
-        <AutopsyBlueprintBanner accentColor={current.color} />
-        <div className="relative z-10 mx-auto max-w-6xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bg2 px-4 py-1.5 mb-5 font-mono text-xs uppercase tracking-wider text-muted">
-            <RtcNodeIcon className="w-3.5 h-3.5 text-accent" />
-            <span>Production Failure Post-Mortems</span>
-          </div>
-
-          <h1 className="text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl text-text">
+      <section className="relative overflow-hidden border-b border-border px-4 py-16 sm:py-24 sm:px-6 lg:px-8">
+        <AutopsyBlueprintBanner accentColor="var(--accent)" />
+        <div className="relative z-10 mx-auto max-w-6xl space-y-4">
+          <span className="inline-block font-sans text-sm font-semibold text-accent">
+            Production post-mortems
+          </span>
+          <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-text leading-[1.04]">
             Architecture Autopsies
           </h1>
-          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-muted">
-            Real Web3 apps that broke in production—explained in plain English so you and your AI coding agent never ship the same mistake.
+          <p className="max-w-2xl text-base sm:text-lg leading-relaxed text-muted">
+            Real Web3 systems that broke under live load, explained cleanly so you and your coding agent never ship the same design flaw.
           </p>
         </div>
       </section>
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          
-          {/* Left Column Tabs */}
-          <div className="lg:col-span-4 space-y-2.5">
-            <div className="flex flex-row lg:flex-col overflow-x-auto gap-2.5 pb-2 lg:pb-0">
-              {autopsies.map((a) => {
+      {/* 2-Column Sticky Editorial Case-File Reader */}
+      <main className="mx-auto max-w-6xl px-4 py-12 md:py-16 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+          {/* Left Sticky Case Index */}
+          <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
+            <div className="flex items-center justify-between font-mono text-xs text-muted tabular-nums">
+              <span>Case files</span>
+              <span>
+                {caseNumber} / {totalCases}
+              </span>
+            </div>
+
+            {/* Mobile 2-Col Selector Grid */}
+            <div
+              className="grid grid-cols-2 sm:grid-cols-4 lg:hidden gap-2"
+              role="tablist"
+              aria-label="Architecture autopsy cases"
+            >
+              {autopsies.map((a, idx) => {
                 const isActive = activeTab === a.id;
+                const num = String(idx + 1).padStart(2, "0");
                 return (
                   <button
                     key={a.id}
                     type="button"
+                    role="tab"
+                    aria-selected={isActive}
                     onClick={() => setActiveTab(a.id)}
-                    className="flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl border text-left transition-colors motion-reduce:transition-none shrink-0 lg:shrink cursor-pointer w-[220px] lg:w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                    style={{
-                      borderColor: isActive ? a.color : "var(--border)",
-                      backgroundColor: isActive ? `${a.color}10` : "var(--bg2)",
-                    }}
+                    className={`min-h-12 p-3 rounded-xl border text-left active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer ${
+                      isActive
+                        ? "border-2 border-accent bg-bg2"
+                        : "border-border bg-bg hover:border-border2"
+                    }`}
                   >
-                    <div className="min-w-0">
-                      <h3 className="text-base font-bold text-text truncate">
-                        {a.name}
-                      </h3>
-                      <span className="font-mono text-xs text-muted block truncate mt-0.5">
-                        {a.badge}
+                    <span
+                      className={`block font-mono text-xs font-semibold tabular-nums ${
+                        isActive ? "text-accent" : "text-muted"
+                      }`}
+                    >
+                      {num}
+                    </span>
+                    <span className="block font-sans text-sm font-semibold text-text truncate">
+                      {a.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Desktop Hairline Index List */}
+            <div
+              className="hidden lg:block border-t border-b border-border divide-y divide-border"
+              role="tablist"
+              aria-label="Architecture autopsy cases"
+            >
+              {autopsies.map((a, idx) => {
+                const isActive = activeTab === a.id;
+                const num = String(idx + 1).padStart(2, "0");
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveTab(a.id)}
+                    className={`group w-full py-4 px-4 flex items-center justify-between gap-4 text-left border-l-2 active:scale-[0.99] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent cursor-pointer ${
+                      isActive
+                        ? "border-accent bg-bg2"
+                        : "border-transparent bg-bg hover:bg-bg2/60"
+                    }`}
+                  >
+                    <div className="flex items-baseline gap-3.5 min-w-0">
+                      <span
+                        className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
+                          isActive ? "text-accent" : "text-muted"
+                        }`}
+                      >
+                        {num}
                       </span>
+                      <div className="min-w-0">
+                        <div className="font-display text-base font-semibold text-text group-hover:text-accent transition-colors motion-reduce:transition-none truncate">
+                          {a.name}
+                        </div>
+                        <div className="font-sans text-xs text-muted truncate">
+                          {a.badge}
+                        </div>
+                      </div>
                     </div>
-                    <ChevronRight 
-                      className="h-4 w-4 hidden lg:block transition-transform duration-200 motion-reduce:transition-none shrink-0"
-                      style={{ 
-                        color: isActive ? a.color : "var(--text-dim)",
-                        transform: isActive ? "translateX(2px)" : "none"
-                      }}
+
+                    <ArrowRight
+                      className={`h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none ${
+                        isActive
+                          ? "text-accent translate-x-0"
+                          : "text-muted opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5"
+                      }`}
                     />
                   </button>
                 );
               })}
             </div>
-          </div>
+          </aside>
 
-          {/* Right Column Details */}
-          <div className="lg:col-span-8">
+          {/* Right Flat Architectural Dossier (zero nested boxes) */}
+          <div className="lg:col-span-8 min-w-0">
             <AnimatePresence mode="wait">
-              <motion.div
+              <motion.article
                 key={current.id}
-                initial={{ opacity: 0, y: 8 }}
+                initial={prefersReduced ? false : { opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.18 }}
-                className="rounded-2xl border border-border p-6 sm:p-8 bg-bg2 relative overflow-hidden"
+                exit={prefersReduced ? undefined : { opacity: 0, y: -8 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="rounded-2xl border border-border bg-bg p-6 sm:p-10 space-y-8"
               >
-                {/* Eyebrow */}
-                <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-4 mb-6 font-mono text-xs text-muted uppercase tracking-wider">
-                  <span>{current.badge}</span>
-                  <span>Case #{current.id.toUpperCase()}</span>
+                {/* Header */}
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-border">
+                    <span className="font-sans text-xs font-semibold text-accent">
+                      {current.badge}
+                    </span>
+                    <span className="font-mono text-xs text-muted tabular-nums">
+                      Case {caseNumber} &middot; Track T{current.trackId}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-text leading-tight">
+                      {current.name}
+                    </h2>
+                    <p className="text-base sm:text-lg text-muted leading-relaxed">
+                      {current.tagline}
+                    </p>
+                  </div>
                 </div>
 
-                {/* Title & Tagline */}
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-text leading-snug">
-                  {current.name} <span className="text-muted font-normal block sm:inline">&mdash; {current.tagline}</span>
-                </h2>
+                {/* Divided Sections (Flat surface, hairline separators) */}
+                <div className="border-t border-border divide-y divide-border">
+                  {/* Goal & Naive Prototype */}
+                  <div className="py-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-1.5">
+                      <h3 className="font-sans text-sm font-semibold text-text">
+                        Original goal
+                      </h3>
+                      <p className="text-sm sm:text-base text-muted leading-relaxed">
+                        {current.goal}
+                      </p>
+                    </div>
 
-                {/* Readable Stacked Sections */}
-                <div className="mt-8 space-y-6 text-base leading-relaxed">
-                  
-                  <div className="rounded-xl border border-border/70 bg-bg p-4 sm:p-5 space-y-1.5">
-                    <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-dim">
-                      Goal
-                    </h4>
-                    <p className="text-text">{current.goal}</p>
+                    <div className="space-y-1.5">
+                      <h3 className="font-sans text-sm font-semibold text-text">
+                        Naive prototype
+                      </h3>
+                      <p className="text-sm sm:text-base text-muted leading-relaxed">
+                        {current.prototype}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="rounded-xl border border-border/70 bg-bg p-4 sm:p-5 space-y-1.5">
-                    <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-dim">
-                      Naive Prototype
-                    </h4>
-                    <p className="text-muted">{current.prototype}</p>
+                  {/* Failure Mode */}
+                  <div className="py-6">
+                    <div className="border-l-2 border-danger pl-5 space-y-2">
+                      <h3 className="font-sans text-sm font-semibold text-danger">
+                        Why it broke
+                      </h3>
+                      <p className="text-base text-text leading-relaxed">
+                        {current.pain}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 sm:p-5 space-y-2">
-                    <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-rose-500 flex items-center gap-1.5">
-                      <RtcWarningIcon className="w-4 h-4" />
-                      <span>Why It Broke</span>
-                    </h4>
-                    <p className="text-text">{current.pain}</p>
+                  {/* Production Fixes */}
+                  <div className="py-6">
+                    <div className="border-l-2 border-success pl-5 space-y-3">
+                      <h3 className="font-sans text-sm font-semibold text-success">
+                        Production fix
+                      </h3>
+                      <ol className="space-y-2.5">
+                        {current.fixes.map((fix, idx) => (
+                          <li
+                            key={idx}
+                            className="flex items-baseline gap-3 text-sm sm:text-base text-text leading-relaxed"
+                          >
+                            <span className="font-mono text-xs font-semibold text-muted tabular-nums shrink-0">
+                              0{idx + 1}
+                            </span>
+                            <span>{fix}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
                   </div>
 
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 sm:p-5 space-y-2">
-                    <h4 className="font-mono text-xs font-bold uppercase tracking-wider text-emerald-500 flex items-center gap-1.5">
-                      <RtcShieldIcon className="w-4 h-4" />
-                      <span>Production Fix</span>
-                    </h4>
-                    <ul className="list-disc list-inside space-y-1.5 text-text">
-                      {current.fixes.map((f, idx) => (
-                        <li key={idx}>{f}</li>
-                      ))}
-                    </ul>
+                  {/* Core Takeaway */}
+                  <div className="py-6">
+                    <div className="border-l-2 border-accent pl-5 space-y-2">
+                      <h3 className="font-sans text-sm font-semibold text-accent">
+                        Rule for AI builders
+                      </h3>
+                      <p className="text-base font-semibold text-text leading-relaxed">
+                        {current.lessons}
+                      </p>
+                    </div>
                   </div>
-
-                  {/* Core Realization */}
-                  <div className="rounded-xl border border-border bg-bg3/70 p-4 sm:p-5 font-medium text-base text-text">
-                    <span className="font-mono text-xs uppercase tracking-wider text-accent block mb-1">
-                      Takeaway for AI Builders
-                    </span>
-                    {current.lessons}
-                  </div>
-
                 </div>
 
                 {/* Footer Links */}
-                <div className="mt-8 pt-5 border-t border-border/60 flex flex-wrap gap-4 justify-between items-center">
+                <div className="pt-6 border-t border-border flex flex-wrap items-center justify-between gap-4">
                   <a
                     href={current.githubUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 font-mono text-sm text-muted hover:text-text transition-colors"
+                    className="group inline-flex items-center gap-1.5 font-sans text-sm font-semibold text-muted hover:text-text active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg py-1"
                   >
-                    <GithubIcon className="h-4 w-4" />
-                    View Source Code &rarr;
+                    <span>View source on GitHub</span>
+                    <ArrowUpRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                   </a>
+
                   <Link
                     href={`/learn/track-${current.trackId}`}
-                    className="inline-flex items-center gap-1 font-mono text-sm font-semibold hover:underline"
-                    style={{ color: current.color }}
+                    className="group inline-flex items-center justify-center gap-2 min-h-11 px-5 rounded-xl bg-accent text-white font-sans text-sm font-semibold hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
                   >
-                    View Related Lessons <ChevronRight className="h-4 w-4" />
+                    <span>Open Track T{current.trackId} lessons</span>
+                    <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
                   </Link>
                 </div>
-
-              </motion.div>
+              </motion.article>
             </AnimatePresence>
           </div>
-
         </div>
       </main>
     </div>
