@@ -78,7 +78,7 @@ export default function TrustProblemDiagram() {
             <DiagramNode
               label="Central Bank"
               value={bankDown ? "Offline" : "Online"}
-              meta={bankDown ? "Single point failed" : "Click to fail"}
+              meta={bankDown ? "Restore" : "Fail"}
               state={bankDown ? "changed" : "active"}
               onClick={() => setBankDown((v) => !v)}
               ariaPressed={bankDown}
@@ -97,7 +97,7 @@ export default function TrustProblemDiagram() {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {PEER_NAMES.map((name, idx) => {
             const isDown = offlinePeers.includes(idx);
             return (
@@ -105,7 +105,7 @@ export default function TrustProblemDiagram() {
                 key={name}
                 label={name}
                 value={isDown ? "Offline" : "Validating"}
-                meta={isDown ? "Click to restore" : "Click to fail"}
+                meta={isDown ? "Restore" : "Fail"}
                 state={isDown ? "changed" : networkAlive ? "valid" : "idle"}
                 onClick={() => togglePeer(idx)}
                 ariaPressed={isDown}

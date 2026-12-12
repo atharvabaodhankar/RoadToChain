@@ -41,16 +41,16 @@ export default function DiagramNode({
   ariaPressed,
   className = "",
 }: DiagramNodeProps) {
-  const baseClass = `w-full min-h-[56px] rounded-xl px-4 py-3 text-left flex flex-col justify-center gap-1 transition-colors duration-200 motion-reduce:transition-none ${STATE_CLASS[state]} ${className}`;
+  const baseClass = `w-full min-w-0 min-h-[56px] rounded-xl px-4 py-3 text-left flex flex-col justify-center gap-1 overflow-hidden transition-colors duration-200 motion-reduce:transition-none ${STATE_CLASS[state]} ${className}`;
 
   const content = (
     <>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
         <span className="text-sm sm:text-base font-semibold tracking-tight leading-snug">
           {label}
         </span>
         {meta && (
-          <span className={`text-xs font-semibold shrink-0 ${VALUE_CLASS[state]}`}>
+          <span className={`text-xs font-semibold leading-tight ${VALUE_CLASS[state]}`}>
             {meta}
           </span>
         )}
@@ -58,7 +58,7 @@ export default function DiagramNode({
       {value !== undefined && (
         <span
           title={fullValue || value}
-          className={`font-mono text-base sm:text-lg font-semibold tabular-nums truncate ${VALUE_CLASS[state]}`}
+          className={`font-mono text-sm sm:text-base font-semibold tabular-nums truncate ${VALUE_CLASS[state]}`}
         >
           {value}
         </span>
