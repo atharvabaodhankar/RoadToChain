@@ -1,0 +1,185 @@
+---
+title: "Verifier.sol — auto-generated on-chain verifier"
+description: "snarkjs verifier export, elliptic curve pairing precompiles, and verifyProof() executions."
+track: 5
+trackName: "Zero Knowledge & Privacy Engineering"
+trackColor: "#ec4899"
+module: 2
+moduleName: "Circom & zkSNARKs"
+lesson: 4
+difficulty: "advanced"
+estimatedMinutes: 14
+tags: ["solidity", "verifier", "real-code"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: "ZKredential — MIT Velora 1.0 hackathon top-15 finalist"
+heroProjectContribution: "Exporting Groth16Verifier.sol from snarkjs and wiring it safely into CredentialRegistry.sol."
+---
+
+# Verifier.sol: Auto-Generated On-Chain Verifier
+
+Once Esha generates a ~200-byte Groth16 proof in her browser, how does a Polygon smart contract verify polynomial math without burning 10 million gas?
+
+You don't hand-write elliptic curve math in Solidity. You export `Verifier.sol` straight from your finalized `.zkey`, and Ethereum executes the pairing check using built-in **EVM precompiles** (`0x06` ecAdd, `0x07` ecMul, `0x08` ecPairing) in roughly **~210,000 gas**.
+
+---
+
+### 1. Exporting `Verifier.sol` and Formatting Calldata
+
+One `snarkjs` command turns your `cred_final.zkey` into a standalone Solidity contract containing your circuit's hardcoded verification key constants:
+
+```bash
+# terminal
+snarkjs zkey export solidityverifier build/cred_final.zkey contracts/Groth16Verifier.sol
+```
+
+On the frontend, Groth16 proofs come back as nested JSON strings (`proof.pi_a`, `proof.pi_b`, `proof.pi_c`). Watch out for **`pi_b` coordinate reversal**: Solidity's `ecPairing` precompile expects the `F_p2` coordinates in `pB[2][2]` in swapped inner order compared to raw `snarkjs` JSON! Always use `exportSolidityCallData`:
+
+```typescript
+// lib/formatProofCalldata.ts
+import * as snarkjs from "snarkjs";
+
+export async function formatForSolidity(proof: any, publicSignals: string[]) {
+  const rawCalldata = await snarkjs.groth16.exportSolidityCallData(proof, publicSignals);
+  const [a, b, c, input] = JSON.parse(`[${rawCalldata}]`);
+  return { a, b, c, input };
+}
+```
+
+---
+
+### 2. Wrapping `Groth16Verifier` Inside Your Application Contract
+
+Never let users call `Groth16Verifier.verifyProof()` in isolation and assume they're verified—`verifyProof` is just a `view` function returning `bool`. In **ZKredential**, our `CredentialRegistry.sol` wraps the verifier and checks **both** the mathematical proof and the business-logic public signals:
+
+```solidity
+// contracts/CredentialRegistry.sol
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+interface IGroth16Verifier {
+    function verifyProof(
+        uint[2] calldata _pA,
+        uint[2][2] calldata _pB,
+        uint[2] calldata _pC,
+        uint[3] calldata _pubSignals
+    ) external view returns (bool);
+}
+
+contract CredentialRegistry {
+    IGroth16Verifier public immutable verifier;
+    mapping(uint256 => bool) public validIssuers;
+    mapping(uint256 => bool) public usedNullifiers;
+
+    event CredentialVerified(address indexed student, uint256 indexed minCgpa);
+
+    constructor(address _verifier) {
+        verifier = IGroth16Verifier(_verifier);
+    }
+
+    function submitCredentialProof(
+        uint[2] calldata pA,
+        uint[2][2] calldata pB,
+        uint[2] calldata pC,
+        uint[3] calldata pubSignals // [nullifier, minimumCgpa, certificateHash]
+    ) external {
+        uint256 nullifier = pubSignals[0];
+        uint256 minCgpa = pubSignals[1];
+        uint256 certHash = pubSignals[2];
+
+        require(validIssuers[certHash], "Unrecognized university commitment");
+        require(!usedNullifiers[nullifier], "Proof already claimed");
+        require(verifier.verifyProof(pA, pB, pC, pubSignals), "Invalid ZK proof");
+
+        usedNullifiers[nullifier] = true;
+        emit CredentialVerified(msg.sender, minCgpa);
+    }
+}
+```
+
+---
+
+### 3. Two Subtle `Verifier.sol` Traps That Break Deployments
+
+<MistakeCallout>
+  **1. Public Signal Order Drift:** `Groth16Verifier` encodes `_pubSignals` in an exact fixed order: **outputs first, then `{public [...]}` inputs in declaration order**. If you read `pubSignals[0]` as `certificateHash` when your `.circom` declared `nullifier` first, your contract validates garbage or lets an attacker swap roles.
+
+  **2. Unchecked Issuer Commitment:** Checking `verifyProof(...) == true` without checking `validIssuers[certHash]` lets Tejas hash his own fake CGPA `999` locally, generate a mathematically valid proof for *his own* commitment, and pass `verifyProof()`!
+</MistakeCallout>
+
+<RealityCheck>
+  Because `Groth16Verifier.sol` hardcodes the circuit's `IC[]` verification key points inside bytecode, **the verifier contract is immutable per circuit version**. If you upgrade your circuit later, deploy a new `Groth16Verifier` and update the verifier address behind governance/timelock—never hardcode the verifier logic without a migration path if your circuit might evolve.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Export & Wire Verifier.sol Safely with AI"
+  prompt="Generate a Foundry test (`CredentialRegistry.t.sol`) that deploys `Groth16Verifier` and `CredentialRegistry`, imports a real proof fixture generated by `snarkjs.groth16.exportSolidityCallData`, asserts `submitCredentialProof` succeeds on valid inputs, and asserts it REVERTS if any `pubSignals` value is tampered with or if the nullifier is replayed."
+  watchFor={[
+    "Check that the AI uses `exportSolidityCallData` (which swaps `pi_b` inner coordinates automatically) instead of passing raw `proof.pi_b` directly to Solidity.",
+    "Verify `CredentialRegistry` checks BOTH `validIssuers[certHash]` AND `!usedNullifiers[nullifier]` before trusting `verifyProof`."
+  ]}
+  deployChecks={[
+    "Confirm the array length `uint[N] calldata _pubSignals` in your interface matches the exact count in `Groth16Verifier.sol`.",
+    "Run `forge test -vvv` to measure exact verification gas on Polygon Amoy / local Anvil."
+  ]}
+/>
+
+<LessonChallenge id="verifier-sol-issuer-check">
+Suppose Manas forgets `require(validIssuers[certHash])` in `CredentialRegistry.sol` and only checks `verifier.verifyProof(...)`. Walk through how an attacker with a 5.0 CGPA can still pass a `minimumCgpa = 900` check.
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-5/module-2/verifier-sol-export"
+  title="Module 2 Mastery Check: Circom & zkSNARKs"
+  scope="module"
+  trackSlug="track-5"
+  moduleSlug="module-2"
+  lessonSlug="verifier-sol-export"
+  questions={[
+    {
+      question: "Why should you always format `proof` with `snarkjs.groth16.exportSolidityCallData` before calling `Verifier.sol`?",
+      options: [
+        "It compresses the proof from 2KB to 20 bytes",
+        "It properly orders `pi_b`'s nested F_p2 coordinates for EVM's `ecPairing` precompile and formats hex strings",
+        "It skips the trusted setup check"
+      ],
+      correctIndex: 1,
+      explanation: "Raw `snarkjs` JSON puts `pi_b` coordinates in reversed inner order compared to Solidity's `0x08` pairing precompile.",
+      topic: "Solidity Verifier Integration"
+    },
+    {
+      question: "A contract checks `require(verifier.verifyProof(pA, pB, pC, pubSignals))`, but never checks whether `certHash` was issued by an authorized university. What breaks?",
+      options: [
+        "Nothing—ZK proofs automatically verify university signatures",
+        "Anyone can hash a fake CGPA locally, generate a mathematically valid proof for their own fake commitment, and pass `verifyProof`",
+        "Gas cost rises to 10 million"
+      ],
+      correctIndex: 1,
+      explanation: "A ZK proof only proves consistency with the public inputs provided. You must verify on-chain that `certHash` came from a trusted issuer.",
+      topic: "Verifier Security Boundaries"
+    },
+    {
+      question: "Why did switching from SHA-256 to Poseidon inside ZKredential enable browser-based proof generation?",
+      options: [
+        "Poseidon avoids bitwise bit-decomposition and reduced constraints from 30,000+ to 904",
+        "Poseidon skips R1CS compilation entirely",
+        "SHA-256 is banned in Chrome"
+      ],
+      correctIndex: 0,
+      explanation: "Poseidon operates natively in prime-field arithmetic, reducing constraint counts by ~30x and bringing browser proving down to ~0.4s.",
+      topic: "Poseidon vs SHA-256"
+    },
+    {
+      question: "What happens if you modify `credential.circom` and recompile `.wasm`, but keep using the previously exported `Groth16Verifier.sol`?",
+      options: [
+        "`verifyProof` returns `false` because the embedded verification key belongs to the old circuit",
+        "Solidity auto-updates the verification key",
+        "Proofs become 2x faster"
+      ],
+      correctIndex: 0,
+      explanation: "Every circuit change alters the R1CS matrix and requires re-running Phase 2 `.zkey` setup and re-exporting `Groth16Verifier.sol`.",
+      topic: "Circuit Artifact Sync"
+    }
+  ]}
+/>

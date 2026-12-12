@@ -1,6 +1,6 @@
 ---
 title: "Circom language basics"
-description: "Signals, quadratic constraints, templates, and compiling to R1CS + WASM."
+description: "Signals, custom components, linear vs quadratic constraints, and compiling to R1CS + WASM."
 track: 5
 trackName: "Zero Knowledge & Privacy Engineering"
 trackColor: "#ec4899"
@@ -13,19 +13,30 @@ tags: ["circom", "zk", "real-code"]
 hasDiagram: false
 hasMistake: false
 hasProject: false
+realProjectSource: "ZKredential — MIT Velora 1.0 hackathon top-15 finalist"
+heroProjectContribution: "Core Circom 2.1 syntax and quadratic constraint patterns powering ZKredential circuits."
 ---
 
-Circom is **not** an imperative programming language—it is a circuit compiler that emits **arithmetic equations** over a prime field $\mathbb{F}_p$.
+# Circom Language Basics
 
-## Signals & Quadratic Rules
+The biggest mental shift when I started writing **ZKredential** circuits was realizing that Circom is **not** an imperative programming language like TypeScript or Solidity. You are not writing step-by-step instructions for a CPU—you are wiring **arithmetic equations** over a 254-bit prime field (`BN254`).
 
-In R1CS, every constraint must have the form:
+Think of a Circom `template` like designing a physical microchip PCB: every `signal` is a copper trace, every `component` is an IC soldered onto the board, and every `<==` is a mathematical rule those voltages must obey simultaneously.
 
-$$A \cdot B = C$$
+---
 
-That means you can multiply **at most two signals** per constraint. Cubic terms like `a * b * c === d` will fail to compile unless broken into an intermediate signal:
+### 1. Signals, Public Inputs, and Quadratic Rules
+
+In R1CS, every constraint must take the exact quadratic form:
+
+```text
+(Linear Combination A) * (Linear Combination B) = (Linear Combination C)
+```
+
+That means you can multiply **at most two signals** per constraint. A cubic expression like `a * b * c === d` fails to compile unless you break it into an intermediate signal:
 
 ```circom
+// circuit.circom
 pragma circom 2.1.6;
 
 template MultiplyThree() {
@@ -38,8 +49,117 @@ template MultiplyThree() {
     ab <== a * b;   // Constraint 1: a * b = ab
     out <== ab * c; // Constraint 2: ab * c = out
 }
+
+// Only `c` is visible on-chain; `a` and `b` stay private in the browser!
+component main {public [c]} = MultiplyThree();
 ```
 
+Notice two crucial details:
+- By default, **all `input` signals are private**. You explicitly expose public inputs in `component main {public [c]} = ...`.
+- **All `output` signals are automatically public** and appear first in the public signals array exported to `Verifier.sol`.
+
+---
+
+### 2. Why `if / else` and Dynamic Loops Break in Circuits
+
+In Solidity, `if (isAdmin) { doA(); } else { doB(); }` skips `doB()` at runtime. In Circom, the circuit geometry is frozen at compile time:
+
+- **No runtime `if/else` on signals:** Both paths must exist in the circuit equations, and you choose between them algebraically using a multiplexer (`out <== cond * (a - b) + b`).
+- **Fixed loop bounds only:** `for (var i = 0; i < n; i++)` only works if `n` is a compile-time constant (`template MyCircuit(n)`), never a runtime `signal`.
+
 <RealityCheck>
-There are no `if/else` branches at proving time. Both branches of any conditional logic are always compiled into the circuit, and you select between them algebraically using multiplexers (`Mux1`).
+  Additions (`+`, `-`) and multiplications by constants (`3 * x`) are **free** in R1CS—they fold into linear combinations without adding extra constraints. Only **non-linear signal-by-signal multiplications** (`x * y`) cost constraints and slow down browser proof generation.
 </RealityCheck>
+
+---
+
+### 3. Composing Templates Like LEGO Blocks
+
+When Esha and I structured ZKredential, we didn't cram Poseidon hashing and threshold checks into one giant file. We instantiated reusable templates from `circomlib`:
+
+```circom
+pragma circom 2.1.6;
+include "circomlib/circuits/comparators.circom";
+include "circomlib/circuits/bitify.circom";
+
+template MinScoreGate(threshold) {
+    signal input privateScore;
+    signal output passed;
+
+    // Range-check privateScore to 16 bits so prime-field wrap-around cannot fool GreaterEqThan
+    component scoreBits = Num2Bits(16);
+    scoreBits.in <== privateScore;
+
+    // Instantiate a 16-bit comparator component
+    component gte = GreaterEqThan(16);
+    gte.in[0] <== privateScore;
+    gte.in[1] <== threshold;
+
+    passed <== gte.out; // 1 if privateScore >= threshold, else 0
+}
+```
+
+<MistakeCallout>
+  **The Forgotten Constraint Trap on Sub-Components:** Declaring `component h = Poseidon(2);` and wiring `h.inputs[0] <== x;` does **not** automatically assert `h.out` equals anything unless you wire `h.out === expectedHash;` (or connect `h.out` to another constrained signal). Always check every component's output is actually wired.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Scaffold a Clean Circom 2.1 Template with AI"
+  prompt="Write a Circom 2.1.6 circuit that imports `GreaterEqThan` from `circomlib/circuits/comparators.circom` and checks two private inputs (`age`, `score`) against public thresholds (`minAge`, `minScore`). Expose only `minAge` and `minScore` in `component main {public [...]}`. Use `<==` everywhere and break any cubic terms into intermediate signals."
+  watchFor={[
+    "Verify `pragma circom 2.1.6;` is at the top and all `for` loop bounds use compile-time `var` parameters, never `signal`s.",
+    "Make sure private inputs (`age`, `score`) are NOT listed inside `{public [...]}`."
+  ]}
+  deployChecks={[
+    "Compile with `circom circuit.circom --r1cs --wasm --sym --inspect` and confirm 0 compiler warnings.",
+    "Check the printed `non-linear constraints` count before running trusted setup."
+  ]}
+/>
+
+<LessonChallenge id="circom-basics-quadratic">
+Why does `signal out <== a * b + c * d;` compile as 2 constraints instead of 1, while `signal sum <== a + b + 5;` uses 0 non-linear constraints?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-5/module-2/circom-language-basics"
+  title="Chapter Check: Circom Language Basics"
+  scope="chapter"
+  trackSlug="track-5"
+  moduleSlug="module-2"
+  lessonSlug="circom-language-basics"
+  questions={[
+    {
+      question: "What happens if Radhika writes `out <== a * b * c;` directly in Circom?",
+      options: [
+        "It compiles into a single cubic constraint",
+        "Circom rejects it because R1CS constraints can only multiply two linear combinations (degree 2)",
+        "It silently drops `* c` during compilation"
+      ],
+      correctIndex: 1,
+      explanation: "R1CS requires quadratic equations (`A * B = C`). Multiplying three signals requires an intermediate signal: `ab <== a * b; out <== ab * c;`.",
+      topic: "R1CS Quadratic Rule"
+    },
+    {
+      question: "In `component main {public [threshold]} = Check();`, what is public on-chain?",
+      options: [
+        "Every `signal input` in `Check`",
+        "`threshold` plus all `signal output` signals of `main`",
+        "Nothing—outputs are always private"
+      ],
+      correctIndex: 1,
+      explanation: "All `input` signals are private unless named in `{public [...]}`, whereas all `output` signals of the main component are public.",
+      topic: "Signal Visibility"
+    },
+    {
+      question: "Why can't you write `if (secretScore > 75) { ... }` using a runtime `signal` in Circom?",
+      options: [
+        "Circom circuits compile to a fixed arithmetic equation graph; dynamic branching must be done algebraically with multiplexers (`cond * (a - b) + b`)",
+        "Circom does not support integers",
+        "The `>` operator is reserved for Solidity"
+      ],
+      correctIndex: 0,
+      explanation: "Because R1CS is a static equation system, both branches are wired at compile time and selected mathematically.",
+      topic: "Circuit Control Flow"
+    }
+  ]}
+/>

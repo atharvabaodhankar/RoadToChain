@@ -1,0 +1,158 @@
+---
+title: "Witness generation and proof creation"
+description: "Witness, inputs, snarkjs commands, Groth16 trusted setup, and browser proof sizes."
+track: 5
+trackName: "Zero Knowledge & Privacy Engineering"
+trackColor: "#ec4899"
+module: 2
+moduleName: "Circom & zkSNARKs"
+lesson: 3
+difficulty: "advanced"
+estimatedMinutes: 12
+tags: ["witness", "snarkjs", "real-code"]
+hasDiagram: false
+hasMistake: false
+hasProject: false
+realProjectSource: "ZKredential — MIT Velora 1.0 hackathon top-15 finalist"
+heroProjectContribution: "The exact snarkjs compile, Powers of Tau, zkey ceremony, and browser fullProve pipeline."
+---
+
+# Witness Generation and Proof Creation
+
+Writing a `.circom` file only defines the *lock*. To actually prove something in **ZKredential**—say, Sakshi proving her CGPA passes a hiring cutoff inside Chrome—your app has to run two distinct pipelines: **one-time trusted setup** (at build time) and **witness + proof generation** (at runtime in the user's browser).
+
+---
+
+### 1. Compiling the Circuit into Two Artifacts
+
+When you run Circom on `credential.circom`, it outputs two critical targets:
+
+```bash
+# terminal
+circom credential.circom --r1cs --wasm --sym -o build/
+```
+
+1. **`credential.r1cs`**: The mathematical constraint system (used during trusted setup to build the proving and verification keys).
+2. **`credential_js/credential.wasm`**: A compiled WebAssembly calculator that takes private + public `input.json` and computes every intermediate wire value into `witness.wtns`.
+
+---
+
+### 2. Groth16 Setup: Powers of Tau + Circuit-Specific `.zkey`
+
+Groth16 is blazingly fast to verify on-chain (~200k gas), and the proof is tiny (~200 bytes). The trade-off is a **two-phase trusted setup**:
+
+- **Phase 1 (Universal Powers of Tau `.ptau`):** Shared across any circuit up to `2^N` constraints. In production, you download an audited community ceremony file (like Hermez Perpetual Powers of Tau) instead of rolling your own.
+- **Phase 2 (Circuit-Specific `.zkey`):** Binds the `.ptau` randomness to your exact `credential.r1cs`. If you change **one line** in your `.circom` file, you must regenerate the `.zkey` and `verification_key.json`.
+
+```bash
+# terminal
+# Phase 2 setup (assuming pot12_final.ptau is already downloaded)
+snarkjs groth16 setup build/credential.r1cs pot12_final.ptau build/cred_0000.zkey
+
+# Contribute entropy to finalize the proving key
+snarkjs zkey contribute build/cred_0000.zkey build/cred_final.zkey --name="Atharva" -v
+
+# Export the public verification key (used off-chain or to build Verifier.sol)
+snarkjs zkey export verificationkey build/cred_final.zkey build/verification_key.json
+```
+
+<RealityCheck>
+  **Never ship a toy Phase 1 or un-contributed `.zkey` to mainnet.** If an attacker learns the secret "toxic waste" randomness used to create `.zkey`, they can forge valid Groth16 proofs for *false* statements without knowing any valid witness! Use audited `.ptau` files and multi-party Phase 2 contributions.
+</RealityCheck>
+
+---
+
+### 3. Runtime in Browser: Witness + Groth16 Proof in ~400ms
+
+When Sakshi clicks **"Generate Private Proof"** in ZKredential's Next.js frontend, her private transcript stays strictly in browser RAM. `snarkjs.groth16.fullProve` computes `witness.wtns` via `credential.wasm` and immediately produces `proof.json` + `publicSignals`:
+
+```typescript
+// lib/zkProve.ts
+import * as snarkjs from "snarkjs";
+
+export async function generateCredentialProof(input: {
+  studentId: string;
+  cgpa: number;
+  degreeCode: number;
+  minimumCgpa: number;
+  certificateHash: string;
+}) {
+  // Runs 100% locally in browser — private inputs never leave the tab
+  const { proof, publicSignals } = await snarkjs.groth16.fullProve(
+    input,
+    "/zk/credential.wasm",
+    "/zk/cred_final.zkey"
+  );
+
+  return { proof, publicSignals };
+}
+```
+
+What comes back?
+- **`proof` (~200 bytes):** Just three elliptic curve points (`pi_a`, `pi_b`, `pi_c`). Constant size regardless of whether your circuit has 500 or 50,000 constraints!
+- **`publicSignals`:** An array of decimal strings containing the circuit's outputs followed by `{public [...]}` inputs.
+
+<MistakeCallout>
+  **The Stale Artifact Crash:** The #1 runtime error Tejas and I hit during hackathon demos was editing `credential.circom`, rebuilding `.wasm`, and forgetting to re-export `cred_final.zkey` + `Verifier.sol`. The browser generates a proof for Circuit v2, and the contract verifies against v1—resulting in silent `verifyProof() == false` with zero stack trace.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Automate Circom Build, Witness, and Browser Proof Pipeline"
+  prompt="Write a `package.json` build script and TypeScript helper using `snarkjs` that compiles `credential.circom` (`--r1cs --wasm`), runs Groth16 setup against `pot12_final.ptau`, generates `cred_final.zkey` and `verification_key.json`, and runs an end-to-end `groth16.fullProve` + `groth16.verify` test in Node."
+  watchFor={[
+    "Confirm the script copies BOTH `credential.wasm` and `cred_final.zkey` to `public/zk/` whenever the circuit changes so browser artifacts never drift out of sync.",
+    "Make sure large inputs (`certificateHash`, `studentId`) are passed as decimal strings (`BigInt.toString()`), NOT JavaScript floats or overflowing 53-bit `number`s."
+  ]}
+  deployChecks={[
+    "Assert `await snarkjs.groth16.verify(vKey, publicSignals, proof)` returns `true` locally before touching any smart contract.",
+    "Check `.zkey` file size in `public/zk/`—if it exceeds ~20MB, mobile Safari may hit memory limits."
+  ]}
+/>
+
+<LessonChallenge id="witness-js-precision">
+Why does passing a 254-bit Poseidon `certificateHash` as a JavaScript `number` instead of a `string` or `BigInt` cause `snarkjs.groth16.fullProve` to fail proof verification?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-5/module-2/witness-generation"
+  title="Chapter Check: Witness Generation & Proofs"
+  scope="chapter"
+  trackSlug="track-5"
+  moduleSlug="module-2"
+  lessonSlug="witness-generation"
+  questions={[
+    {
+      question: "What is the exact job of `credential.wasm` generated by Circom?",
+      options: [
+        "It deploys Verifier.sol to Polygon",
+        "It takes your JSON inputs and computes all private/intermediate signal values into a `witness` vector",
+        "It stores your private key in MetaMask"
+      ],
+      correctIndex: 1,
+      explanation: "The `.wasm` binary executes the circuit's assignment logic to compute the witness array, which `snarkjs` then feeds into the `.zkey` prover.",
+      topic: "Witness Generation"
+    },
+    {
+      question: "What happens if Radhika edits one constraint in `credential.circom` and recompiles `.wasm`, but forgets to regenerate `.zkey`?",
+      options: [
+        "Proofs automatically adapt to the new circuit",
+        "Witness and proving key mismatch—proof generation fails or `verifyProof` returns `false`",
+        "Gas fees double on Polygon"
+      ],
+      correctIndex: 1,
+      explanation: "`.zkey` is mathematically tied to the exact `.r1cs` constraint matrix. Any circuit change requires rebuilding `.zkey`, `verification_key.json`, and `Verifier.sol`.",
+      topic: "Trusted Setup Artifacts"
+    },
+    {
+      question: "Why should 254-bit Poseidon hashes be passed to `snarkjs.groth16.fullProve` as strings instead of JS `number`s?",
+      options: [
+        "JavaScript `number` loses precision past `2^53 - 1`, silently corrupting 254-bit field elements",
+        "JSON does not allow digits",
+        "Strings make the proof 10x smaller"
+      ],
+      correctIndex: 0,
+      explanation: "IEEE-754 numbers truncate anything above `Number.MAX_SAFE_INTEGER`. Always pass 254-bit field elements as decimal strings.",
+      topic: "Browser Proving & Pitfalls"
+    }
+  ]}
+/>

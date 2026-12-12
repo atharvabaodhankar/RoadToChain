@@ -6,10 +6,10 @@ trackName: "Zero Knowledge & Privacy Engineering"
 trackColor: "#ec4899"
 module: 2
 moduleName: "Circom & zkSNARKs"
-lesson: 3
+lesson: 2
 difficulty: "advanced"
 estimatedMinutes: 15
-tags: ["zk", "math", "circom", "poseidon", "mistake"]
+tags: ["zk", "math", "mistake"]
 hasDiagram: true
 hasMistake: true
 hasProject: false
@@ -19,162 +19,163 @@ heroProjectContribution: "The Poseidon hashing circuit used in the ZKredential c
 
 # Poseidon Hashing vs SHA-256 in ZK Circuits
 
-When I started building ZKredential, I naively used SHA-256 for hashing the student credential data inside my Circom circuit. The constraint count ballooned to over 30,000. Proof generation took minutes. The system was completely unusable.
+When I started building **ZKredential**, I naively used SHA-256 for hashing student credential data inside my Circom circuit. The constraint count ballooned to over 30,000. Proof generation took minutes on my laptop and crashed mobile browsers. The system was completely unusable.
 
-I spent two days confused, thinking I was doing something fundamentally wrong with ZK proofs. I wasn't. I was just using the wrong hash function — one that was never designed for ZK circuits.
+I spent two days confused, thinking I was doing something fundamentally wrong with ZK proofs. I wasn't. I was just using the wrong hash function—one that was never designed for ZK circuits.
 
 ---
 
 ### 1. The Problem: Not All Hash Functions Are Circuit-Friendly
 
-In traditional software, SHA-256 is the industry standard for cryptographic hashing. It's fast on modern CPUs, well-audited, and available in every programming language.
+In traditional software, SHA-256 is the industry standard for cryptographic hashing. It's fast on modern CPUs, well-audited, and available in every language.
 
-But inside a ZK circuit (like those written in Circom), **the computational cost of a hash function is not measured in CPU clock cycles — it's measured in R1CS constraints.** 
+But inside a ZK circuit, **the computational cost of a hash function is not measured in CPU clock cycles—it's measured in R1CS constraints.**
 
-SHA-256 is notoriously expensive to express as arithmetic constraints because it relies heavily on bitwise operations (AND, OR, XOR, bit shifts) — operations that are fast for CPUs but require enormous numbers of arithmetic constraints to represent in an R1CS system.
+SHA-256 relies heavily on bitwise operations (`AND`, `OR`, `XOR`, bit rotations)—operations that take 1 clock cycle on silicon CPUs, but require decomposing every 32-bit word into 32 separate field elements and enforcing boolean bit-constraints in R1CS.
 
-Poseidon was specifically designed to minimize constraints in ZK-friendly prime fields. The difference is dramatic.
-
----
-
-### 2. Layman Explanation: The Translator Problem
-
-Imagine you need to explain a complex cooking recipe to an alien species that only understands addition and multiplication — no other operations.
-
-A SHA-256 recipe says: "Take these bytes, XOR them together, rotate bits left by 7, AND with this mask..." Every single one of those operations needs to be translated into hundreds of additions and multiplications. The translation is enormous.
-
-A Poseidon recipe says: "Square these numbers, add them together, multiply by a constant..." Poseidon was designed *for* an alien that only understands addition and multiplication. Almost no translation needed.
-
-The "aliens" in this case are ZK proof systems, which only natively understand arithmetic over finite fields (addition and multiplication modulo a prime number).
+Poseidon was specifically engineered to minimize constraints in ZK-friendly prime fields. The difference is dramatic.
 
 ---
 
-### 3. Technical Explanation: R1CS Constraints and Field Arithmetic
+### 2. The Translator Analogy
+
+Imagine you need to explain a complex cooking recipe to an alien species that only understands addition and multiplication modulo a prime number—no other operations.
+
+A SHA-256 recipe says: *"Take these bytes, XOR them together, rotate bits left by 7, AND with this mask..."* Every single bit operation must be translated into dozens of additions and multiplications. The translation explodes.
+
+A Poseidon recipe says: *"Raise these numbers to the 5th power, multiply by this matrix, add round constants..."* Poseidon was designed *for* an alien that speaks prime-field arithmetic. Almost zero translation overhead.
+
+---
+
+### 3. Technical Comparison: R1CS Constraints and Field Arithmetic
 
 A Rank-1 Constraint System (R1CS) encodes computations as:
 
-```
-(a · w) × (b · w) = (c · w)
-```
-
-Where `w` is the witness vector and `a`, `b`, `c` are selector vectors. Every logical operation in your circuit must be expressible as a combination of these. 
-
-**SHA-256 in R1CS:**
-SHA-256 has 64 rounds, each involving multiple 32-bit rotations and XOR operations. Each bit operation translates to multiple constraints. The full SHA-256 compression function requires **~30,000+ R1CS constraints** in Circom implementations.
-
-**Poseidon Hash in R1CS:**
-Poseidon uses the `HADES` permutation design, specifically built for prime-field arithmetic:
-
-```
-x → x^α (S-box using field exponentiation)
-x → Mx (MDS matrix multiplication)
+```text
+(a · w) * (b · w) = (c · w)
 ```
 
-These are just multiplications and additions over a prime field — exactly what R1CS handles natively. The full Poseidon hash over 2 field elements requires only **~220-240 constraints** in Circom.
+- **SHA-256 in R1CS:** 64 compression rounds of 32-bit bitwise logic and bit decomposition cost **~30,000+ R1CS constraints** per block in Circom.
+- **Poseidon in R1CS:** Uses the `HADES` permutation (`x -> x^5` S-boxes + MDS matrix multiplication directly in the BN254 prime field). A 2-input Poseidon hash takes **~220–240 constraints**, and our full ZKredential circuit took only **904 constraints**.
 
 <Diagram type="zk-constraints" caption="SHA-256 produces 30,000+ R1CS constraints in a ZK circuit, making it impractical. Poseidon's ZK-friendly design achieves the same hash security in just 904 constraints — the exact count used in ZKredential." />
 
-**Actual Circom comparison:**
-
 ```circom
-// SHA-256 in Circom — ~30,000+ constraints
-// (via circomlib's Sha256 template)
-template CredentialHashSHA() {
-    signal input studentId;
-    signal input cgpa;
-    
-    component sha = Sha256(512);
-    // ... complex bit decomposition, 30k+ constraints
-    // Proof generation: ~15 seconds on a laptop
-}
+// circuit.circom — SHA-256 vs Poseidon in Circom
+pragma circom 2.1.6;
+include "circomlib/circuits/poseidon.circom";
+include "circomlib/circuits/comparators.circom";
 
-// Poseidon in Circom — ~900 constraints  
-// (via circomlib's Poseidon template)
-template CredentialHashPoseidon() {
-    signal input studentId;
-    signal input cgpa;
-    signal output hash;
-    
-    component poseidon = Poseidon(2);
-    poseidon.inputs[0] <== studentId;
-    poseidon.inputs[1] <== cgpa;
-    hash <== poseidon.out;
-    // Proof generation: ~0.4 seconds in browser
-}
-```
-
-**Why is the difference so large?**
-
-SHA-256 operates on 32-bit words using boolean logic. In a ZK circuit working over a 254-bit prime field (like BN128), you must **bit-decompose** every 32-bit word into individual bits, then implement AND/XOR/ROTR as arithmetic over those individual bits. One 32-bit XOR operation might need 32 constraints — one per bit.
-
-Poseidon operates natively over the same prime field used by the ZK proof system. No bit decomposition. No translation overhead. Direct field arithmetic maps 1:1 to R1CS constraints.
-
----
-
-### 4. Real-World Usage: ZKredential's Actual Numbers
-
-In ZKredential (deployed on Polygon Amoy, top-15 at MIT's Velora 1.0 hackathon), the circuit proves that a student's CGPA meets a minimum threshold without revealing the actual CGPA:
-
-```circom
-// ZKredential's actual CredentialVerifier circuit
+// ZKredential's CredentialVerifier pattern (~904 constraints total)
 template CredentialVerifier() {
-    // Private inputs (not revealed in proof)
+    // Private inputs (stay in browser)
     signal input studentId;
     signal input cgpa;          // e.g., 850 (representing 8.50 CGPA)
     signal input degreeCode;
-    
-    // Public inputs (visible to verifier)
+
+    // Public inputs (visible to Verifier.sol)
     signal input minimumCgpa;   // e.g., 700 (7.00 CGPA required)
     signal input certificateHash;
-    
-    // Poseidon hash of private inputs
+
+    // Poseidon hash of private inputs (~240 constraints)
     component credHash = Poseidon(3);
     credHash.inputs[0] <== studentId;
     credHash.inputs[1] <== cgpa;
     credHash.inputs[2] <== degreeCode;
-    
+
     // Verify hash matches the on-chain certificate
     credHash.out === certificateHash;
-    
-    // Threshold check: cgpa >= minimumCgpa
+
+    // Threshold check: cgpa >= minimumCgpa (production adds Num2Bits(16) range checks — see Module 3)
     component gte = GreaterEqThan(16);
     gte.in[0] <== cgpa;
     gte.in[1] <== minimumCgpa;
     gte.out === 1;
 }
-// Total: 904 constraints. Proof size: ~1KB. Verification gas: ~200k
+// Total: 904 constraints | Proof size: ~200 bytes | Browser prove time: ~0.4s
 ```
 
-With SHA-256, this circuit would have 30,000+ constraints. Proof generation would take minutes and require a server — ruling out browser-based verification entirely. With Poseidon, proof generation runs in a browser in under a second.
-
 ---
+
+### 4. Real-World Usage: ZKredential's Production Numbers
+
+In **ZKredential** (deployed on Polygon Amoy, top-15 at MIT's Velora 1.0 hackathon), switching from SHA-256 to `Poseidon(3)` cut our circuit from **30,000+ constraints** down to **904 constraints**. Proof generation dropped from ~15+ seconds to **0.4 seconds** directly inside Esha's browser—with zero backend proving servers required.
 
 <RealityCheck>
-  Poseidon is ZK-friendly but it is NOT the same as SHA-256 in terms of external software compatibility. You cannot use Poseidon hashes interchangeably with SHA-256 hashes outside ZK systems. When designing a credential system, the Poseidon hash used inside the circuit must match the Poseidon implementation used on the Solidity verifier side — both from the same library (circomlib). Mixing implementations will produce different hash outputs and your proofs will always fail verification.
+  Poseidon is ZK-friendly, but it is **not** interchangeable with `keccak256` or `sha256` outside ZK systems. When building a credential issuer backend in Node.js (`circomlibjs`), make sure your off-chain `buildPoseidon()` call uses the **exact same BN254 parameters and input ordering** as `circomlib`'s `Poseidon(N)` template—otherwise your proofs will always fail.
 </RealityCheck>
 
----
-
 <MistakeCallout>
-  Used SHA-256 inside a Circom circuit on my first ZKredential attempt. The constraint count exploded to tens of thousands. Proof generation took 3-4 minutes on my laptop. The browser crashed trying to generate proofs client-side. Spent two days debugging, thinking my circuit logic was wrong. It wasn't. Switched every hash component to Poseidon(2) and the circuit went from 30,000+ constraints to 904. Proof time: 0.4 seconds in the browser. Nobody tells you this until you waste days on it.
+  Used SHA-256 inside a Circom circuit on my first ZKredential attempt. The constraint count exploded past 30,000, proof generation took minutes, and the browser tab crashed. Switched every hash component to `Poseidon` and the circuit dropped to **904 constraints** with a **0.4-second** browser proof time.
 </MistakeCallout>
 
----
-
 <KeyConfusion>
-  **"Is Poseidon secure enough? If SHA-256 needs 30,000 constraints but Poseidon only needs 900, is Poseidon weaker?"**
+  **"Is Poseidon less secure than SHA-256 because it uses 30x fewer constraints?"**
 
-  No. Security in cryptographic hash functions depends on mathematical hardness properties, not computational complexity. Poseidon achieves equivalent collision resistance and preimage resistance to SHA-256, but using arithmetic operations over prime fields instead of bitwise operations. Its security is well-analyzed in academic literature (Grassi et al., 2019). The constraint reduction comes from architectural efficiency, not reduced security.
+  No. Hash security depends on algebraic hardness and collision resistance, not how awkward the math looks in R1CS. SHA-256 is slow in ZK only because bitwise `XOR`/`ROTR` translates poorly into prime-field equations. Poseidon achieves 128-bit security natively in prime-field math (Grassi et al., 2019).
 </KeyConfusion>
 
----
+<AIAgentPlaybook
+  title="Migrate a SHA-256 Circuit to Poseidon with AI"
+  prompt="Replace the SHA-256 hash inside this Circom 2.1 circuit with `Poseidon(N)` from `circomlib/circuits/poseidon.circom`. Also write a matching Node.js helper using `circomlibjs` (`buildPoseidon`) that computes the exact same BigInt field hash so off-chain commitments match the circuit output."
+  watchFor={[
+    "Verify `circomlibjs`'s `poseidon.F.toObject(hash)` is used to convert Uint8Array output into a decimal/hex BigInt string matching Circom.",
+    "Check that input counts match (`Poseidon(3)` takes exactly 3 field elements, and each input must be `< BN254_PRIME`)."
+  ]}
+  deployChecks={[
+    "Compare `circom --r1cs` constraint count before and after switching to Poseidon.",
+    "Assert in a local Jest/Vitest script that `circomlibjs` Poseidon output equals the circuit's `certificateHash`."
+  ]}
+/>
 
-<LessonChallenge>
-  Install circomlib and try writing a simple circuit that hashes two inputs with Poseidon(2). Compile it with `circom circuit.circom --r1cs --wasm --sym`. The `.r1cs` file will contain the constraint count. Now try replacing Poseidon with the Sha256 template from circomlib and recompile. Compare the constraint counts.
+<LessonChallenge id="poseidon-vs-sha256-test">
+Install `circomlib` and compile a `Poseidon(2)` circuit with `circom circuit.circom --r1cs --wasm --sym`. Note the constraint count, then swap in `Sha256(512)` and compare the `.r1cs` size and browser `fullProve` latency.
 </LessonChallenge>
 
----
-
 <HeroProject name="ZK Credential Verifier" track="5">
-  The ZKredential circuit uses Poseidon(3) to hash `studentId + cgpa + degreeCode` into a single `certificateHash`. This hash is what institutions publish on-chain when issuing credentials. When a student proves their CGPA threshold, the circuit verifies the Poseidon hash matches the on-chain certificate, proving the private inputs are correct without revealing them. This lesson is the exact reason ZKredential works in a browser at all.
+  The ZKredential circuit uses `Poseidon(3)` to hash `studentId + cgpa + degreeCode` into a single `certificateHash`. Universities anchor that commitment on-chain, and students generate ~0.4-second browser proofs showing their CGPA clears the recruiter's threshold without ever revealing the score.
 </HeroProject>
+
+<LessonQuiz
+  quizId="track-5/module-2/poseidon-vs-sha256"
+  title="Chapter Check: Poseidon vs SHA-256"
+  scope="chapter"
+  trackSlug="track-5"
+  moduleSlug="module-2"
+  lessonSlug="poseidon-vs-sha256"
+  questions={[
+    {
+      question: "Why does SHA-256 explode to 30,000+ constraints inside a Circom SNARK circuit?",
+      options: [
+        "SHA-256 uses 64 rounds of bitwise XOR/AND/rotations that require expensive bit decomposition in prime fields",
+        "SHA-256 outputs 4KB hashes",
+        "Circom intentionally penalizes SHA-256 with extra gas"
+      ],
+      correctIndex: 0,
+      explanation: "SNARK circuits operate over prime fields (addition and multiplication), so boolean bitwise operations must be broken down bit-by-bit.",
+      topic: "ZK-Friendly Hashing"
+    },
+    {
+      question: "How did switching to Poseidon impact ZKredential's CredentialVerifier circuit?",
+      options: [
+        "It increased constraints from 904 to 30,000",
+        "It dropped the circuit from 30,000+ constraints to 904 constraints and ~0.4s browser proving",
+        "It removed the need for public inputs"
+      ],
+      correctIndex: 1,
+      explanation: "Poseidon uses prime-field S-boxes and MDS matrices natively, cutting constraint counts ~30x and enabling sub-second client-side proofs.",
+      topic: "ZKredential Performance"
+    },
+    {
+      question: "When Manas generates off-chain commitments in Node.js for a Circom `Poseidon(3)` circuit, what common mismatch must he watch for?",
+      options: [
+        "Ensuring `circomlibjs` `buildPoseidon()` converts the field element via `poseidon.F.toObject(...)` with the exact same input order",
+        "Hashing with `ethers.sha256` instead of Poseidon",
+        "Passing floats like `8.5` instead of scaled integers like `850`"
+      ],
+      correctIndex: 0,
+      explanation: "Off-chain commitment generation must match Circom's exact Poseidon implementation, field encoding, and scaled integer inputs.",
+      topic: "Poseidon Integration"
+    }
+  ]}
+/>
