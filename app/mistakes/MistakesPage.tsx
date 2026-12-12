@@ -1,13 +1,9 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import Link from "next/link";
-import {
-  Search,
-  RotateCcw,
-} from "lucide-react";
-import { RtcWarningIcon } from "@/components/ui/RtcIcons";
+import { ArrowUpRight, ChevronDown, RotateCcw, Search } from "lucide-react";
 import { MistakesPixelBanner } from "@/components/ui/TabAmbientEffect";
 import { useProgress } from "@/app/context/ProgressContext";
 
@@ -262,20 +258,34 @@ contract ModernContract {
   }
 ];
 
+const SEVERITIES = [
+  "All",
+  "Conceptual",
+  "Technical",
+  "Architectural",
+  "UX & Product",
+] as const;
+
 export default function MistakesPage() {
   const { mistakeViews, trackMistakeView } = useProgress();
   const [search, setSearch] = useState("");
   const [selectedSeverity, setSelectedSeverity] = useState<string>("All");
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(
+    mistakes[0]?.id ?? null
+  );
+  const prefersReduced = useReducedMotion();
 
-  // Filter mistakes
   const filteredMistakes = useMemo(() => {
+    const query = search.trim().toLowerCase();
     return mistakes.filter((m) => {
       const matchSearch =
-        m.title.toLowerCase().includes(search.toLowerCase()) ||
-        m.story.toLowerCase().includes(search.toLowerCase()) ||
-        m.lesson.toLowerCase().includes(search.toLowerCase());
-      const matchSeverity = selectedSeverity === "All" || m.severity === selectedSeverity;
+        !query ||
+        m.title.toLowerCase().includes(query) ||
+        m.story.toLowerCase().includes(query) ||
+        m.lesson.toLowerCase().includes(query) ||
+        m.track.toLowerCase().includes(query);
+      const matchSeverity =
+        selectedSeverity === "All" || m.severity === selectedSeverity;
       return matchSearch && matchSeverity;
     });
   }, [search, selectedSeverity]);
@@ -285,207 +295,261 @@ export default function MistakesPage() {
       setExpandedId(null);
     } else {
       setExpandedId(id);
-      trackMistakeView(id); // Log view to telemetry
+      trackMistakeView(id);
     }
   };
 
   return (
-    <div className="min-h-screen bg-bg text-text selection:bg-accent/30 font-sans pb-24">
+    <div className="min-h-screen bg-bg text-text selection:bg-accent/30 font-sans pb-24 overflow-x-clip">
       {/* Header */}
-      <section className="relative overflow-hidden border-b border-border bg-bg2/40 px-4 py-16 sm:px-6 lg:px-8">
+      <section className="relative overflow-hidden border-b border-border bg-bg px-4 py-16 sm:py-24 sm:px-6 lg:px-8">
         <MistakesPixelBanner />
-        <div className="relative z-10 mx-auto max-w-5xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bg px-3.5 py-1.5 mb-5 font-mono text-xs uppercase tracking-wider text-muted">
-            <RtcWarningIcon className="w-3.5 h-3.5 text-rose-500" />
-            <span>Production Failure Log</span>
-          </div>
-          <h1 className="text-4xl font-bold tracking-[-0.03em] sm:text-5xl text-text">
+        <div className="relative z-10 mx-auto max-w-6xl space-y-4">
+          <span className="inline-block font-sans text-sm font-semibold text-accent">
+            Production failure log
+          </span>
+          <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-text leading-[1.04]">
             Mistakes Hub
           </h1>
-          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-muted">
-            The things nobody tells you. Real failures from shipped Web3 apps—so you know what to catch when your AI agent builds them.
+          <p className="max-w-2xl text-base sm:text-lg leading-relaxed text-muted">
+            The things nobody tells you. Real failures from shipped Web3 apps so you know what to catch when your AI agent writes them.
           </p>
         </div>
       </section>
 
-      {/* Main Panel */}
-      <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8 space-y-6">
-        {/* Search & Filter Bar */}
-        <div className="flex flex-col sm:flex-row gap-4 items-center justify-between border-b border-border/60 pb-6">
-          {/* Search */}
-          <div className="relative w-full sm:w-80">
-            <Search className="absolute left-3.5 top-3 h-4 w-4 text-dim" />
-            <input
-              type="text"
-              placeholder="Search post-mortems..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 bg-bg2/60 border border-border rounded-xl text-sm focus:outline-none focus:border-accent placeholder:text-dim font-mono"
-            />
+      {/* Main Content */}
+      <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 space-y-10">
+        {/* Filter & Search Bar */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-border">
+          <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Filter mistakes by category">
+            {SEVERITIES.map((sev) => {
+              const isSelected = selectedSeverity === sev;
+              return (
+                <button
+                  key={sev}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedSeverity(sev)}
+                  className={`min-h-10 px-4 rounded-xl font-sans text-sm font-semibold active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer ${
+                    isSelected
+                      ? "bg-accent text-white"
+                      : "border border-border bg-bg text-text hover:border-border2 hover:bg-bg2"
+                  }`}
+                >
+                  {sev}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Filtering buttons */}
-          <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto">
-            {["All", "Conceptual", "Technical", "Architectural", "UX & Product"].map((sev) => (
-              <button
-                key={sev}
-                onClick={() => setSelectedSeverity(sev)}
-                className={`rounded-lg px-3.5 py-2 text-xs font-mono transition-colors motion-reduce:transition-none cursor-pointer border ${
-                  selectedSeverity === sev
-                    ? "border-text text-text bg-bg3 font-semibold"
-                    : "border-border bg-bg/40 text-muted hover:text-text hover:border-border2"
-                }`}
-              >
-                {sev}
-              </button>
-            ))}
+          <div className="flex items-center gap-4 w-full lg:w-auto">
+            <div className="relative flex-1 lg:w-72">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
+              <input
+                type="search"
+                aria-label="Search post-mortems"
+                placeholder="Search post-mortems..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full min-h-10 pl-10 pr-4 bg-bg border border-border rounded-xl text-sm text-text placeholder:text-muted focus:outline-none focus:border-accent"
+              />
+            </div>
+
+            <span className="hidden sm:inline font-mono text-xs text-muted tabular-nums shrink-0">
+              {filteredMistakes.length} / {mistakes.length}
+            </span>
           </div>
         </div>
 
-        {/* Incidents List */}
-        <div className="space-y-8">
-          <AnimatePresence mode="popLayout">
-            {filteredMistakes.map((m) => {
+        {/* Hairline Editorial Ledger */}
+        {filteredMistakes.length > 0 ? (
+          <div className="border-t border-b border-border divide-y divide-border">
+            {filteredMistakes.map((m, idx) => {
               const visits = mistakeViews[m.id] || 0;
               const isExpanded = expandedId === m.id;
+              const numLabel = String(idx + 1).padStart(2, "0");
 
               return (
-                <motion.div
+                <motion.article
                   key={m.id}
-                  layout="position"
-                  initial={{ opacity: 0, y: 15 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -15 }}
-                  transition={{ duration: 0.3 }}
-                  className={`rounded-xl border transition-all duration-300 overflow-hidden bg-bg2/40 shadow-sm ${
-                    isExpanded ? "border-border2" : "border-border/80 hover:border-border2/80"
-                  }`}
+                  initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.1 }}
+                  transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                  className={isExpanded ? "bg-bg2/40" : "bg-bg"}
                 >
-                  {/* Card Header clickable */}
-                  <div
+                  <button
+                    type="button"
                     onClick={() => handleToggleExpand(m.id)}
-                    className="p-6 cursor-pointer select-none space-y-2"
+                    aria-expanded={isExpanded}
+                    className="group w-full py-6 px-2 sm:px-4 flex items-start justify-between gap-4 sm:gap-6 text-left hover:bg-bg2/60 active:scale-[0.998] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent cursor-pointer"
                   >
-                    {/* Eyebrow & Metadata */}
-                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-dim uppercase tracking-wider">
-                      <span>{m.track}</span>
-                      <span>·</span>
-                      <span>{m.module}</span>
-                      <span>·</span>
-                      <span className="lowercase">[{m.severity}]</span>
-                      {visits > 0 && (
-                        <>
-                          <span>·</span>
-                          <span>{visits} {visits === 1 ? "view" : "views"}</span>
-                        </>
-                      )}
+                    <div className="flex items-start gap-4 sm:gap-6 min-w-0">
+                      <span
+                        className={`font-mono text-sm font-semibold tabular-nums pt-1 shrink-0 transition-colors motion-reduce:transition-none ${
+                          isExpanded ? "text-accent" : "text-muted"
+                        }`}
+                      >
+                        {numLabel}
+                      </span>
+
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-muted tabular-nums">
+                          <span className="text-accent font-semibold">
+                            {m.severity}
+                          </span>
+                          <span>{m.track}</span>
+                          {visits > 0 && (
+                            <span>
+                              {visits} {visits === 1 ? "view" : "views"}
+                            </span>
+                          )}
+                        </div>
+
+                        <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-text group-hover:text-accent transition-colors motion-reduce:transition-none leading-snug">
+                          {m.title}
+                        </h2>
+                      </div>
                     </div>
 
-                    {/* Title */}
-                    <h3 className="text-xl font-bold tracking-tight text-text">
-                      {m.title}
-                    </h3>
-                  </div>
+                    <span
+                      aria-hidden="true"
+                      className={`mt-1 flex h-9 w-9 items-center justify-center rounded-full border shrink-0 transition-colors motion-reduce:transition-none ${
+                        isExpanded
+                          ? "border-accent bg-accent text-white"
+                          : "border-border bg-bg text-muted group-hover:border-border2 group-hover:text-text"
+                      }`}
+                    >
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform duration-200 motion-reduce:transition-none ${
+                          isExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </span>
+                  </button>
 
-                  {/* Card Content body */}
                   <AnimatePresence initial={false}>
                     {isExpanded && (
                       <motion.div
-                        initial={{ height: 0, opacity: 0 }}
+                        initial={
+                          prefersReduced ? false : { height: 0, opacity: 0 }
+                        }
                         animate={{ height: "auto", opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.25, ease: "easeInOut" }}
-                        className="border-t border-border/40 bg-bg/20 overflow-hidden"
+                        exit={
+                          prefersReduced
+                            ? undefined
+                            : { height: 0, opacity: 0 }
+                        }
+                        transition={{
+                          duration: 0.24,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        className="overflow-hidden border-t border-border"
                       >
-                        <div className="p-6 space-y-4">
-                          {/* Story / Prose */}
-                          <p className="text-[14px] text-muted leading-relaxed">
-                            {m.story}
-                          </p>
-
-                          {/* Code-Diff representation if applicable */}
-                          {m.layoutType === "code-diff" && m.codeDiff && (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
-                              {/* Before */}
-                              <div className="rounded-lg border border-border bg-bg overflow-hidden">
-                                <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg3 font-mono text-[9px] text-red-500 font-bold uppercase tracking-wider">
-                                  <span>BEFORE (Vulnerable)</span>
-                                </div>
-                                <pre className="p-4 font-mono text-[10px] leading-relaxed text-text/80 bg-bg2/40 overflow-x-auto">
-                                  <code>{m.codeDiff.before}</code>
-                                </pre>
-                              </div>
-                              {/* After */}
-                              <div className="rounded-lg border border-border bg-bg overflow-hidden">
-                                <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-bg3 font-mono text-[9px] text-emerald-500 font-bold uppercase tracking-wider">
-                                  <span>AFTER (Optimized)</span>
-                                </div>
-                                <pre className="p-4 font-mono text-[10px] leading-relaxed text-text/80 bg-bg2/40 overflow-x-auto">
-                                  <code>{m.codeDiff.after}</code>
-                                </pre>
-                              </div>
+                        <div className="px-2 sm:px-4 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
+                          {/* Left Sticky Summary & Architectural Rule */}
+                          <div className="lg:col-span-5 space-y-6">
+                            <div className="border-l-2 border-accent pl-4 space-y-1.5">
+                              <h3 className="font-sans text-sm font-semibold text-text">
+                                Engineering takeaway
+                              </h3>
+                              <p className="text-sm sm:text-base text-muted leading-relaxed">
+                                {m.lessonLearned}
+                              </p>
                             </div>
-                          )}
 
-                          {/* Timeline steps if timeline layout */}
-                          {m.layoutType === "timeline" && m.timelineSteps && (
-                            <div className="relative border-l border-border pl-4 ml-1 my-4 space-y-3">
-                              {m.timelineSteps.map((step, idx) => (
-                                <div key={idx} className="relative">
-                                  <div className="absolute -left-[22px] top-1.5 h-2 w-2 rounded-full bg-border border border-bg" />
-                                  <div className="text-[10px] font-mono font-bold text-dim uppercase tracking-wider mb-0.5">
-                                    {step.label}
-                                  </div>
-                                  <p className="text-[12px] text-muted leading-relaxed">{step.desc}</p>
-                                </div>
-                              ))}
+                            {m.detailsAddendum && (
+                              <p className="text-sm text-muted leading-relaxed">
+                                {m.detailsAddendum}
+                              </p>
+                            )}
+
+                            <div>
+                              <Link
+                                href={m.lessonUrl}
+                                className="group inline-flex items-center gap-1.5 font-sans text-sm font-semibold text-accent hover:opacity-85 transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg py-1"
+                              >
+                                <span>Open lesson: {m.lesson}</span>
+                                <ArrowUpRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
+                              </Link>
                             </div>
-                          )}
-
-                          {/* Terminal-style takeaway quote */}
-                          <div className="font-mono text-[12px] text-text leading-relaxed pl-2 py-1 my-4 border-l border-border">
-                            &gt; {m.lessonLearned}
                           </div>
 
-                          {/* Optional addendum details */}
-                          {m.detailsAddendum && (
-                            <p className="text-[11px] font-mono text-dim leading-relaxed border-t border-border/20 pt-3 mt-2">
-                              {m.detailsAddendum}
-                            </p>
-                          )}
+                          {/* Right Story, Code Diff, or Timeline */}
+                          <div className="lg:col-span-7 space-y-6">
+                            <div className="space-y-2">
+                              <h3 className="font-sans text-sm font-semibold text-text">
+                                What happened
+                              </h3>
+                              <p className="text-base text-text leading-relaxed">
+                                {m.story}
+                              </p>
+                            </div>
 
-                          {/* Actions line */}
-                          <div className="pt-2 flex justify-start">
-                            <Link
-                              href={m.lessonUrl}
-                              className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-accent hover:underline"
-                            >
-                              Read the full lesson &rarr;
-                            </Link>
+                            {m.layoutType === "code-diff" && m.codeDiff && (
+                              <div className="grid grid-cols-1 md:grid-cols-2 border border-border rounded-2xl overflow-hidden divide-y md:divide-y-0 md:divide-x divide-border bg-bg">
+                                <div className="min-w-0">
+                                  <div className="px-4 py-2.5 border-b border-border bg-bg2 font-sans text-xs font-semibold text-danger">
+                                    Before (vulnerable)
+                                  </div>
+                                  <pre className="p-4 font-mono text-xs leading-relaxed text-text overflow-x-auto">
+                                    <code>{m.codeDiff.before}</code>
+                                  </pre>
+                                </div>
+
+                                <div className="min-w-0">
+                                  <div className="px-4 py-2.5 border-b border-border bg-bg2 font-sans text-xs font-semibold text-success">
+                                    After (production fix)
+                                  </div>
+                                  <pre className="p-4 font-mono text-xs leading-relaxed text-text overflow-x-auto">
+                                    <code>{m.codeDiff.after}</code>
+                                  </pre>
+                                </div>
+                              </div>
+                            )}
+
+                            {m.layoutType === "timeline" && m.timelineSteps && (
+                              <ol className="border-l-2 border-border pl-5 space-y-4">
+                                {m.timelineSteps.map((step, stepIdx) => (
+                                  <li key={stepIdx} className="space-y-1">
+                                    <div className="font-sans text-sm font-semibold text-text">
+                                      {step.label}
+                                    </div>
+                                    <p className="text-sm text-muted leading-relaxed">
+                                      {step.desc}
+                                    </p>
+                                  </li>
+                                ))}
+                              </ol>
+                            )}
                           </div>
                         </div>
                       </motion.div>
                     )}
                   </AnimatePresence>
-                </motion.div>
+                </motion.article>
               );
             })}
-          </AnimatePresence>
-
-          {/* Empty search */}
-          {filteredMistakes.length === 0 && (
-            <div className="text-center py-16 border border-dashed border-border rounded-xl bg-bg2/10">
-              <RtcWarningIcon className="h-8 w-8 text-dim mx-auto mb-3" />
-              <p className="text-xs text-muted font-mono">No incidents matching search terms resolved.</p>
-              <button 
-                onClick={() => { setSearch(""); setSelectedSeverity("All"); }}
-                className="mt-3 text-[10px] font-mono text-accent flex items-center gap-1 mx-auto hover:underline"
-              >
-                <RotateCcw className="h-3 w-3" /> Reset Filters
-              </button>
-            </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="py-16 border-t border-b border-border text-center space-y-4">
+            <p className="text-base text-muted">
+              No post-mortems match your current search or filter.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("");
+                setSelectedSeverity("All");
+              }}
+              className="inline-flex items-center gap-2 min-h-10 px-4 rounded-xl border border-border2 bg-bg font-sans text-sm font-semibold text-text hover:border-accent hover:text-accent active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>Reset filters</span>
+            </button>
+          </div>
+        )}
       </main>
     </div>
   );
