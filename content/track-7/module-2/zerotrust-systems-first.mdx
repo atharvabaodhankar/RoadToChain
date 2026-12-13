@@ -1,0 +1,138 @@
+---
+title: "Zero-trust architecture from first principles"
+description: "Assume hostile actors at every boundary, enforce invariants via math, and eliminate implicit trust."
+track: 7
+trackName: "Real-World Blockchain Systems"
+trackColor: "#06b6d4"
+module: 2
+moduleName: "Cryptographic Trust Architecture"
+lesson: 1
+difficulty: "expert"
+estimatedMinutes: 13
+tags: ["security", "zero-trust", "diagram"]
+hasDiagram: true
+hasMistake: true
+hasProject: false
+realProjectSource: "ZeroLeak, ZKredential, ProxyShield & ChainCure — trust-boundary architecture"
+heroProjectContribution: "Teaches how to design distributed Web3 systems assuming backends, browsers, and peers may be hostile."
+---
+
+# Zero-Trust Architecture from First Principles
+
+"Trust the backend." "Trust the database admin." "Trust the pharmacy."
+
+Every single system failure I've ever debugged started with an **implicit trust assumption** someone forgot to write down. **Zero-trust architecture** starts from the opposite premise: **assume every component outside your own cryptographic verifier—network proxies, IPFS gateways, client browsers, and even individual insiders—is compromised or hostile.**
+
+Instead of hoping actors behave nicely, you enforce system invariants with **mathematics and smart contracts**.
+
+---
+
+### 1. The 4-Layer Trust Boundary Map
+
+Look at how **ZeroLeak**, **ZKredential**, and **ChainCure** treat every layer in the stack as untrusted:
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│ 1. CLIENT BROWSER (Potentially compromised / modified DevTools)      │
+│    - Never trust client-submitted booleans ("isVerified: true")      │
+│    - Enforce via: Groth16 ZK proof [ZKredential] / EIP-712 sigs      │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │
+┌───────────────────────────────▼──────────────────────────────────────┐
+│ 2. API GATEWAY & BACKEND (Behind ProxyShield WAF)                    │
+│    - Never hold plaintext exam PDFs or whole AES keys [ZeroLeak]     │
+│    - Enforce via: AES-256-GCM in-browser + Shamir 3-of-5 shares      │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │
+┌───────────────────────────────▼──────────────────────────────────────┐
+│ 3. STORAGE & INDEXING (IPFS Gateways, Redis, The Graph)              │
+│    - Treat gateways as untrusted mirrors that could serve fake bytes │
+│    - Enforce via: Content-addressed CIDs + on-chain sha256 hashes    │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │
+┌───────────────────────────────▼──────────────────────────────────────┐
+│ 4. ON-CHAIN VERIFIER (Solidity State Machine)                        │
+│    - Verify every proof, Merkle leaf, role, and timelock mathematically│
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### 2. Three First-Principles Zero-Trust Rules
+
+1. **Never Accept Claims—Verify Proofs:**
+   In **ZKredential**, Sakshi's frontend doesn't send `{ cgpaPassed: true }` to an API. It sends a ~200-byte Groth16 proof. Even if Tejas intercepts the network request with Burp Suite and edits the payload, `Groth16Verifier.verifyProof()` rejects the forged witness immediately.
+2. **Verify Content After Fetching from IPFS / CDN:**
+   Public IPFS gateways or S3 mirrors can theoretically return altered bytes or fail mid-download. In **ZeroLeak**, after downloading and decrypting the exam PDF from IPFS, the browser checks `sha256(decryptedBytes) == onChainPlaintextHash`—catching any subtle corruption or gateway substitution.
+3. **Assume Any Single Admin Key Will Leak (`K-of-N` > `1-of-1`):**
+   - **ZeroLeak** splits the AES key across `3-of-5` trustees via Shamir Secret Sharing.
+   - **ChainCure** splits manufacturing, QA approval, and pharmacy custody across separate `AccessControl` roles backed by multisigs.
+
+<MistakeCallout>
+  **The "Frontend-Verified" Illusion:** Checking `if (user.cgpa >= 7.5)` in React TypeScript or trusting an unsigned `POST /api/mark-verified` body from the browser provides **zero security**. Any user can open `curl` and send `{ cgpa: 9.9, verified: true }` directly to your API or contract unless cryptographic verification (`ECDSA`, `MerkleProof`, or `verifyProof`) runs at the trust boundary.
+</MistakeCallout>
+
+<RealityCheck>
+  Zero-trust does **not** mean "make the whole app slow and painful." In **Socio3 V2**, Atharva signs in smoothly with Google OAuth via Privy, and Pimlico sponsors gas—while the smart contract *still* verifies every `UserOperation` signature inside `EntryPoint` without trusting Socio3's backend to forge user actions!
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Threat-Model a Web3 Stack from First Principles with AI"
+  prompt="Perform a STRIDE / zero-trust threat model on this Web3 architecture [describe frontend, backend proxy, IPFS, and smart contracts]. For each boundary, assume the upstream caller is malicious: identify any unsigned booleans, single-key admin powers, unverified IPFS reads, or client-trusted checks, and propose the exact cryptographic invariant (ZK proof, EIP-712, hash check, or multisig) to close each gap."
+  watchFor={[
+    "Ensure the AI flags any API endpoint trusting raw wallet addresses in JSON body (`{ address: '0x...' }`) without a verified SIWE / EIP-712 signature or Privy JWT.",
+    "Check that single-EOA `onlyOwner` powers over user funds or batch approvals are flagged for multisig + timelock separation."
+  ]}
+  deployChecks={[
+    "Verify every critical state change on-chain validates a cryptographic proof, signature, or role—never a frontend flag.",
+    "Confirm downloaded IPFS files are checked against an on-chain CID or SHA-256 hash before rendering."
+  ]}
+/>
+
+<LessonChallenge id="zerotrust-ipfs-gateway">
+Suppose an attacker compromises a third-party IPFS HTTP gateway and swaps a CiviChain steel quality lab PDF with a forged PDF showing higher strength ratings. How does storing the `sha256` hash (or verifiable CIDv1) on-chain defeat that attack automatically?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-7/module-2/zerotrust-systems-first"
+  title="Chapter Check: Zero-Trust Systems"
+  scope="chapter"
+  trackSlug="track-7"
+  moduleSlug="module-2"
+  lessonSlug="zerotrust-systems-first"
+  questions={[
+    {
+      question: "What is the core principle of zero-trust architecture in Web3?",
+      options: [
+        "Ban all backend servers and put all UI code in Solidity",
+        "Assume every upstream component (browser, API, gateway, single insider) may be compromised, and enforce invariants with cryptographic proofs and role separation",
+        "Never use HTTPS"
+      ],
+      correctIndex: 1,
+      explanation: "Zero-trust replaces implicit trust in servers or operators with mathematical verification (signatures, hashes, ZK proofs, K-of-N thresholds) at each boundary.",
+      topic: "Zero-Trust Principles"
+    },
+    {
+      question: "Why does ZeroLeak verify `sha256(decryptedPdf) == onChainPlaintextHash` after fetching ciphertext from IPFS?",
+      options: [
+        "To compress the PDF before printing",
+        "To guarantee neither the IPFS gateway nor an attacker swapped or corrupted the file bytes",
+        "Because Web Crypto requires SHA-256 after AES-GCM"
+      ],
+      correctIndex: 1,
+      explanation: "Anchoring the expected digest on-chain ensures any tampered payload fetched from any gateway is immediately detected.",
+      topic: "Content Integrity"
+    },
+    {
+      question: "Esha builds a React endpoint `POST /api/claim-badge` that accepts `{ wallet: '0x...', cgpaPassed: true }`. What is broken?",
+      options: [
+        "The backend blindly trusts a client-asserted boolean without verifying a signature or ZK proof",
+        "JSON cannot pass booleans",
+        "React cannot send POST requests"
+      ],
+      correctIndex: 0,
+      explanation: "Clients are never trusted boundaries. Anyone can forge `{ cgpaPassed: true }` with `curl` unless a server/contract verifies a cryptographic proof.",
+      topic: "Client Trust Trap"
+    }
+  ]}
+/>
