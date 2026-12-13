@@ -1,0 +1,122 @@
+---
+title: "Failed blockchain projects — what went wrong"
+description: "Analyzing real-world anti-patterns, governance deadlocks, custodial bridge hacks, and overengineering traps."
+track: 7
+trackName: "Real-World Blockchain Systems"
+trackColor: "#06b6d4"
+module: 3
+moduleName: "Production Case Studies"
+lesson: 1
+difficulty: "expert"
+estimatedMinutes: 14
+tags: ["case-study", "failures", "mistake"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: "Industry postmortems (TradeLens, Ronin/Wormhole patterns) & Socio3/ChainElect V1 lessons"
+heroProjectContribution: "Teaches builders to spot fatal incentive, governance, and overengineering failures before launch."
+---
+
+# Failed Blockchain Projects: What Went Wrong
+
+Most blockchain projects don't fail because someone broke SHA-256 or elliptic curve math. They fail because engineers ignored **human incentives, key custody, and system boundaries**—shipping complex architectures that collapsed under real-world contact.
+
+Let's dissect four failure patterns I study before greenlighting any new build—including mistakes we made ourselves in early versions of **Socio3** and **ChainElect**.
+
+---
+
+### 1. The Enterprise Consortium Trap (e.g., TradeLens)
+
+IBM and Maersk spent years building **TradeLens** to put global shipping containers on a permissioned blockchain. Technically, the Hyperledger system worked. Business-wise, it shut down in 2022.
+
+Why? **Misaligned incentives + governance asymmetry.**
+- Competing shipping lines (MSC, CMA CGM) didn't want to feed commercial data into a platform initiated and controlled by their #1 rival, Maersk.
+- If a consortium still requires everyone to trust one dominant corporate operator, you've rebuilt a slower, more expensive SaaS database—and competitors won't join.
+
+**Lesson:** Decentralization isn't a marketing badge. Either neutral, permissionless settlement actually solves multi-party distrust, or actors will reject the system regardless of how clean your smart contracts are.
+
+---
+
+### 2. The "1-of-1" or "Weak Multisig" Custodial Bridge Failure
+
+Across 2021–2023, billions of dollars were drained from cross-chain bridges (Ronin, Harmony Horizon) not from subtle Solidity math bugs, but from **compromised validator/signer keys**:
+- **Ronin Bridge (2022):** 5-of-9 validator threshold where 4 keys belonged to one team (Sky Mavis) and 1 temporary allowlisted DAO validator key was never revoked—letting attackers sign fake withdrawals in one sweep.
+- **Lesson for ZeroLeak & ChainCure:** A `3-of-5` Shamir threshold or `3-of-5` Safe multisig is **fake security** if Atharva holds 3 of the 5 hardware keys on the same laptop! True threshold security requires **independent operators, separate devices, and key rotation**.
+
+---
+
+### 3. Overengineering V1: Putting Databases & UX Friction On-Chain
+
+Look at our own early failures from Tracks 1–4 before we learned system boundaries:
+- **ChainElect V1:** Stored voter arrays in Solidity and looped on-chain -> hit the Block Gas Limit when voter counts grew.
+- **Socio3 V1:** Required MetaMask + 12-word seed phrases + raw `eth_getLogs` reads from the browser -> froze at 1,000 posts and lost 90% of non-crypto testers at onboarding.
+- **ZKredential V1:** Used SHA-256 inside Circom -> 30,000+ constraints crashed mobile browsers.
+
+<MistakeCallout>
+  **The Sunk-Cost Blockchain Fallacy:** Never force a problem onto a smart contract after discovering a regular backend + signed receipts solves it cleanly. Deleting unnecessary Solidity contracts before launch is senior engineering—shipping bloated on-chain bloat just to say "100% on-chain" is a guaranteed postmortem.
+</MistakeCallout>
+
+<RealityCheck>
+  **A working Web3 product is 90% boring Web2 reliability + 10% surgical cryptography.** When Sakshi and I shipped Socio3 V2, ZKredential, and ZeroLeak, user adoption only clicked once we hid seed phrases (Privy), sponsored gas (ERC-4337 Paymasters), cached reads (Redis + The Graph), and kept only minimal proofs on-chain.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Run a Pre-Mortem Failure Analysis on Your Design with AI"
+  prompt="Assume it is 6 months after launching this Web3 project [describe project] and it has completely failed or been shut down. Write a brutal engineering postmortem identifying the 5 most likely root causes across: (1) incentive/adoption friction, (2) custodial key concentration, (3) on-chain gas/storage bottlenecks, (4) RPC/indexer outages, and (5) unnecessary blockchain complexity that should have been off-chain."
+  watchFor={[
+    "Don't let the AI only list 'Solidity reentrancy'—make sure it catches UX drop-off, single-operator key centralization, and RPC/query scaling traps.",
+    "Check every multisig or Shamir setup for hidden single points of failure (same cloud region, same admin, unrevoked temporary signers)."
+  ]}
+  deployChecks={[
+    "Verify every role in `AccessControl` or Safe Multisig is held by genuinely independent signers.",
+    "Confirm there are zero unbounded loops over user/batch arrays in any deployed contract."
+  ]}
+/>
+
+<LessonChallenge id="failed-projects-multisig">
+Why is a `3-of-5` Gnosis Safe multisig where 3 keys sit on one founder's AWS KMS account and 2 keys sit with teammates effectively just a `1-of-1` single point of failure?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-7/module-3/failed-blockchain-projects"
+  title="Chapter Check: Failed Blockchain Projects"
+  scope="chapter"
+  trackSlug="track-7"
+  moduleSlug="module-3"
+  lessonSlug="failed-blockchain-projects"
+  questions={[
+    {
+      question: "Why did major enterprise consortium blockchains like TradeLens fail despite working code?",
+      options: [
+        "Hyperledger couldn't compute SHA-256",
+        "Incentive and governance failure—rivals refused to share sensitive commercial workflows on a network initiated and controlled by a direct competitor",
+        "Polygon gas fees were too high"
+      ],
+      correctIndex: 1,
+      explanation: "Technology alone cannot overcome misaligned incentives or centralized governance distrust among competitors.",
+      topic: "Governance & Incentives"
+    },
+    {
+      question: "What common key-management mistake turned supposedly 'decentralized' multi-sig bridges into nine-figure hacks?",
+      options: [
+        "Concentrating multiple threshold keys under one operator or forgetting to revoke temporary access—making the true threshold much smaller than advertised",
+        "Using OpenZeppelin `ECDSA.recover`",
+        "Using EIP-712 domain separators"
+      ],
+      correctIndex: 0,
+      explanation: "A K-of-N threshold only gives real security when the N signers are truly independent organizations and devices.",
+      topic: "Key Custody Concentration"
+    },
+    {
+      question: "Looking at our own ChainElect V1 and ZKredential V1 mistakes, what pattern caused both systems to choke?",
+      options: [
+        "Putting expensive work (unbounded loops / SHA-256 bit math) inside the constrained execution environment (EVM / R1CS) instead of keeping it lightweight",
+        "Using Redis for caching",
+        "Testing on Polygon Amoy first"
+      ],
+      correctIndex: 0,
+      explanation: "Respecting execution-layer constraints—O(1) storage on EVM, Poseidon in Circom, indexing off-chain—is what separates prototypes from production.",
+      topic: "Overengineering Anti-Patterns"
+    }
+  ]}
+/>
