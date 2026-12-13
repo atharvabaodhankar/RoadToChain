@@ -106,21 +106,21 @@ export default function HeroSection() {
       {isDesktop ? (
         <div className="absolute inset-0 w-full h-full pointer-events-none z-0 opacity-95 select-none transition-opacity duration-300">
           <PixelBlast
-            variant="circle"
-            pixelSize={5}
+            variant="square"
+            pixelSize={4}
             color={theme === "dark" ? "#a78bfa" : "#6d28d9"}
-            patternScale={7}
-            patternDensity={theme === "dark" ? 0.95 : 1.35}
-            pixelSizeJitter={0.41}
+            patternScale={4}
+            patternDensity={theme === "dark" ? 0.45 : 0.45}
+            pixelSizeJitter={0.1}
             enableRipples={true}
-            rippleSpeed={0.25}
+            rippleSpeed={0.55}
             rippleThickness={0.1}
-            rippleIntensityScale={theme === "dark" ? 1.2 : 1.8}
+            rippleIntensityScale={theme === "dark" ? .8 : .8}
             liquid={true}
             liquidStrength={0.08}
-            liquidRadius={1.0}
-            speed={0.9}
-            edgeFade={0.65}
+            liquidRadius={0.5}
+            speed={0.3}
+            edgeFade={0.45}
           />
         </div>
       ) : (
