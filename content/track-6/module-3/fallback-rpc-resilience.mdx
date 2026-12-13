@@ -1,0 +1,157 @@
+---
+title: "Fallback RPC architecture"
+description: "Alchemy + QuickNode failover scripts, circuit breakers, viem fallback transport, and gas escalation."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 3
+moduleName: "Production Reliability"
+lesson: 1
+difficulty: "advanced"
+estimatedMinutes: 13
+tags: ["infrastructure", "resilience", "real-code"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: "ZeroLeak & ChainCure — multi-provider RPC failover in production"
+heroProjectContribution: "Keeps dApps and indexers alive when a primary RPC provider rate-limits or goes down."
+---
+
+# Fallback RPC Architecture
+
+Nothing humbles a Web3 builder faster than an RPC outage during a live launch.
+
+When **ChainCure** was demoing live drug-batch verification, our single Alchemy free-tier RPC key hit its compute-unit ceiling. Every `readContract` call threw `429 Too Many Requests`, React showed a frozen spinner, and nobody could verify medicine QR codes—even though the Polygon blockchain itself was running 100% fine!
+
+Your blockchain network has thousands of nodes. Your app only feels "down" if it relies on **one** phone line to reach them.
+
+---
+
+### 1. Multi-Provider Failover + Auto-Ranking in `viem`
+
+Instead of hardcoding a single `http(process.env.ALCHEMY_URL)`, wrap multiple independent providers (`Alchemy` + `QuickNode` + `Ankr`/public) inside `viem`'s `fallback()` transport with health ranking enabled:
+
+```typescript
+// lib/rpcClient.ts
+import { createPublicClient, fallback, http } from "viem";
+import { polygonAmoy } from "viem/chains";
+
+export const resilientClient = createPublicClient({
+  chain: polygonAmoy,
+  transport: fallback(
+    [
+      http(process.env.NEXT_PUBLIC_ALCHEMY_RPC_URL, {
+        timeout: 4_000,
+        retryCount: 1,
+      }),
+      http(process.env.NEXT_PUBLIC_QUICKNODE_RPC_URL, {
+        timeout: 4_000,
+        retryCount: 1,
+      }),
+      http("https://rpc-amoy.polygon.technology", {
+        timeout: 6_000,
+        retryCount: 1,
+      }),
+    ],
+    {
+      // Periodically pings providers and promotes the lowest-latency healthy node
+      rank: {
+        interval: 30_000,
+        sampleCount: 5,
+        timeout: 2_000,
+      },
+    }
+  ),
+});
+```
+
+---
+
+### 2. Circuit Breakers for Backend Relayers
+
+`fallback()` handles transient HTTP failures cleanly, but what if QuickNode is returning `503` for 10 minutes straight? Without a **circuit breaker**, every user request wastes 4 seconds waiting on a dead primary RPC before failing over.
+
+A lightweight circuit breaker tracks consecutive errors in memory (or Redis):
+- **Closed (Normal):** Route to Primary (Alchemy).
+- **Open (Tripped after 5 errors in 30s):** Skip Primary completely for 60 seconds and route straight to Secondary (QuickNode) with 0 ms penalty.
+- **Half-Open:** After 60s, let one probe request test Primary; close the circuit if it succeeds.
+
+---
+
+### 3. Stuck Transactions & Gas Escalation (`replacement underpriced`)
+
+Resilient RPCs don't stop at reads. During network congestion, a backend relayer transaction (like ZeroLeak releasing an exam timelock) can sit pending in the mempool because base fees spiked.
+
+To unstick a pending transaction cleanly:
+1. Reuse the **exact same `nonce`** of the stuck pending tx.
+2. Bump `maxPriorityFeePerGas` and `maxFeePerGas` by **at least +15% to +25%** (Geth/Polygon nodes reject replacements below +10% with `replacement transaction underpriced`).
+3. Broadcast across **all** fallback RPCs so both Alchemy and QuickNode mempools see the replacement.
+
+<MistakeCallout>
+  **The Block-Height Drift Bug on Fallbacks:** Provider A might be at block `#10,000,500` while Provider B lags by 2 blocks at `#10,000,498`. If Tejas writes a transaction via Provider A and immediately queries `getTransactionReceipt` on Provider B, Provider B returns `null`! Always allow a short retry/polling window when switching RPCs right after a write.
+</MistakeCallout>
+
+<RealityCheck>
+  Never put paid private RPC keys (`ALCHEMY_API_KEY`) in client-side `NEXT_PUBLIC_` bundles for high-value apps if you can proxy through your backend (or restrict the key by HTTP Origin allowlist in Alchemy/QuickNode dashboards). Otherwise anyone can copy your RPC key from Chrome DevTools and burn your monthly compute units.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Wire a Resilient Fallback RPC Client + Stuck-Tx Bumper with AI"
+  prompt="Create a `viem` `PublicClient` using `fallback()` across 3 RPC URLs (`ALCHEMY_RPC`, `QUICKNODE_RPC`, and public fallback) with automatic latency ranking, plus a server-side `sendWithGasBump` helper that retries a stuck nonce with a +20% `maxFeePerGas` / `maxPriorityFeePerGas` escalation if confirmation times out after 30 seconds."
+  watchFor={[
+    "Verify `sendWithGasBump` reuses the **same nonce** when replacing a pending tx—incrementing the nonce leaves the old tx stuck and blocks the queue!",
+    "Ensure gas bumps exceed the 10% minimum threshold (`>= 15-20%`) so nodes don't reject with `replacement transaction underpriced`."
+  ]}
+  deployChecks={[
+    "Simulate primary RPC failure by pointing URL #1 to an invalid port and confirm requests still succeed via URL #2.",
+    "Check RPC provider dashboards to restrict browser-exposed keys by domain allowlist."
+  ]}
+/>
+
+<LessonChallenge id="rpc-nonce-bump">
+A ZeroLeak relayer transaction with `nonce = 14` and `maxFeePerGas = 30 gwei` is stuck pending during a gas spike. Esha tries to fix it by sending a *new* transaction with `nonce = 15` and `maxFeePerGas = 80 gwei`. Why will `nonce = 15` stay stuck too?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-6/module-3/fallback-rpc-resilience"
+  title="Chapter Check: Fallback RPC Resilience"
+  scope="chapter"
+  trackSlug="track-6"
+  moduleSlug="module-3"
+  lessonSlug="fallback-rpc-resilience"
+  questions={[
+    {
+      question: "What does `viem`'s `fallback([...], { rank: true })` transport do automatically?",
+      options: [
+        "Splits every transaction into 3 separate on-chain transactions",
+        "Fails over to backup RPC providers on error/timeout and periodically ranks healthy nodes by latency",
+        "Makes gas fees free on QuickNode"
+      ],
+      correctIndex: 1,
+      explanation: "`fallback()` routes around downed or rate-limited RPC nodes and promotes healthier, faster providers automatically.",
+      topic: "Multi-RPC Failover"
+    },
+    {
+      question: "Why must a gas-escalation replacement transaction use the EXACT SAME `nonce` and bump fees by >10%?",
+      options: [
+        "Nodes only overwrite a pending mempool tx if the nonce matches and the fee increase clears the replacement threshold (usually >=10%)",
+        "Bumping the nonce deletes the stuck transaction automatically",
+        "Polygon ignores transactions under 50 gwei"
+      ],
+      correctIndex: 0,
+      explanation: "Because nonces execute strictly sequentially, a higher nonce waits behind the stuck one. Replacing the stuck nonce requires >=10% higher gas fees.",
+      topic: "Gas Escalation"
+    },
+    {
+      question: "What subtle issue occurs if your app writes a tx on RPC A and immediately queries `eth_call` on lagging RPC B?",
+      options: [
+        "RPC B may be 1–2 blocks behind and temporarily report stale state or `null` receipt until it syncs",
+        "RPC B reverts the transaction on-chain",
+        "The user's private key changes"
+      ],
+      correctIndex: 0,
+      explanation: "Different RPC providers sync tip blocks at slightly different speeds; UIs and indexers should retry briefly on `TransactionReceiptNotFoundError`.",
+      topic: "RPC Consistency"
+    }
+  ]}
+/>

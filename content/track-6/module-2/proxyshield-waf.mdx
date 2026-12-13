@@ -1,0 +1,190 @@
+---
+title: "ProxyShield — WAF + API gateway architecture"
+description: "Honeypots, reverse proxies, signature-verified API gateways, and live threat dashboards."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 2
+moduleName: "Application-Level Security"
+lesson: 2
+difficulty: "advanced"
+estimatedMinutes: 15
+tags: ["security", "waf", "diagram", "real-code", "proxyshield"]
+hasDiagram: true
+hasMistake: true
+hasProject: true
+realProjectSource: "ProxyShield — Web3 API gateway, WAF, and honeypot threat-detection layer"
+heroProjectContribution: "Protects Web3 backends, IPFS pinning keys, and Paymaster signers from bots and scanners."
+---
+
+# ProxyShield: WAF + API Gateway Architecture
+
+Once you follow Track 2 and move your Pinata keys, Pimlico Paymaster keys, and Supabase secrets off the frontend onto a Node/Next.js backend, attackers immediately shift targets: **they hammer your API endpoints directly.**
+
+When we deployed our first Web3 backend, within 48 hours automated scanners were probing `/.env`, `/api/admin`, `/wp-login.php`, and hammering our IPFS pinning route to burn our Pinata quota. That pain pushed us to build **ProxyShield**—a lightweight Web Application Firewall (WAF) and reverse-proxy gateway designed specifically for Web3 APIs.
+
+---
+
+### 1. ProxyShield Request Pipeline
+
+Every request hits ProxyShield **before** touching our Express/Next.js business logic or RPC/IPFS secrets:
+
+```text
+[ Browser / Attacker Bot ]
+            │
+            ▼
+┌──────────────────────────────────────────────────────────┐
+│                 PROXYSHIELD EDGE GATEWAY                 │
+│  1. IP Reputation & Ban Check (Redis Set: banned_ips)    │
+│  2. Honeypot Trap Routes (/api/export-keys, /.env, etc.) │ ──> Instant 24h Auto-Ban + Alert
+│  3. Sliding-Window Rate Limit + Body Size Cap (<= 1MB)   │
+│  4. JWT / SIWE / EIP-712 Signature Verification          │
+│  5. Threat Telemetry Stream (Redis Sorted Set -> UI)     │
+└──────────────────────────────────────────────────────────┘
+            │  (Clean, authenticated request only)
+            ▼
+[ Upstream Web3 API: IPFS Proxy / Paymaster Signer / DB ]
+```
+
+---
+
+### 2. Honeypots: Catching Automated Scanners on First Touch
+
+Real users clicking buttons in React **never** request `/.env`, `/api/v1/admin/dump-wallets`, or `/debug/pprof`. Only vulnerability scanners and exploit bots hit those paths.
+
+In **ProxyShield**, those paths aren't 404s—they are **active honeypots**:
+
+```typescript
+// middleware/proxyShield.ts
+import { Redis } from "@upstash/redis";
+
+const redis = Redis.fromEnv();
+
+const HONEYPOT_PATHS = new Set([
+  "/.env",
+  "/.git/config",
+  "/api/admin/export-keys",
+  "/api/debug/mnemonic",
+  "/wp-login.php",
+]);
+
+export async function proxyShieldGuard(req: Request, clientIp: string) {
+  const { pathname } = new URL(req.url);
+
+  // 1. Reject already-banned IPs at the edge in < 2ms
+  const isBanned = await redis.get(`shield:ban:${clientIp}`);
+  if (isBanned) {
+    return new Response("Forbidden", { status: 403 });
+  }
+
+  // 2. Honeypot trigger -> instant 24h ban + threat telemetry log
+  if (HONEYPOT_PATHS.has(pathname)) {
+    await Promise.all([
+      redis.set(`shield:ban:${clientIp}`, "honeypot", { ex: 86400 }),
+      redis.lpush(
+        "shield:events",
+        JSON.stringify({
+          ip: clientIp,
+          path: pathname,
+          reason: "HONEYPOT_TRIGGERED",
+          ts: Date.now(),
+        })
+      ),
+    ]);
+    return new Response("Not Found", { status: 404 });
+  }
+
+  return null; // Continue to rate limiter & upstream handler
+}
+```
+
+Notice the subtle trick: we return a plain `404` (not `403: Banned by ProxyShield`) on the honeypot hit itself so the scanner doesn't realize it tripped an alarm before subsequent requests get blocked!
+
+---
+
+### 3. Securing Upstream Web3 Proxies & Threat Dashboards
+
+ProxyShield pairs three additional rules with honeypots:
+- **Strict Payload & MIME Validation:** When Radhika's frontend proxies an image/PDF to Pinata through `/api/ipfs-upload`, ProxyShield inspects magic bytes (`%PDF`, PNG/JPEG headers) and enforces a 5 MB max body—blocking attackers from using your Pinata account as free 1 GB cloud storage.
+- **Origin + Cryptographic Auth:** CORS alone does **not** stop `curl` or Node scripts! Every sensitive endpoint (Paymaster sponsorship, IPFS pinning) requires a valid Privy JWT or fresh SIWE/EIP-712 signature.
+- **Threat Dashboard:** Streaming blocked events (`shield:events`) into an admin view lets Atharva and Sakshi spot brute-force spikes, top targeted routes, and rogue ASN ranges before billing alerts fire.
+
+<MistakeCallout>
+  **Trusting CORS as Security:** Many developers think setting `Access-Control-Allow-Origin: https://myapp.com` stops attackers from calling `/api/pin-ipfs`. CORS is **only** enforced by browsers—a 3-line Python or `curl` script ignores CORS completely! Always enforce cryptographic auth (JWT/SIWE) + WAF rate limits server-side.
+</MistakeCallout>
+
+<RealityCheck>
+  When deploying behind Vercel, Cloudflare, or NGINX, be careful how you extract `clientIp`. If your app blindly reads the first IP in `X-Forwarded-For`, an attacker can spoof `X-Forwarded-For: 1.2.3.4` on every request and bypass your IP ban! Always read the platform-verified header (like `x-real-ip` or the rightmost proxy-appended IP).
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Build a ProxyShield WAF Middleware & Honeypot Trap with AI"
+  prompt="Create a Next.js Edge/API middleware implementing a Web3 WAF (`proxyShieldGuard`): (1) check an Upstash Redis ban list, (2) trap scanner paths (`/.env`, `/api/debug/mnemonic`, `/.git/config`) as honeypots that ban the verified client IP for 24h and push telemetry to Redis, (3) enforce sliding-window rate limits, and (4) validate payload byte limits before forwarding to an IPFS/RPC proxy route."
+  watchFor={[
+    "Do NOT trust unverified `X-Forwarded-For` leftmost values—use `x-real-ip` or platform-verified IP extraction so attackers cannot spoof headers.",
+    "Never rely on CORS headers for authentication; require a verified JWT or SIWE signature on state-changing/cost-incurring routes."
+  ]}
+  deployChecks={[
+    "Test hitting `/.env` with `curl`, then verify the next request to a valid route returns `403` from the Redis ban list.",
+    "Confirm honeypot events appear cleanly in your telemetry list without leaking Redis credentials."
+  ]}
+/>
+
+<LessonChallenge id="proxyshield-cors-bypass">
+Esha's IPFS upload endpoint checks `Origin: https://chainelect.app` via CORS headers, and has no JWT or SIWE check. Explain in two sentences how Manas can still drain her entire Pinata storage quota from his laptop terminal.
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-6/module-2/proxyshield-waf"
+  title="Module 2 Mastery Check: Application-Level Security"
+  scope="module"
+  trackSlug="track-6"
+  moduleSlug="module-2"
+  lessonSlug="proxyshield-waf"
+  questions={[
+    {
+      question: "Why does ProxyShield place honeypot routes like `/.env` and `/api/debug/mnemonic` on the API gateway?",
+      options: [
+        "To help developers download environment variables faster",
+        "Real frontend users never hit those paths—only automated scanners do, allowing instant IP banning and alerting",
+        "To reduce Ethereum gas costs"
+      ],
+      correctIndex: 1,
+      explanation: "Honeypot routes have zero legitimate traffic; any hit immediately identifies a probing scanner or bot.",
+      topic: "Honeypots & WAF"
+    },
+    {
+      question: "Why is setting strict CORS headers (`Access-Control-Allow-Origin`) NOT enough to protect a `/api/sponsor-gas` or `/api/pin-ipfs` endpoint?",
+      options: [
+        "CORS is only enforced by web browsers; scripts (`curl`, Python, Node) ignore CORS headers completely",
+        "CORS slows down Redis by 10x",
+        "MetaMask disables CORS on Polygon"
+      ],
+      correctIndex: 0,
+      explanation: "Non-browser HTTP clients do not enforce CORS preflights. Server-side cryptographic auth (JWT/SIWE) and rate limiting are mandatory.",
+      topic: "API Gateway Auth"
+    },
+    {
+      question: "What security bug happens if your WAF reads `req.headers.get('x-forwarded-for').split(',')[0]` directly?",
+      options: [
+        "Attackers can forge a different random IP in the `X-Forwarded-For` header on every request to evade rate limits and IP bans",
+        "The server crashes on IPv6 addresses",
+        "IPFS pins fail silently"
+      ],
+      correctIndex: 0,
+      explanation: "Clients control incoming `X-Forwarded-For` values; only trust headers injected/verified by your edge reverse proxy (`x-real-ip` or `cf-connecting-ip`).",
+      topic: "Header Spoofing Defense"
+    },
+    {
+      question: "Which two layers combine to prevent both a single-block vault drain AND an automated faucet Sybil drain?",
+      options: [
+        "Solidity epoch withdrawal caps on-chain + Redis identity/IP rate limits off-chain",
+        "`tx.origin == msg.sender` + CORS headers",
+        "Storing API keys in React `useState`"
+      ],
+      correctIndex: 0,
+      explanation: "On-chain circuit breakers cap blast radius in Solidity, while off-chain identity + Redis limits block free-address Sybil bots.",
+      topic: "Defense in Depth"
+    }
+  ]}
+/>

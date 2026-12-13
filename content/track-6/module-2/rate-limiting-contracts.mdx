@@ -1,0 +1,178 @@
+---
+title: "Rate limiting — protecting on-chain and off-chain resources"
+description: "Token buckets in Solidity, withdrawal caps, and defending faucets and bridges from Sybil and flash drains."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 2
+moduleName: "Application-Level Security"
+lesson: 1
+difficulty: "intermediate"
+estimatedMinutes: 12
+tags: ["security", "contracts", "real-code"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: "ChainElect faucet & production treasury circuit breakers"
+heroProjectContribution: "Protects gas faucets, relayers, and vaults from automated Sybil drains and bridge exploits."
+---
+
+# Rate Limiting: Protecting On-Chain and Off-Chain Resources
+
+The week we opened our Polygon Amoy testnet faucet for **ChainElect** user testing, a single script drained the entire wallet in **11 minutes**. Why? Tejas had only added a per-address cooldown (`lastClaim[msg.sender] + 24 hours`), forgetting that creating 500 fresh Ethereum addresses takes 80 milliseconds in `ethers.Wallet.createRandom()`.
+
+Rate limiting in Web3 has two halves: **on-chain economic circuit breakers** (stopping a single bug from draining a vault in one block) and **off-chain Sybil defenses** (stopping bots from draining gas sponsorships or faucets).
+
+---
+
+### 1. On-Chain Token Bucket / Epoch Cap in Solidity
+
+Imagine a treasury or bridge vault holding 500 ETH. Even if your contract is audited, a zero-day exploit can drain 100% of funds in **one transaction** unless you cap how much value can leave per time window:
+
+```solidity
+// contracts/RateLimitedVault.sol
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/access/Ownable.sol";
+
+contract RateLimitedVault is Ownable {
+    uint256 public constant EPOCH_DURATION = 1 hours;
+    uint256 public maxWithdrawPerEpoch = 10 ether;
+
+    uint256 public currentEpochStart;
+    uint256 public withdrawnThisEpoch;
+
+    error EpochLimitExceeded(uint256 requested, uint256 remaining);
+
+    constructor() Ownable(msg.sender) {
+        currentEpochStart = block.timestamp;
+    }
+
+    function _consumeRateLimit(uint256 amount) internal {
+        if (block.timestamp >= currentEpochStart + EPOCH_DURATION) {
+            currentEpochStart = block.timestamp;
+            withdrawnThisEpoch = 0;
+        }
+
+        uint256 remaining = maxWithdrawPerEpoch - withdrawnThisEpoch;
+        if (amount > remaining) {
+            revert EpochLimitExceeded(amount, remaining);
+        }
+
+        withdrawnThisEpoch += amount;
+    }
+
+    function withdraw(address to, uint256 amount) external onlyOwner {
+        _consumeRateLimit(amount);
+        (bool ok, ) = to.call{value: amount}("");
+        require(ok, "ETH transfer failed");
+    }
+}
+```
+
+Even if an admin key or bridge message handler is compromised, the attacker can only pull `10 ETH/hour`—giving your monitoring alerts and emergency pause multisig a real window to react.
+
+---
+
+### 2. Why `msg.sender == tx.origin` Fails as a Sybil Shield
+
+Beginners often try to stop contract-loop drains by writing `require(msg.sender == tx.origin, "EOAs only")` in a faucet or mint contract. That creates two disasters:
+1. **Breaks Smart Accounts:** Every Privy/Safe/ERC-4337 user (Track 4) executes through a Smart Account contract (`msg.sender != tx.origin`), locking out real users!
+2. **Doesn't Stop Multi-Wallet Sybils:** A bot can simply generate 500 EOA keys (`createRandom()`), sign 500 transactions, and drain your faucet anyway.
+
+<MistakeCallout>
+  **Address-Only Cooldowns on Sponsored Endpoints:** Never rely on `lastClaim[msg.sender]` or `msg.sender == tx.origin` alone to guard a free gas faucet, Paymaster, or airdrop. Generating 1,000 EOAs costs $0. Real Sybil resistance requires **off-chain rate limits + identity/credential gating** (OAuth/Turnstile, Gitcoin Passport, or a ZKredential nullifier) before your backend signs a claim permit or sponsors a UserOp.
+</MistakeCallout>
+
+---
+
+### 3. Off-Chain Gas Sponsorship & API Rate Limiting (Upstash Redis)
+
+In **Socio3 V2** and **ChainElect**, our Next.js Paymaster signer sits behind an Upstash Redis sliding-window limiter before signing any gas sponsorship payload:
+
+```typescript
+// lib/rateLimit.ts
+import { Ratelimit } from "@upstash/ratelimit";
+import { Redis } from "@upstash/redis";
+
+const ratelimit = new Ratelimit({
+  redis: Redis.fromEnv(),
+  limiter: Ratelimit.slidingWindow(5, "1 m"), // 5 sponsored UserOps / minute
+  prefix: "rtc:sponsor",
+});
+
+export async function checkSponsorLimit(userId: string, ip: string) {
+  // Limit BOTH authenticated identity (Privy userId) and IP subnet
+  const [userRes, ipRes] = await Promise.all([
+    ratelimit.limit(`user:${userId}`),
+    ratelimit.limit(`ip:${ip}`),
+  ]);
+  return userRes.success && ipRes.success;
+}
+```
+
+<RealityCheck>
+  Notice we rate-limit **both `userId` and `ip`**—and never trust `x-forwarded-for` blindly without knowing your reverse proxy sets/overwrites the rightmost client IP. If you only rate-limit `walletAddress`, a bot rotates wallets endlessly; if you only rate-limit `IP`, a college hostel sharing one campus NAT IP gets locked out unfairly unless you combine authenticated identity checks!
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Add Epoch Circuit Breakers & Redis Rate Limits with AI"
+  prompt="Add an hourly `RateLimitedVault` circuit breaker (`maxWithdrawPerEpoch`) to this Solidity treasury contract, and add an Upstash Redis sliding-window rate limiter on the Next.js `/api/sponsor` endpoint keyed by both authenticated user ID and IP. Include a Foundry test proving a second withdrawal exceeding the hourly cap reverts, and succeeding after `vm.warp(block.timestamp + 1 hours)`."
+  watchFor={[
+    "Do NOT use `require(msg.sender == tx.origin)`—it breaks ERC-4337 Smart Accounts and Safe multisigs.",
+    "Check that `withdrawnThisEpoch += amount` executes BEFORE any external `.call`."
+  ]}
+  deployChecks={[
+    "Run `forge test` covering epoch rollover (`vm.warp`) and cap overflow reverts.",
+    "Verify `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are in `.env.local` and never exposed as `NEXT_PUBLIC_`."
+  ]}
+/>
+
+<LessonChallenge id="rate-limit-campus-nat">
+During a university hackathon with 300 students on the same campus Wi-Fi IP, Esha sets a strict `5 requests / minute / IP` limit on the gas sponsor API. What happens—and how should you key the rate limiter instead?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-6/module-2/rate-limiting-contracts"
+  title="Chapter Check: Rate Limiting & Sybil Defense"
+  scope="chapter"
+  trackSlug="track-6"
+  moduleSlug="module-2"
+  lessonSlug="rate-limiting-contracts"
+  questions={[
+    {
+      question: "Why does adding an on-chain hourly withdrawal cap (`maxWithdrawPerEpoch`) meaningfully reduce protocol damage during an exploit?",
+      options: [
+        "It stops all bugs from compiling",
+        "It prevents a single compromised key or exploit from draining 100% of the vault in one transaction, buying time for emergency response",
+        "It makes gas fees free"
+      ],
+      correctIndex: 1,
+      explanation: "Velocity limits act as an on-chain circuit breaker so an attacker cannot empty an entire treasury in a single block.",
+      topic: "On-Chain Circuit Breakers"
+    },
+    {
+      question: "Why is `require(msg.sender == tx.origin)` an anti-pattern for protecting Web3 endpoints?",
+      options: [
+        "It breaks legitimate ERC-4337 Smart Account and Safe multisig users while failing to stop bots spinning up fresh EOAs",
+        "Solidity removed `tx.origin` in 0.8.20",
+        "It leaks private keys"
+      ],
+      correctIndex: 0,
+      explanation: "Smart Accounts execute via contracts (`msg.sender != tx.origin`), and bots can generate unlimited EOAs for free.",
+      topic: "Sybil & Account Abstraction"
+    },
+    {
+      question: "What happens if Manas rate-limits a gas faucet solely by `msg.sender` wallet address?",
+      options: [
+        "Bots generate 1,000 fresh addresses locally and bypass the per-address cooldown immediately",
+        "MetaMask blocks new wallets",
+        "Redis crashes after 10 keys"
+      ],
+      correctIndex: 0,
+      explanation: "Creating Ethereum addresses is free and offline. Per-address limits without identity/ZK/IP gating offer zero Sybil resistance.",
+      topic: "Faucet Sybil Attacks"
+    }
+  ]}
+/>
