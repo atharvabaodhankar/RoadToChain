@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import PixelBlast from "./PixelBlast";
+import FluxLines from "./FluxLines";
 import CardSwap, { Card } from "./CardSwap";
 
 // ─── Confusion Archive Data & Component ───────────────────────────────────────
@@ -102,25 +102,24 @@ export default function HeroSection() {
         paddingBottom: "4rem",
       }}
     >
-      {/* WebGL background on desktop; lightweight pure CSS radial glow on mobile */}
+      {/* WebGL FluxLines background on desktop; lightweight pure CSS radial glow on mobile */}
       {isDesktop ? (
-        <div className="absolute inset-0 w-full h-full pointer-events-none z-0 opacity-95 select-none transition-opacity duration-300">
-          <PixelBlast
-            variant="square"
-            pixelSize={4}
-            color={theme === "dark" ? "#a78bfa" : "#6d28d9"}
-            patternScale={4}
-            patternDensity={theme === "dark" ? 0.45 : 0.45}
-            pixelSizeJitter={0.1}
-            enableRipples={true}
-            rippleSpeed={0.55}
-            rippleThickness={0.1}
-            rippleIntensityScale={theme === "dark" ? .8 : .8}
-            liquid={true}
-            liquidStrength={0.08}
-            liquidRadius={0.5}
-            speed={0.3}
-            edgeFade={0.45}
+        <div className="absolute inset-0 w-full h-full pointer-events-none z-0 select-none transition-opacity duration-300">
+          <FluxLines
+            colors={
+              theme === "dark"
+                ? ["#a78bfa", "#7c3aed", "#4c1d95"]
+                : ["#6d28d9", "#4f46e5", "#4338ca"]
+            }
+            speed={0.4}
+            glow={theme === "dark" ? 1.15 : 1.0}
+            rimWidth={0.16}
+            lineWidth={1}
+            flowDirection="down"
+            opacity={theme === "dark" ? 0.38 : 0.2}
+            mouseInteraction={true}
+            clickSwirl={true}
+            lightMode={theme === "light"}
           />
         </div>
       ) : (
