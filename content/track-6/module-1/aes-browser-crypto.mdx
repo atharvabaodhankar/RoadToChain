@@ -1,0 +1,181 @@
+---
+title: "AES-256-GCM — symmetric encryption in-browser"
+description: "Web Crypto API. Encrypting exam PDFs client-side in ZeroLeak before IPFS uploading."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 1
+moduleName: "Cryptographic Security Patterns"
+lesson: 4
+difficulty: "advanced"
+estimatedMinutes: 14
+tags: ["encryption", "web-crypto", "real-code", "zeroleak"]
+hasDiagram: false
+hasMistake: true
+hasProject: true
+realProjectSource: "ZeroLeak — decentralized exam paper leak prevention system"
+heroProjectContribution: "Client-side AES-256-GCM PDF encryption ensuring IPFS nodes and backend servers never see plaintext papers."
+---
+
+# AES-256-GCM: Symmetric Encryption In-Browser
+
+When we designed **ZeroLeak**—a system to stop university exam paper leaks before exam morning—the hardest rule was: **never trust the upload server, the database, or IPFS.**
+
+If Atharva uploads a plaintext PDF to an Express server to "encrypt it on the backend," a compromised sysadmin or memory dump leaks the paper. If we upload plaintext to IPFS, every public gateway mirrors it globally. The **only** safe place to encrypt the exam paper is **inside the examiner's browser tab** before a single byte leaves their laptop.
+
+---
+
+### 1. Why AES-256-GCM (and Built-in Web Crypto API)
+
+For encrypting large files like a 5 MB PDF, you never use asymmetric crypto (RSA/ECIES) directly on the file—it's slow and size-limited. You use **AES-256-GCM**:
+- **256-bit key:** Brute-force infeasible (`2^256` keyspace).
+- **GCM (Galois/Counter Mode):** Authenticated encryption! It protects **confidentiality** AND **integrity**—if anyone flips even 1 bit of the ciphertext on IPFS, decryption throws an authentication error instead of rendering corrupted garbage.
+- **Native `crypto.subtle`:** Built directly into every modern browser in C++/hardware AES-NI, with zero third-party npm supply-chain risk.
+
+---
+
+### 2. ZeroLeak Client-Side Encryption & Decryption Flow
+
+```typescript
+// lib/zeroleakCrypto.ts
+export interface EncryptedPaperBundle {
+  ciphertextBlob: Blob; // Safe to pin publicly to IPFS
+  rawKeyBytes: Uint8Array; // 32 bytes -> split via Shamir Secret Sharing!
+  ivBase64: string; // 12-byte (96-bit) unique nonce
+}
+
+export async function encryptExamPdfInBrowser(
+  pdfFile: File
+): Promise<EncryptedPaperBundle> {
+  // 1. Generate a fresh 256-bit AES-GCM key using hardware CSPRNG
+  const aesKey = await window.crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    true, // extractable so we can split it with Shamir Secret Sharing
+    ["encrypt", "decrypt"]
+  );
+
+  // 2. Generate a fresh 96-bit (12-byte) random IV — NEVER reuse an IV with the same key!
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+
+  // 3. Encrypt the raw PDF bytes completely in-browser
+  const plaintextBuffer = await pdfFile.arrayBuffer();
+  const ciphertextBuffer = await window.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    aesKey,
+    plaintextBuffer
+  );
+
+  const rawKeyBytes = new Uint8Array(
+    await window.crypto.subtle.exportKey("raw", aesKey)
+  );
+
+  return {
+    ciphertextBlob: new Blob([ciphertextBuffer], {
+      type: "application/octet-stream",
+    }),
+    rawKeyBytes,
+    ivBase64: btoa(String.fromCharCode(...iv)),
+  };
+}
+
+export async function decryptExamPdfInBrowser(
+  ciphertextBuffer: ArrayBuffer,
+  rawKeyBytes: Uint8Array,
+  ivBase64: string
+): Promise<Blob> {
+  const iv = Uint8Array.from(atob(ivBase64), (c) => c.charCodeAt(0));
+  const aesKey = await window.crypto.subtle.importKey(
+    "raw",
+    rawKeyBytes,
+    { name: "AES-GCM" },
+    false,
+    ["decrypt"]
+  );
+
+  const plaintextBuffer = await window.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv },
+    aesKey,
+    ciphertextBuffer
+  );
+
+  return new Blob([plaintextBuffer], { type: "application/pdf" });
+}
+```
+
+---
+
+### 3. ZeroLeak's Data Separation Boundary
+
+Once `encryptExamPdfInBrowser` runs on Sakshi's laptop:
+1. `ciphertextBlob` goes to **IPFS** (`bafybeig...`)—publicly readable by anyone, completely useless without the 256-bit key.
+2. `ivBase64` + `ipfsCid` + `sha256(plaintext)` go on-chain/metadata (IVs are **public**, not secret—they just must be unique!).
+3. `rawKeyBytes` is **never** saved anywhere whole. In the next lesson, we immediately split `rawKeyBytes` across trustees using Shamir Secret Sharing and wipe `rawKeyBytes` from browser memory.
+
+<MistakeCallout>
+  **The Fatal AES-GCM IV Reuse Bug:** Never hardcode `const iv = new Uint8Array(12)` (all zeros) or reuse the same `(key, iv)` pair across two files! In AES-GCM, encrypting two different plaintexts with the same key and IV leaks the `XOR` of both plaintexts AND lets an attacker forge the GHASH authentication tag. Always generate a fresh `crypto.getRandomValues(new Uint8Array(12))` per encryption.
+</MistakeCallout>
+
+<RealityCheck>
+  **Watch out for `CryptoJS` or `localStorage` leaks.** Never store `rawKeyBytes` in `localStorage` or send it in a query string to your backend "just for debugging." And prefer `window.crypto.subtle` over legacy JS libraries—Web Crypto runs in native browser memory and works offline even inside a strict CSP sandbox.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Build Client-Side AES-256-GCM File Encryption with AI"
+  prompt="Write a TypeScript module using the browser Web Crypto API (`window.crypto.subtle`) that encrypts and decrypts arbitrary `File` objects with AES-256-GCM. Generate a fresh 12-byte random IV via `crypto.getRandomValues`, return the ciphertext Blob + raw 32-byte key + IV, and write a Vitest test using Node's `webcrypto` verifying that tampering with 1 byte of ciphertext causes decryption to throw."
+  watchFor={[
+    "Verify the IV is 12 bytes (96 bits) generated freshly with `crypto.getRandomValues` on every `encrypt()` call—NEVER hardcoded or constant.",
+    "Make sure the key length is `256` (`{ name: 'AES-GCM', length: 256 }`) and `decrypt()` catches auth-tag failures cleanly."
+  ]}
+  deployChecks={[
+    "Run a unit test verifying round-trip PDF/binary integrity and confirming 1-bit ciphertext corruption fails authentication.",
+    "Check Network DevTools tab when uploading: confirm the HTTP request payload contains unreadable binary ciphertext, never `%PDF-1.x`."
+  ]}
+/>
+
+<LessonChallenge id="aes-gcm-iv-public">
+In ZeroLeak, we store `ivBase64` publicly alongside the IPFS CID. Why is making the **IV public** completely safe in AES-256-GCM, whereas **reusing** an IV with the same key is catastrophic?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-6/module-1/aes-browser-crypto"
+  title="Chapter Check: Browser AES-256-GCM"
+  scope="chapter"
+  trackSlug="track-6"
+  moduleSlug="module-1"
+  lessonSlug="aes-browser-crypto"
+  questions={[
+    {
+      question: "Why does ZeroLeak encrypt exam PDFs in the examiner's browser via `crypto.subtle` before uploading to IPFS?",
+      options: [
+        "IPFS cannot store PDFs unless encrypted",
+        "Because backend servers, API proxies, and IPFS gateways only ever see unreadable ciphertext—eliminating server-side leak risk",
+        "To compress the PDF by 90%"
+      ],
+      correctIndex: 1,
+      explanation: "Client-side encryption ensures plaintext never touches the network, API server, or public IPFS nodes.",
+      topic: "Client-Side Zero-Trust Encryption"
+    },
+    {
+      question: "What happens if Tejas uses a hardcoded 12-byte zero IV (`new Uint8Array(12)`) across multiple files encrypted with the same AES-GCM key?",
+      options: [
+        "Encryption gets slightly faster",
+        "Confidentiality and authentication collapse—attackers can XOR plaintexts and forge the GCM auth tag",
+        "Browser `crypto.subtle` refuses to compile"
+      ],
+      correctIndex: 1,
+      explanation: "AES-GCM is a stream-cipher + GHASH construction; repeating `(key, iv)` breaks both secrecy and authenticity.",
+      topic: "AES-GCM IV Hygiene"
+    },
+    {
+      question: "What extra guarantee does `GCM` give you over plain `AES-CBC` without an HMAC?",
+      options: [
+        "Built-in authenticated integrity—any 1-bit tampering in IPFS ciphertext causes `subtle.decrypt` to reject and throw",
+        "Smaller 8-byte keys",
+        "Automatic key recovery without a secret"
+      ],
+      correctIndex: 0,
+      explanation: "AES-GCM is an AEAD cipher (Authenticated Encryption with Associated Data) that detects any ciphertext tampering automatically.",
+      topic: "Authenticated Encryption"
+    }
+  ]}
+/>

@@ -1,6 +1,6 @@
 ---
 title: "EIP-712 typed structured data & domain separators"
-description: "Why eth_sign is dangerous and how EIP-712 prevents cross-chain signature replay."
+description: "Why eth_sign is dangerous and how EIP-712 prevents cross-chain signature replay and blind signing."
 track: 6
 trackName: "Security & Production Engineering"
 trackColor: "#f97316"
@@ -11,28 +11,161 @@ difficulty: "intermediate"
 estimatedMinutes: 14
 tags: ["eip-712", "signatures", "diagram"]
 hasDiagram: true
-hasMistake: false
+hasMistake: true
 hasProject: false
+realProjectSource: "ZeroLeak & Socio3 V2 — human-readable typed authorization"
+heroProjectContribution: "Eliminates blind-signing phishing and enforces chain/contract domain separation."
 ---
 
-Raw `eth_sign` asks users to sign an opaque 32-byte hash—meaning a malicious dApp can trick a wallet into signing a transaction hash or permit without the user ever seeing what they approved.
+# EIP-712 Typed Structured Data & Domain Separators
 
-<GlossaryTerm term="eip-712">EIP-712</GlossaryTerm> solves this by binding every signature to:
-- A human-readable **Typed Struct** (`Permit`, `Order`, `Vote`)
-- A **Domain Separator** (`name`, `version`, `chainId`, `verifyingContract`)
+When I first built off-chain approvals, MetaMask popped up an ugly hex blob via `eth_sign`: `0x9c8f4a...71b2`. Tejas clicked "Sign" without reading a single byte—because humans *can't* read a Keccak-256 hash.
 
-## Interactive EIP-712 Domain & Digest Inspector
+That is a blind-signing catastrophe. A malicious site using raw `eth_sign` can ask Esha to sign a 32-byte hash that is actually an Ethereum transaction or a token transfer authorization, and her wallet won't warn her what she is approving. <GlossaryTerm term="eip-712">EIP-712</GlossaryTerm> fixes both UX and security by binding every signature to:
+
+- A human-readable **Typed Struct** (`ReleasePaper`, `Permit`, `Vote`) displayed cleanly inside MetaMask/Privy.
+- A **Domain Separator** (`name`, `version`, `chainId`, `verifyingContract`) that locks the signature to one app, one contract, and one chain.
+
+---
+
+## 1. Interactive EIP-712 Domain & Digest Inspector
 
 Modify the `chainId`, `verifyingContract`, or `nonce` below to see how the `domainSeparator` and final EIP-712 digest (`0x1901 || domainSeparator || structHash`) change immediately.
 
 <EIP712Inspector />
 
+---
+
+## 2. How EIP-712 Builds the Digest in Solidity
+
+Never construct EIP-712 hashes by hand with fragile byte-packing when OpenZeppelin's `EIP712` base contract handles dynamic `chainId` caching and hardfork protection automatically:
+
 ```solidity
-bytes32 digest = keccak256(
-    abi.encodePacked(
-        "\x19\x01",
-        DOMAIN_SEPARATOR,
-        keccak256(abi.encode(PERMIT_TYPEHASH, owner, spender, value, nonces[owner]++, deadline))
-    )
-);
+// contracts/ZeroLeakAuthorization.sol
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+
+contract ZeroLeakAuthorization is EIP712 {
+    bytes32 public constant RELEASE_TYPEHASH = keccak256(
+        "KeyShareRelease(uint256 examId,address trustee,uint256 nonce,uint256 deadline)"
+    );
+
+    mapping(address => uint256) public nonces;
+
+    constructor() EIP712("ZeroLeak", "1") {}
+
+    function verifyRelease(
+        uint256 examId,
+        address trustee,
+        uint256 deadline,
+        bytes calldata signature
+    ) public view returns (address signer) {
+        require(block.timestamp <= deadline, "Expired");
+
+        bytes32 structHash = keccak256(
+            abi.encode(RELEASE_TYPEHASH, examId, trustee, nonces[trustee], deadline)
+        );
+
+        // Computes keccak256("\x19\x01" || _domainSeparatorV4() || structHash)
+        bytes32 digest = _hashTypedDataV4(structHash);
+        signer = ECDSA.recover(digest, signature);
+        require(signer == trustee, "Unauthorized trustee");
+    }
+}
 ```
+
+And on the frontend, `viem` / `wagmi` signs that exact typed struct with `signTypedData`:
+
+```typescript
+// lib/signRelease.ts
+const signature = await walletClient.signTypedData({
+  domain: {
+    name: "ZeroLeak",
+    version: "1",
+    chainId: 80002, // Polygon Amoy
+    verifyingContract: contractAddress,
+  },
+  types: {
+    KeyShareRelease: [
+      { name: "examId", type: "uint256" },
+      { name: "trustee", type: "address" },
+      { name: "nonce", type: "uint256" },
+      { name: "deadline", type: "uint256" },
+    ],
+  },
+  primaryType: "KeyShareRelease",
+  message: { examId: 42n, trustee, nonce, deadline },
+});
+```
+
+<MistakeCallout>
+  **The Hardcoded `DOMAIN_SEPARATOR` Fork Trap:** If you compute `DOMAIN_SEPARATOR` once inside `constructor()` and never recompute it when `block.chainid` changes, a chain hardfork splits the network and signatures from Chain A become replayable on Chain B! OpenZeppelin's `EIP712` caches `block.chainid` and dynamically recomputes `_domainSeparatorV4()` if the chain ID ever changes.
+</MistakeCallout>
+
+<RealityCheck>
+  **Watch your `RELEASE_TYPEHASH` string spacing!** EIP-712 hashes the exact string `"KeyShareRelease(uint256 examId,address trustee)"`—no space after commas, exact Solidity types (`uint256`, never `uint`). One stray space or `uint` vs `uint256` mismatch produces a completely different `typeHash`, and `ECDSA.recover` will return a random garbage address!
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Implement EIP-712 Typed Signing End-to-End with AI"
+  prompt="Add OpenZeppelin `EIP712` typed signature verification to this Solidity contract and generate the matching TypeScript `signTypedData` helper using `viem`. Double-check that the `TYPEHASH` string uses `uint256` (not `uint`), has no spaces after commas, and includes `nonce` + `deadline`. Write a Foundry test using `vm.sign` to verify the exact `domainSeparator` and `structHash`."
+  watchFor={[
+    "Confirm Solidity uses `EIP712` from OpenZeppelin (dynamic `_domainSeparatorV4()`) instead of a static immutable `DOMAIN_SEPARATOR` without a `block.chainid` check.",
+    "Verify every field name, order, and Solidity type in TypeScript `types` matches `TYPEHASH` character-for-character."
+  ]}
+  deployChecks={[
+    "Test `signTypedData` in MetaMask/Privy on testnet and inspect the human-readable fields in the popup.",
+    "Assert in Foundry that flipping `chainId` or `verifyingContract` causes `ECDSA.recover` to return a mismatched address."
+  ]}
+/>
+
+<LessonChallenge id="eip712-typehash-mismatch">
+Why does `"Permit(address owner, uint256 value)"` (with a space after the comma) or `"Permit(address owner,uint value)"` silently break EIP-712 signature recovery even though both look valid in English?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-6/module-1/eip712-typed-signatures"
+  title="Chapter Check: EIP-712 Typed Data"
+  scope="chapter"
+  trackSlug="track-6"
+  moduleSlug="module-1"
+  lessonSlug="eip712-typed-signatures"
+  questions={[
+    {
+      question: "Why is raw `eth_sign` deprecated or blocked by modern wallets compared to EIP-712?",
+      options: [
+        "`eth_sign` signs an opaque 32-byte hash, enabling blind-signing phishing where users can't see what action they authorize",
+        "`eth_sign` costs 100,000 gas",
+        "`eth_sign` only works on Bitcoin"
+      ],
+      correctIndex: 0,
+      explanation: "With raw `eth_sign`, wallets cannot decode the message fields, letting attackers trick users into signing transactions or approvals blindly.",
+      topic: "Blind Signing vs EIP-712"
+    },
+    {
+      question: "Which prefix does EIP-712 prepend before hashing `domainSeparator || structHash`?",
+      options: [
+        "`\"\\x19Ethereum Signed Message:\\n32\"`",
+        "`\"\\x19\\x01\"`",
+        "`\"0xdeadbeef\"`"
+      ],
+      correctIndex: 1,
+      explanation: "EIP-191 defines version `0x01` (`\\x19\\x01`) specifically for structured data, separating it from raw transactions (`0x00`-`0x7f`) and `personal_sign` (`\\x19Ethereum...`).",
+      topic: "EIP-712 Digest Anatomy"
+    },
+    {
+      question: "Sakshi's `signTypedData` works in TypeScript, yet Solidity's `ECDSA.recover` returns a random wrong address. What is the most common bug?",
+      options: [
+        "A mismatch in `TYPEHASH` formatting (e.g., extra space after comma, `uint` instead of `uint256`, or swapped field order)",
+        "MetaMask ran out of gas",
+        "Polygon Amoy does not support `keccak256`"
+      ],
+      correctIndex: 0,
+      explanation: "Any single-character difference between the Solidity `TYPEHASH` string and the frontend `types` definition produces a completely different `structHash` and recovers an unrelated address.",
+      topic: "EIP-712 Debugging"
+    }
+  ]}
+/>

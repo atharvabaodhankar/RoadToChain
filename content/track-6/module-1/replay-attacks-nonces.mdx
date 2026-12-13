@@ -1,6 +1,6 @@
 ---
 title: "Replay attacks — signing the same message twice"
-description: "Capture and replay hazards. Why off-chain signatures need nonces, deadlines, and chainId."
+description: "Capture and replay hazards. Nonce-based cryptographic guards, deadlines, and chainId binding."
 track: 6
 trackName: "Security & Production Engineering"
 trackColor: "#f97316"
@@ -13,17 +13,150 @@ tags: ["security", "signatures", "mistake"]
 hasDiagram: false
 hasMistake: true
 hasProject: false
+realProjectSource: "ZeroLeak & ChainElect — gasless claim and release authorization"
+heroProjectContribution: "Prevents captured off-chain signatures from being replayed across claims or chains."
 ---
 
-When a user signs a message off-chain, that signature is just 65 bytes (`r`, `s`, `v`) floating on the internet. If your smart contract doesn't invalidate it after first use, **anyone can submit it again and again**.
+# Replay Attacks: Signing the Same Message Twice
 
-<MistakeCallout title="The Missing Nonce Drain">
-If `claimReward(uint256 amount, bytes calldata sig)` verifies `ecrecover(hash(msg.sender, amount), sig) == signer` without a per-user `nonces[msg.sender]++` or `usedHashes[digest] = true`, a user can call `claimReward` 100 times in a row with the exact same signature.
+When Tejas and I first wired gasless claims for a college hackathon faucet, we verified the admin's off-chain signature in Solidity and proudly shipped it to testnet. Within ten minutes, Manas noticed one wallet had drained the entire faucet pool—not by cracking ECDSA, just by calling `claimReward` twenty times with the **exact same captured signature**.
+
+An off-chain signature is just **65 public bytes** (`r`, `s`, `v`) floating across HTTP requests and the mempool. Once submitted on-chain, anyone on Earth can copy it from Etherscan and replay it unless your contract invalidates it.
+
+---
+
+### 1. The Broken Contract vs. The Hardened Pattern
+
+Look at why a naive `ecrecover` check fails catastrophically:
+
+```solidity
+// contracts/RewardVault.sol
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+
+contract HardenedRewardVault {
+    using ECDSA for bytes32;
+
+    address public immutable trustedSigner;
+    mapping(address => uint256) public nonces;
+
+    constructor(address _signer) {
+        trustedSigner = _signer;
+    }
+
+    function claimReward(
+        uint256 amount,
+        uint256 nonce,
+        uint256 deadline,
+        bytes calldata signature
+    ) external {
+        require(block.timestamp <= deadline, "Signature expired");
+        require(nonce == nonces[msg.sender], "Invalid nonce");
+
+        // Bind caller, amount, nonce, deadline, chainId, AND this contract address
+        bytes32 digest = MessageHashUtils.toEthSignedMessageHash(
+            keccak256(
+                abi.encodePacked(
+                    msg.sender,
+                    amount,
+                    nonce,
+                    deadline,
+                    block.chainid,
+                    address(this)
+                )
+            )
+        );
+
+        require(digest.recover(signature) == trustedSigner, "Invalid signature");
+
+        // Increment BEFORE external value transfer (Checks-Effects-Interactions)
+        nonces[msg.sender] = nonce + 1;
+
+        (bool ok, ) = msg.sender.call{value: amount}("");
+        require(ok, "Transfer failed");
+    }
+}
+```
+
+<MistakeCallout>
+  **The Missing Nonce Drain:** If `claimReward(uint256 amount, bytes calldata sig)` only hashes `(msg.sender, amount)` without a per-user `nonces[msg.sender]++` (or `usedDigests[digest] = true`), Esha can submit that exact 65-byte signature 100 times in a row and drain the vault.
 </MistakeCallout>
 
-## The 4 Required Replay Guards
+---
 
-1. **Per-signer Nonce:** Increment `nonces[signer]++` inside the contract on every execution.
-2. **Deadline (`block.timestamp <= deadline`):** Prevent stale signatures from being executed months later at unfavorable prices.
-3. **`chainId`:** Prevent a signature made on Sepolia or Polygon from being replayed on Ethereum Mainnet.
-4. **`verifyingContract`:** Prevent a signature meant for Contract A from being replayed on Contract B.
+### 2. The 4 Required Replay Guards
+
+Every off-chain signature consumed by a smart contract needs all four dimensions locked down:
+
+1. **Per-User `nonce` (`nonces[user]++`):** Guarantees single-use execution on the current contract. (Sequential nonces also keep storage writes cheap, or bitmap nonces allow out-of-order execution.)
+2. **`deadline` (`block.timestamp <= deadline`):** Stops an attacker from sitting on an unused signature for six months and executing it when token prices shift.
+3. **`block.chainid`:** Stops a signature issued on Polygon Amoy testnet from being replayed on Polygon PoS Mainnet or Ethereum Mainnet.
+4. **`address(this)` (`verifyingContract`):** Stops a signature meant for `RewardVaultV1` from being replayed against `RewardVaultV2` (or a clone deployed by Sakshi).
+
+<RealityCheck>
+  Don't assume `msg.sender` alone stops replay—the authorized user *themselves* can replay a valid signature against your contract unless `nonces` or `usedDigests` tracks consumption. And if you increment `nonces[msg.sender]` *after* an external `.call`, a reentrancy attacker can reuse the same signature mid-call! Always follow Checks-Effects-Interactions.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Harden Off-Chain Signature Verification with AI"
+  prompt="Audit this Solidity signature verification function [paste code]. Add all four replay guards: per-user `nonces`, `deadline` expiration check, `block.chainid`, and `address(this)`. Ensure `nonces[signer]++` runs BEFORE any external call, switch raw `ecrecover` to OpenZeppelin `ECDSA.recover`, and write Foundry tests for same-chain replay, expired deadline, and wrong-chainId reverts."
+  watchFor={[
+    "Check that `nonces` is incremented BEFORE sending ETH/ERC-20 tokens (no reentrancy replay).",
+    "Verify `block.chainid` and `address(this)` are computed dynamically or inside a chain-aware domain separator—not hardcoded constants."
+  ]}
+  deployChecks={[
+    "Run `forge test` covering: valid claim, immediate replay revert, expired deadline revert, and forked chainId mismatch.",
+    "Double-check frontend signing payload order matches `abi.encodePacked` / EIP-712 field order 1:1."
+  ]}
+/>
+
+<LessonChallenge id="replay-cross-chain-trap">
+Suppose Atharva signs a gasless claim message on Sepolia (`chainId = 11155111`), and the contract tracks `nonces[user]++` and `deadline`, but forgot `block.chainid` and `address(this)`. If the team deploys the exact same contract bytecode via `CREATE2` on Polygon Mainnet, how can an attacker exploit that Sepolia signature?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-6/module-1/replay-attacks-nonces"
+  title="Chapter Check: Replay Attacks & Nonces"
+  scope="chapter"
+  trackSlug="track-6"
+  moduleSlug="module-1"
+  lessonSlug="replay-attacks-nonces"
+  questions={[
+    {
+      question: "Radhika's contract verifies `ECDSA.recover(hash(user, amount), sig) == admin`, but has no `nonces` mapping. What can a recipient do?",
+      options: [
+        "Nothing—Solidity deletes signatures from memory after one call",
+        "Submit the exact same signature repeatedly to claim `amount` until the contract is drained",
+        "Only replay it once per block"
+      ],
+      correctIndex: 1,
+      explanation: "Off-chain signatures are stateless 65-byte payloads. Without tracking consumed nonces or digests on-chain, the signature stays valid forever.",
+      topic: "Same-Chain Replay"
+    },
+    {
+      question: "Why must `nonces[msg.sender]++` happen BEFORE `msg.sender.call{value: amount}(\"\")`?",
+      options: [
+        "To save 2,000 gas",
+        "To prevent a malicious contract from re-entering `claimReward` with the exact same signature before the nonce increments",
+        "Solidity forbids updating mappings after `.call`"
+      ],
+      correctIndex: 1,
+      explanation: "Updating state before external calls (Checks-Effects-Interactions) blocks reentrancy from reusing an unconsumed nonce.",
+      topic: "Checks-Effects-Interactions"
+    },
+    {
+      question: "Which two fields prevent a valid signature from being replayed on another EVM network or another copy of your contract?",
+      options: [
+        "`block.timestamp` and `tx.gasprice`",
+        "`block.chainid` and `address(this)`",
+        "`block.number` and `msg.value`"
+      ],
+      correctIndex: 1,
+      explanation: "Binding `chainId` stops cross-chain replays, and binding `address(this)` stops cross-contract replays (even with identical `CREATE2` addresses across chains).",
+      topic: "Cross-Chain & Cross-Contract Guards"
+    }
+  ]}
+/>
