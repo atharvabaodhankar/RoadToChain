@@ -90,7 +90,9 @@ export default function LessonQuiz({
             <span>Last attempt:</span>
             <strong
               className={
-                previousResult.percentage >= 70 ? "text-emerald-400" : "text-amber-400"
+                previousResult.percentage >= 70
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-amber-800 dark:text-amber-300"
               }
             >
               {previousResult.score}/{previousResult.total} ({previousResult.percentage}%)
@@ -203,7 +205,7 @@ export default function LessonQuiz({
             {evaluation.weakTopics.length > 0 || evaluation.percentage < 70 ? (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-amber-400">
+                  <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
                     <AlertTriangle className="w-4 h-4" />
                     <span>
                       Score: {evaluation.score}/{evaluation.total} ({evaluation.percentage}%) — Needs Review
@@ -236,7 +238,7 @@ export default function LessonQuiz({
             ) : (
               <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-emerald-400">
+                  <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                     <CheckCircle2 className="w-4 h-4" />
                     <span>
                       Score: {evaluation.score}/{evaluation.total} ({evaluation.percentage}%) — Cleared

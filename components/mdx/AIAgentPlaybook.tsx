@@ -77,15 +77,15 @@ export default function AIAgentPlaybook({
       {/* Watch & Deploy Grids */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {watchFor.length > 0 && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-2.5">
-            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-amber-500">
+          <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/5 p-4 space-y-2.5">
+            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400">
               <RtcWarningIcon className="w-4 h-4" />
               <span>What to Watch While AI Codes</span>
             </div>
             <ul className="space-y-2 text-sm text-text/90">
               {watchFor.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2">
-                  <span className="text-amber-500 font-bold mt-0.5">&bull;</span>
+                  <span className="text-amber-700 dark:text-amber-400 font-bold mt-0.5">&bull;</span>
                   <span>{item}</span>
                 </li>
               ))}
@@ -94,18 +94,18 @@ export default function AIAgentPlaybook({
         )}
 
         <div
-          className={`rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2.5 ${
+          className={`rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/5 p-4 space-y-2.5 ${
             watchFor.length === 0 ? "md:col-span-2" : ""
           }`}
         >
-          <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-emerald-500">
+          <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
             <RtcShieldIcon className="w-4 h-4" />
             <span>Compile &amp; Deploy Pre-Flight</span>
           </div>
           <ul className="space-y-2 text-sm text-text/90">
             {deployChecks.map((item, idx) => (
               <li key={idx} className="flex items-start gap-2">
-                <span className="text-emerald-500 font-bold mt-0.5">&#10003;</span>
+                <span className="text-emerald-700 dark:text-emerald-400 font-bold mt-0.5">&#10003;</span>
                 <span>{item}</span>
               </li>
             ))}

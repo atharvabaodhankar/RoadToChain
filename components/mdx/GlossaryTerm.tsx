@@ -46,7 +46,7 @@ export default function GlossaryTerm({ term, children }: GlossaryTermProps) {
           <span className="block text-[11px] text-muted leading-relaxed mb-2">
             {entry.shortDef}
           </span>
-          <span className="block text-[10px] font-mono text-amber-400/90 bg-amber-500/10 border border-amber-500/20 rounded-md p-2 mb-2">
+          <span className="block text-[11px] text-amber-950 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 rounded-md p-2 mb-2">
             Gotcha: {entry.gotcha}
           </span>
           <Link

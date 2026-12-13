@@ -2,8 +2,9 @@
 
 import { useState, useMemo } from "react";
 import Link from "next/link";
-import { Search, BookOpen, ArrowUpRight, AlertTriangle } from "lucide-react";
+import { Search, ArrowUpRight } from "lucide-react";
 import { GLOSSARY_ENTRIES, GlossaryEntry } from "@/lib/glossary";
+import { RtcNodeIcon, RtcWarningIcon } from "@/components/ui/RtcIcons";
 
 const CATEGORIES: Array<"All" | GlossaryEntry["category"]> = [
   "All",
@@ -35,15 +36,15 @@ export default function GlossaryPage() {
     <div className="min-h-screen bg-bg text-text pt-24 pb-24 px-4 sm:px-6 lg:px-8">
       <div className="max-w-5xl mx-auto space-y-8">
         <div className="space-y-3">
-          <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-accent">
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Zero-Magic Technical Reference</span>
+          <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
+            <RtcNodeIcon className="w-4 h-4" />
+            <span>Technical Reference</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight">
             Web3 Systems Glossary
           </h1>
-          <p className="text-sm text-muted max-w-2xl">
-            Every term pairs a mechanical definition with the real-world failure mode or gas gotcha you hit in production.
+          <p className="text-base text-muted max-w-2xl leading-relaxed">
+            Every term pairs a plain-English explanation with the real-world failure mode or gas trap you hit in production.
           </p>
         </div>
 
@@ -93,11 +94,11 @@ export default function GlossaryPage() {
                     {entry.category}
                   </span>
                 </div>
-                <p className="text-xs text-muted leading-relaxed">
+                <p className="text-sm text-muted leading-relaxed">
                   {entry.shortDef}
                 </p>
-                <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-[11px] font-mono text-amber-300/90 flex items-start gap-2">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 p-3.5 text-xs sm:text-sm text-amber-950 dark:text-amber-200 flex items-start gap-2.5 leading-relaxed">
+                  <RtcWarningIcon className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
                   <span>{entry.gotcha}</span>
                 </div>
               </div>

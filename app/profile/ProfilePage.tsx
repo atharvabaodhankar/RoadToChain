@@ -184,8 +184,8 @@ export default function ProfilePage() {
               Complete the MCQ checks at the end of chapters and modules to track your weak topics and get targeted re-read recommendations.
             </div>
           ) : weakTopics.length === 0 ? (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 flex items-center gap-3 text-xs sm:text-sm text-emerald-300">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/5 p-5 flex items-center gap-3 text-xs sm:text-sm text-emerald-800 dark:text-emerald-300">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>
                 No weak topics flagged across your completed quizzes ({quizStats.totalCorrect}/{quizStats.totalQuestions} correct). Keep going!
               </span>
@@ -195,14 +195,14 @@ export default function ProfilePage() {
               {weakTopics.map((wt) => (
                 <div
                   key={wt.topic}
-                  className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 space-y-3"
+                  className="rounded-xl border border-amber-200 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/5 p-4 space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-amber-400 font-mono text-xs font-bold uppercase">
+                    <div className="flex items-center gap-2 text-amber-800 dark:text-amber-400 font-mono text-xs font-bold uppercase">
                       <AlertTriangle className="w-4 h-4 shrink-0" />
                       <span>{wt.topic}</span>
                     </div>
-                    <span className="font-mono text-xs font-semibold text-amber-300">
+                    <span className="font-mono text-xs font-semibold text-amber-900 dark:text-amber-300">
                       {wt.correct}/{wt.total} ({wt.accuracy}%)
                     </span>
                   </div>
@@ -429,7 +429,7 @@ export default function ProfilePage() {
                           {q.lessonSlug ? ` / ${q.lessonSlug}` : ""}
                         </div>
                         {q.weakTopics.length > 0 && (
-                          <div className="text-[11px] text-amber-400 font-mono">
+                          <div className="text-[11px] text-amber-800 dark:text-amber-400 font-mono">
                             Weak: {q.weakTopics.join(", ")} — read this module properly
                           </div>
                         )}
@@ -438,7 +438,9 @@ export default function ProfilePage() {
                       <div className="flex items-center gap-3 shrink-0">
                         <span
                           className={`font-mono text-sm font-bold ${
-                            q.percentage >= 70 ? "text-emerald-400" : "text-amber-400"
+                            q.percentage >= 70
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : "text-amber-800 dark:text-amber-400"
                           }`}
                         >
                           {q.score}/{q.total} ({q.percentage}%)
