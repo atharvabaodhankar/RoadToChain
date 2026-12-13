@@ -1,6 +1,6 @@
 ---
 title: "Spot-the-Bug: Interactive Solidity Audit Lab"
-description: "Hunt down reentrancy, oracle manipulation, and precision loss in real Solidity snippets."
+description: "Hunt down reentrancy, oracle manipulation, precision loss, and access-control bugs in real Solidity snippets."
 track: 7
 trackName: "Real-World Blockchain Systems"
 trackColor: "#06b6d4"
@@ -13,16 +13,98 @@ tags: ["audit", "interactive", "security"]
 hasDiagram: true
 hasMistake: true
 hasProject: true
+realProjectSource: "Production smart contract audit playbook"
+heroProjectContribution: "Hands-on vulnerability spotting across real Solidity patterns before deploying to mainnet."
 ---
 
-Reading vulnerability definitions is passive. Real smart contract auditing means scanning raw Solidity lines, spotting the exact state-ordering or math flaw, and tracing the exploit path before deploying.
+# Spot-the-Bug: Interactive Solidity Audit Lab
 
-## Interactive Spot-the-Bug Audit Workbench
+Reading vulnerability definitions is passive. When Radhika and I review AI-generated Solidity before any deployment, we don't trust "all tests pass"—we scan every external call, arithmetic expression, and price read line by line to trace how an adversary with a flash loan or reentrant fallback can break our assumptions.
+
+---
+
+## 1. Interactive Spot-the-Bug Audit Workbench
 
 Click the **vulnerable line** in each Solidity contract below to verify your diagnosis and inspect the post-mortem + fix:
 
 <AuditLab />
 
+---
+
+## 2. Atharva's 4-Point Pre-Deploy Audit Checklist
+
+Almost every critical mainnet exploit falls into one of these four patterns—especially when an AI coding agent drafts contract logic quickly:
+
+1. **State Updates After External Calls (Reentrancy):**
+   Any `msg.sender.call{value: ...}("")` or ERC-721 `safeMint` / `safeTransferFrom` hands execution control to an untrusted contract hook (`receive()`, `onERC721Received`). Update balances/nonces **first** (Checks-Effects-Interactions) AND add `nonReentrant`.
+2. **Spot Reserve Price Reads (Flash-Loan Oracle Manipulation):**
+   Reading `pair.getReserves()` or `token.balanceOf(pool)` inside the same transaction lets a flash-loan attacker skew pool reserves by 99% for 1 block, borrow against inflated collateral, and repay the flash loan in the same tx. Use **Chainlink price feeds** (with staleness `updatedAt` checks) or **Uniswap V3 TWAPs**.
+3. **Division Before Multiplication (Precision Loss):**
+   Solidity truncates toward zero! Writing `(amount / 10_000) * feeBps` rounds `amount = 5_000` straight down to `0`—giving users **zero-fee swaps** forever. Always **multiply before dividing** (`Math.mulDiv(amount, feeBps, 10_000)`).
+4. **Missing Access Control or Unchecked Return Values:**
+   Never forget `onlyOwner` / `onlyRole(...)` on `initialize()`, `setFee()`, or `mintBatch()`, and always use OpenZeppelin `SafeERC20` (`safeTransfer` / `safeTransferFrom`) for tokens like USDT that return `void` instead of `bool`.
+
+<MistakeCallout>
+  **The "100% Unit Test Pass" Illusion:** Happy-path unit tests only verify what happens when Sakshi calls functions nicely. Real audits write **adversarial invariant tests** (flash-loan price spikes, reentrant receiver contracts, `amount = 1 wei` rounding bounds, and unauthorized callers).
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Run an Adversarial Solidity Audit Pass with AI"
+  prompt="Audit this Solidity contract [paste code] specifically for: (1) Checks-Effects-Interactions / read-only reentrancy, (2) spot AMM reserve oracle manipulation, (3) integer division-before-multiplication truncation, (4) unchecked ERC-20 return values (`SafeERC20`), and (5) missing access control or initializer locks. For every bug found, output a Foundry PoC exploit test that proves the vulnerability."
+  watchFor={[
+    "Do NOT accept 'looks secure'—force the agent to trace every external `.call`, `safeTransfer`, and division `/` line by line.",
+    "Check that `Math.mulDiv` is used when `a * b` could overflow `uint256` before dividing."
+  ]}
+  deployChecks={[
+    "Run `slither .` and `forge test --fuzz-runs 1000` in CI before any testnet/mainnet deploy.",
+    "Verify every external price feed checks `price > 0` and `block.timestamp - updatedAt <= MAX_STALENESS`."
+  ]}
+/>
+
 <LessonChallenge id="audit-lab-mastery">
-In Solidity, why does `amount * feeBps / 10_000` behave differently from `(amount / 10_000) * feeBps` when `amount = 5_000`?
+In Solidity, why does `amount * feeBps / 10_000` behave differently from `(amount / 10_000) * feeBps` when `amount = 5_000` and `feeBps = 30` (0.3%)?
 </LessonChallenge>
+
+<LessonQuiz
+  quizId="track-7/module-1/spot-the-bug-audit-lab"
+  title="Chapter Check: Spot-the-Bug Audit Lab"
+  scope="chapter"
+  trackSlug="track-7"
+  moduleSlug="module-1"
+  lessonSlug="spot-the-bug-audit-lab"
+  questions={[
+    {
+      question: "Why is reading `uniswapPair.getReserves()` to price collateral inside a lending contract a critical vulnerability?",
+      options: [
+        "`getReserves()` costs 500,000 gas",
+        "An attacker can take a flash loan, massively skew the pool's spot reserves in one transaction, exploit the mispriced collateral, and repay the loan atomically",
+        "`getReserves()` only works on Polygon"
+      ],
+      correctIndex: 1,
+      explanation: "Spot AMM balances can be manipulated inside a single transaction with zero capital risk using flash loans. Use Chainlink oracles or multi-block TWAPs.",
+      topic: "Oracle Manipulation"
+    },
+    {
+      question: "What happens when `fee = (amount / 10_000) * feeBps;` runs with `amount = 9_999` and `feeBps = 30`?",
+      options: [
+        "Solidity rounds `9_999 / 10_000` to `0.9999`",
+        "Integer truncation makes `9_999 / 10_000 == 0`, so `fee == 0`—letting users evade protocol fees completely",
+        "The transaction reverts with Underflow"
+      ],
+      correctIndex: 1,
+      explanation: "Solidity truncates integer division toward zero. Always multiply before dividing (`(amount * feeBps) / 10_000` or `Math.mulDiv`).",
+      topic: "Precision Loss"
+    },
+    {
+      question: "Which Solidity pattern blocks classic reentrancy even before adding `nonReentrant`?",
+      options: [
+        "Checks-Effects-Interactions: validate inputs, update storage state FIRST, and perform external `.call` / `safeTransfer` LAST",
+        "Using `tx.origin` instead of `msg.sender`",
+        "Making state variables `private`"
+      ],
+      correctIndex: 0,
+      explanation: "Updating balances/nonces before handing execution flow to an external address ensures a re-entering call sees the already-updated state.",
+      topic: "Reentrancy & CEI"
+    }
+  ]}
+/>

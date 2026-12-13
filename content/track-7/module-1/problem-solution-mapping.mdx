@@ -1,0 +1,129 @@
+---
+title: "Problem -> solution mapping framework"
+description: "Trust boundaries, consensus costs, and deciding what belongs on-chain across ChainCure, CiviChain, ZeroLeak, and ZKredential."
+track: 7
+trackName: "Real-World Blockchain Systems"
+trackColor: "#06b6d4"
+module: 1
+moduleName: "Problem-First System Design & Audits"
+lesson: 1
+difficulty: "advanced"
+estimatedMinutes: 12
+tags: ["system-design", "framework", "diagram"]
+hasDiagram: true
+hasMistake: true
+hasProject: false
+realProjectSource: "ChainCure, CiviChain, ZeroLeak & ZKredential — system architecture mapping"
+heroProjectContribution: "The exact 4-step decision framework used before writing a single line of Solidity."
+---
+
+# Problem -> Solution Mapping Framework
+
+When juniors pitch me Web3 hackathon ideas, 80% of them start backwards: *"We want to build an AI + ZK + NFT platform on Ethereum."*
+
+In real engineering, you never start with a chain. You start with a **trust failure**—a place where real-world actors refuse to trust a single company's SQL database. That is how every production system we shipped (**ZKredential**, **ZeroLeak**, **ChainCure**, and **CiviChain**) actually started.
+
+---
+
+### 1. The 4-Step Problem -> Primitive Mapping Framework
+
+Before writing one line of Solidity, Tejas and I map every feature through four questions:
+
+```text
+1. WHO ARE THE WRITERS?
+   └─ Single org? ───────────────────────────> Use PostgreSQL (0 gas, <1ms, private)
+   └─ Multiple mutually-untrusted orgs? ──────> Continue to Step 2
+
+2. WHAT IS THE EXACT TRUST BOUNDARY?
+   ├─ "Hide data while proving a rule" ───────> ZK-SNARK (Circom + Poseidon) [ZKredential]
+   ├─ "Prevent early insider decryption" ─────> AES-GCM + Shamir + Timelock [ZeroLeak]
+   ├─ "Track multi-party custody handoffs" ───> Role-gated State Machine + Events [ChainCure / CiviChain]
+   └─ "Sponsor UX without seed phrases" ──────> Embedded Wallet + ERC-4337 Paymaster [Socio3 V2]
+
+3. WHAT MUST BE PUBLICLY VERIFIABLE ON-CHAIN?
+   └─ ONLY: commitments (hashes), state transitions, permissions, balances.
+   └─ NEVER: raw PDFs, student transcripts, high-res images, UI feed sorting.
+
+4. WHERE DO READS & QUERIES LIVE?
+   └─ The Graph Subgraph + Redis Cache + Next.js/Express Proxy (Behind ProxyShield WAF).
+```
+
+---
+
+### 2. How Four Real Systems Mapped Problem -> Architecture
+
+| Real System | Physical-World Problem | Why a Single SQL DB Fails | Minimal On-Chain Primitive | What Stays Off-Chain |
+| :--- | :--- | :--- | :--- | :--- |
+| **ChainCure** | Fake medicine batches entering pharmacies | No distributor wants a rival company owning the master DB | 5-role batch state machine + custody events | Batch photos, lab PDFs (IPFS + Postgres) |
+| **CiviChain** | Forged cement/steel quality certificates on public infra sites | Contractors & inspectors have conflicting financial incentives | Material batch hash + inspector attestation registry | Full lab test reports & site telemetry |
+| **ZeroLeak** | Exam papers leaked by insiders before 9 AM | Central server admin can download plaintext PDFs early | Exam timelock timestamp + trustee release events | AES-256-GCM ciphertext (IPFS) & Shamir shares |
+| **ZKredential** | Students exposing full transcripts to prove `CGPA >= 7.5` | Plaintext DB leaks PII; public chain leaks grades forever | Issuer Poseidon commitment + `Groth16Verifier` + ERC-5192 | Raw `cgpa`, `studentId`, `secretSalt` (browser only) |
+
+<MistakeCallout>
+  **The "Put the Whole App On-Chain" Trap:** Whenever an architecture diagram stores user emails, full PDFs, or searchable product descriptions directly inside Solidity structs, you've added 100x cost, 12-second write latency, and permanent GDPR violations—while getting **zero** extra truth guarantees on off-chain reality.
+</MistakeCallout>
+
+<RealityCheck>
+  **The Oracle / Physical Bridge Boundary:** Blockchain guarantees that *once* Radhika signs a medicine batch handoff on-chain, nobody can alter history. It does **not** magically stop Radhika from scanning an empty box and claiming it's full—which is why physical security (tamper-evident seals, NFC/scratch-off codes, multi-party sign-off) must pair with the on-chain state machine.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Run a Problem-First Architecture Review with AI"
+  prompt="Act as a principal distributed-systems architect. Evaluate this product idea [describe problem and actors]. Produce: (1) an Actor & Trust-Boundary table showing who can cheat whom, (2) a strict split between minimal on-chain state/events vs off-chain Postgres/IPFS/Redis, and (3) a critique listing which features should NOT use blockchain at all."
+  watchFor={[
+    "Reject any AI output that puts PII strings, large blobs, or UI pagination arrays into Solidity storage.",
+    "Ensure the AI identifies the physical-to-digital oracle gap ('garbage in, garbage out') and proposes multi-party checks."
+  ]}
+  deployChecks={[
+    "Verify every on-chain state variable actually requires multi-party consensus rather than an admin-only DB row.",
+    "Confirm read paths hit The Graph / Redis instead of unbounded `for` loops over RPC."
+  ]}
+/>
+
+<LessonChallenge id="problem-mapping-civichain">
+In **CiviChain** (authenticating steel and concrete batches for public highway construction), why does a shared multi-party registry on Polygon beat a private database hosted by the winning construction contractor?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-7/module-1/problem-solution-mapping"
+  title="Chapter Check: Problem -> Solution Mapping"
+  scope="chapter"
+  trackSlug="track-7"
+  moduleSlug="module-1"
+  lessonSlug="problem-solution-mapping"
+  questions={[
+    {
+      question: "What is the first question you should answer before choosing a blockchain over PostgreSQL?",
+      options: [
+        "Which meme token logo looks best",
+        "Are there multiple writers who do NOT trust a single central administrator to control the ledger?",
+        "Can we store 4K videos in Solidity?"
+      ],
+      correctIndex: 1,
+      explanation: "If one trusted organization controls all writes and reads, PostgreSQL is faster, cheaper, and private. Blockchain only earns its cost across untrusted trust boundaries.",
+      topic: "Trust Boundaries"
+    },
+    {
+      question: "In ZeroLeak, why did we NOT store the exam PDF or AES key directly on-chain?",
+      options: [
+        "Everything written to public blockchains is permanently readable by anyone; only the timelock and release audit events belong on-chain",
+        "Polygon rejects PDFs",
+        "Smart contracts delete files after 1 hour"
+      ],
+      correctIndex: 0,
+      explanation: "On-chain state is public. Encrypted PDFs belong on IPFS, keys stay split off-chain via Shamir Secret Sharing, and the contract enforces the release timelock.",
+      topic: "On-Chain vs Off-Chain Split"
+    },
+    {
+      question: "What can a blockchain NOT guarantee on its own in a physical supply-chain system like ChainCure or CiviChain?",
+      options: [
+        "That an event emitted in Block #500 cannot be silently deleted later",
+        "That the human scanning a physical crate at the factory didn't lie about what was inside the box ('garbage in, garbage out')",
+        "That only addresses with the `MANUFACTURER_ROLE` can call `mintBatch`"
+      ],
+      correctIndex: 1,
+      explanation: "Smart contracts enforce digital authorization and immutability after write, but physical-to-digital honesty requires multi-party custody checks and tamper-evident hardware/QR seals.",
+      topic: "Physical-Digital Oracle Gap"
+    }
+  ]}
+/>

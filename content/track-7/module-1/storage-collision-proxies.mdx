@@ -1,6 +1,6 @@
 ---
 title: "Proxy storage collisions & delegatecall audits"
-description: "How misaligned storage slots between proxy and implementation brick contracts."
+description: "How misaligned storage slots between proxy and implementation brick contracts—and how EIP-1967 + ERC-7201 prevent it."
 track: 7
 trackName: "Real-World Blockchain Systems"
 trackColor: "#06b6d4"
@@ -13,25 +13,129 @@ tags: ["audit", "delegatecall", "security", "mistake"]
 hasDiagram: false
 hasMistake: true
 hasProject: false
+realProjectSource: "Production EVM proxy auditing & storage layout verification"
+heroProjectContribution: "Prevents catastrophic storage slot corruption during contract upgrades."
 ---
 
-When a Proxy contract calls `implementation.delegatecall(data)`, the implementation's bytecode executes against **the Proxy's own storage slots**. It does not read variable names—it only reads raw 32-byte slot indices (`slot 0`, `slot 1`, `slot 2`...).
+# Proxy Storage Collisions & delegatecall Audits
 
-<MistakeCallout title="Slot 0 Overwrite Exploit">
-If `Proxy` stores `address public admin;` in **Slot 0**, and `ImplementationV1` stores `uint256 public totalDeposits;` in **Slot 0**, calling `deposit()` overwrites the Proxy's `admin` address with the deposit amount!
+When I audited my first upgradeable prototype for a teammate, the V2 upgrade deployed cleanly, unit tests on V2 standalone passed, and the proxy upgrade transaction succeeded. Five minutes later, **every admin call reverted and user balances showed garbage numbers.**
+
+Why? Because when a Proxy calls `implementation.delegatecall(data)`, the implementation's bytecode executes against **the Proxy's own storage slots**. The EVM has zero idea what your variable names are (`admin`, `totalDeposits`, `paused`)—bytecode only reads and writes raw 32-byte slot indices (`slot 0`, `slot 1`, `slot 2`...).
+
+<MistakeCallout>
+  **Slot 0 Overwrite Exploit:** If `Proxy` stores `address public implementation;` in **Slot 0**, and `ImplementationV1` stores `uint256 public totalDeposits;` in **Slot 0**, calling `deposit()` writes the deposit integer straight over `implementation`—permanently bricking the proxy or pointing it at an attacker-controlled address!
 </MistakeCallout>
 
-## Interactive Slot Alignment Check
+---
 
-Use the <GlossaryTerm term="sload-sstore">SLOAD / SSTORE</GlossaryTerm> slot packer below to inspect how reordering or adding variables shifts every subsequent slot index:
+## 1. Interactive Slot Alignment Check
+
+Use the <GlossaryTerm term="sload-sstore">SLOAD / SSTORE</GlossaryTerm> slot packer below to inspect how reordering, inserting, or packing variables shifts every subsequent slot index:
 
 <StorageSlotPacker />
 
-## How EIP-1967 Fixes This
+---
 
-Instead of storing `implementation` or `admin` in Slot 0, **EIP-1967** stores them at deterministic pseudo-random slots like:
+## 2. How EIP-1967 and Upgrade Storage Rules Fix This
+
+To guarantee the Proxy's own pointers (`implementation`, `admin`, `beacon`) **never** collide with the Implementation's variables starting at `slot 0`:
+
+1. **EIP-1967 Randomized Proxy Slots:** Instead of Slot 0, the Proxy stores `implementation` at a deterministic hash minus 1 (`-1` removes the known preimage so no attacker can force a Solidity mapping/array slot hash to land there):
 
 ```solidity
+// EIP-1967: 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc
 bytes32 internal constant _IMPLEMENTATION_SLOT =
     bytes32(uint256(keccak256("eip1967.proxy.implementation")) - 1);
 ```
+
+2. **Append-Only Upgrades (Never Insert Above Existing Variables):**
+
+```solidity
+// V1 Storage Layout
+contract VaultV1 {
+    address public owner;      // Slot 0
+    uint256 public minDeposit; // Slot 1
+}
+
+// BROKEN V2: inserting `bool public paused` at top shifts Slot 0 & Slot 1!
+contract VaultV2Broken {
+    bool public paused;        // Slot 0 -> CORRUPTS `owner`!
+    address public owner;      // Slot 1 -> CORRUPTS `minDeposit`!
+    uint256 public minDeposit; // Slot 2 -> reads 0!
+}
+
+// SAFE V2: append ONLY at the bottom (or use ERC-7201 namespaced structs)
+contract VaultV2Safe {
+    address public owner;      // Slot 0 (unchanged)
+    uint256 public minDeposit; // Slot 1 (unchanged)
+    bool public paused;        // Slot 2 (new!)
+}
+```
+
+3. **ERC-7201 Namespaced Storage (Modern OpenZeppelin v5 Standard):** Instead of fragile linear slots + `__gap[50]` arrays across inherited contracts, ERC-7201 places each module's struct at its own `keccak256(abi.encode(uint256(keccak256("chaincure.storage.Batch")) - 1)) & ~bytes32(uint256(0xff))` location—making inherited slot collisions practically impossible!
+
+<RealityCheck>
+  **Never rely on eyeballing variable order before an upgrade.** Run `forge inspect VaultV1 storage-layout` and `forge inspect VaultV2 storage-layout` (or OpenZeppelin Upgrades plugin `validateUpgrade`) in CI. If a single slot offset changes for an existing variable, block the merge immediately.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Audit Proxy Storage Layout Across V1 -> V2 with AI"
+  prompt="Compare `RegistryV1.sol` and `RegistryV2.sol` for `delegatecall` storage collisions. Check: (1) Proxy uses EIP-1967 slots, (2) V2 never inserts, removes, or retypes any V1 state variable or inherited base contract slot, and (3) write a Foundry test using `forge inspect ... storage-layout` / `vm.load` asserting Slot 0 and Slot 1 values remain intact after `upgradeToAndCall`."
+  watchFor={[
+    "Check inherited contracts too! Adding a new parent contract (`is PausableUpgradeable, V1`) before `V1` shifts every slot in `V1` unless ERC-7201 namespaced storage is used.",
+    "Make sure `immutable` and `constant` values aren't assumed to sit in Proxy storage—they are baked into implementation bytecode."
+  ]}
+  deployChecks={[
+    "Run `forge inspect ContractV1 storage-layout` vs `ContractV2` and diff every slot/offset.",
+    "Verify `delegatecall` target addresses are immutable or strictly gated by Safe Multisig + Timelock."
+  ]}
+/>
+
+<LessonChallenge id="storage-collision-inherit">
+Esha upgrades `ChainCureV1` (`is OwnableUpgradeable`) to `ChainCureV2` (`is PausableUpgradeable, OwnableUpgradeable`)—without changing a single line inside `ChainCureV2`'s own body. Why does `owner` suddenly corrupt after the upgrade if `PausableUpgradeable` uses linear storage instead of ERC-7201?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-7/module-1/storage-collision-proxies"
+  title="Chapter Check: Proxy Storage Collisions"
+  scope="chapter"
+  trackSlug="track-7"
+  moduleSlug="module-1"
+  lessonSlug="storage-collision-proxies"
+  questions={[
+    {
+      question: "When a Proxy executes `implementation.delegatecall(data)`, whose storage slots are read and modified?",
+      options: [
+        "The Implementation contract's storage slots",
+        "The Proxy contract's own storage slots, indexed purely by slot number (`0, 1, 2...`)",
+        "Only transient memory"
+      ],
+      correctIndex: 1,
+      explanation: "`delegatecall` runs the implementation's code inside the caller's (Proxy's) storage context, matching variables strictly by numerical slot index.",
+      topic: "delegatecall Mechanics"
+    },
+    {
+      question: "Why does EIP-1967 subtract `1` from `keccak256(\"eip1967.proxy.implementation\")` when choosing the implementation slot?",
+      options: [
+        "To save 1,000 gas per call",
+        "So the slot has no known hash preimage, preventing Solidity dynamic arrays or mappings from ever colliding with it",
+        "Because Slot 0 is reserved for `msg.sender`"
+      ],
+      correctIndex: 1,
+      explanation: "Mappings and dynamic arrays store elements at `keccak256(...)`; subtracting 1 yields a slot with no known preimage so normal variables can't collide with it.",
+      topic: "EIP-1967 Slots"
+    },
+    {
+      question: "What happens if Manas inserts a new `uint256 public feeBps;` at the TOP of `VaultV2` above `address public owner;`?",
+      options: [
+        "Solidity automatically migrates `owner` from Slot 0 to Slot 1",
+        "`feeBps` reads the old `owner` address bytes from Slot 0 and `owner` reads whatever was in Slot 1—corrupting contract state",
+        "The compiler blocks deployment automatically"
+      ],
+      correctIndex: 1,
+      explanation: "The Solidity compiler has no knowledge of V1's deployed proxy state. Always append new variables at the end or use ERC-7201 namespaced storage.",
+      topic: "Upgrade Storage Layout"
+    }
+  ]}
+/>

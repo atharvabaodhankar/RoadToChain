@@ -1,0 +1,193 @@
+---
+title: "ChainCure — pharmaceutical problem deep dive"
+description: "Tracing drug packages across a 5-actor supply chain, stopping QR cloning, and CiviChain material authentication."
+track: 7
+trackName: "Real-World Blockchain Systems"
+trackColor: "#06b6d4"
+module: 1
+moduleName: "Problem-First System Design & Audits"
+lesson: 4
+difficulty: "advanced"
+estimatedMinutes: 14
+tags: ["chaincure", "civichain", "supply-chain", "diagram"]
+hasDiagram: true
+hasMistake: true
+hasProject: true
+realProjectSource: "ChainCure & CiviChain — production supply-chain authentication systems"
+heroProjectContribution: "Models a 5-actor anti-counterfeiting state machine with strict role boundaries and clone detection."
+---
+
+# ChainCure: Pharmaceutical Problem Deep Dive
+
+Counterfeit medicines aren't a hypothetical Web3 pitch—fake antibiotics and mislabeled vials kill people every year, and distributors, logistics carriers, and pharmacies **do not share a single trusted database**.
+
+That is why we built **ChainCure** (for pharmaceutical batches) and later adapted the same verification core for **CiviChain** (for authenticating civil construction materials like structural steel and cement batches on public infrastructure projects).
+
+---
+
+### 1. The 5-Actor Supply Chain State Machine
+
+In **ChainCure**, a medicine batch cannot magically jump from `Created` to `Dispensed`. Every physical handoff corresponds to a strict role-gated state transition enforced in Solidity:
+
+```text
+[1. Manufacturer] ──mintBatch()──> [2. QA Regulator] ──approveLab()──> [3. Distributor]
+   (MANUFACTURER_ROLE)                (REGULATOR_ROLE)                  (DISTRIBUTOR_ROLE)
+                                                                                │
+                                                                         transferCustody()
+                                                                                ▼
+[5. Patient Scan] <──verifyAndClaim()── [4. Pharmacy] <─────────────────────────┘
+   (Public QR / Scratch Code)            (PHARMACY_ROLE)
+```
+
+Why 5 distinct roles instead of one `admin`?
+- **Separation of Duty:** Tejas (Manufacturer) can mint batch `#8841`, but **cannot** mark it QA-approved (`REGULATOR_ROLE` belongs to an independent lab).
+- **Custody Chain:** A pharmacy like Sakshi's Medicals can only sell units from a batch whose on-chain `currentCustodian == pharmacyAddress` and `status == DeliveredToPharmacy`.
+
+---
+
+### 2. The #1 Supply-Chain Trap: "The Cloned QR Code"
+
+Early in ChainCure's design, Manas pointed out a devastating real-world flaw: *"If you print a static QR code pointing to `chaincure.app/batch/8841`, a counterfeiter buys ONE real box, copies that QR sticker onto 10,000 fake boxes, and every single fake box scans as 'Authentic'!"*
+
+Here is how **ChainCure** defeats QR cloning without turning into a slow on-chain database:
+
+1. **Batch-Level Custody On-Chain, Unit-Level Claim Secret Under Scratch-Off:**
+   - Each physical box carries a **public batch QR** (shows custody trail: Manufacturer -> Regulator -> Distributor -> Pharmacy) PLUS a **tamper-evident scratch-off unique `unitSecret`** (or NFC tag).
+   - At manufacturing time, the factory double-hashes `unitHash = keccak256(bytes.concat(keccak256(abi.encode(batchId, unitSecret))))` (OpenZeppelin `StandardMerkleTree` format) into a compact **Merkle root** stored on-chain (`unitMerkleRoot` = 32 bytes for 10,000 boxes!).
+2. **One-Time Patient Claim:**
+   - When Esha buys the medicine, she scratches the seal and scans the secret.
+   - The contract verifies the Merkle proof AND marks `claimedUnits[unitHash] = true`.
+   - If a counterfeiter clones that scratch code onto 500 fake boxes, the 2nd scan immediately screams: **"WARNING: Code already claimed at 14:22 on 12 Aug in Pune — Possible Counterfeit!"**
+
+```solidity
+// contracts/ChainCureRegistry.sol
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/access/AccessControl.sol";
+import "@openzeppelin/contracts/utils/cryptography/MerkleProof.sol";
+
+contract ChainCureRegistry is AccessControl {
+    bytes32 public constant MANUFACTURER_ROLE = keccak256("MANUFACTURER_ROLE");
+    bytes32 public constant REGULATOR_ROLE = keccak256("REGULATOR_ROLE");
+    bytes32 public constant PHARMACY_ROLE = keccak256("PHARMACY_ROLE");
+
+    enum Status { Created, LabApproved, InTransit, AtPharmacy, Recalled }
+
+    struct Batch {
+        bytes32 unitMerkleRoot; // Covers 10,000+ unit secrets in 32 bytes!
+        address custodian;
+        Status status;
+    }
+
+    mapping(uint256 => Batch) public batches;
+    mapping(bytes32 => bool) public claimedUnits;
+
+    event UnitVerified(uint256 indexed batchId, bytes32 indexed unitHash, address verifier);
+
+    constructor(address multisigAdmin) {
+        _grantRole(DEFAULT_ADMIN_ROLE, multisigAdmin);
+    }
+
+    function verifyAndClaimUnit(
+        uint256 batchId,
+        bytes32 unitSecret,
+        bytes32[] calldata proof
+    ) external {
+        Batch storage b = batches[batchId];
+        require(b.status == Status.AtPharmacy, "Batch not cleared for sale");
+
+        // Double-hash leaf (OpenZeppelin StandardMerkleTree format) to prevent leaf/node confusion
+        bytes32 leaf = keccak256(bytes.concat(keccak256(abi.encode(batchId, unitSecret))));
+        require(MerkleProof.verify(proof, b.unitMerkleRoot, leaf), "Invalid unit proof");
+        require(!claimedUnits[leaf], "ALERT: Unit already claimed (possible clone)");
+
+        claimedUnits[leaf] = true;
+        emit UnitVerified(batchId, leaf, msg.sender);
+    }
+}
+```
+
+---
+
+### 3. How CiviChain Reuses the Same Engine for Construction Materials
+
+In **CiviChain**, instead of medicine boxes, public works engineers verify structural steel rebar and cement batches on bridge sites:
+- **Roles:** Steel Mill -> Independent Lab -> Site Contractor -> Municipal Inspector.
+- **Same Merkle + State-Machine Core:** Instead of storing 50 MB of stress-test lab PDFs on-chain, CiviChain pins lab reports to IPFS and anchors `(batchMerkleRoot, labReportCidHash)` on Polygon—blocking contractors from swapping cheaper counterfeit steel after inspection.
+
+<MistakeCallout>
+  **Single Key Compromise = Fake Medicine Supply:** In our Track 3 postmortem of ChainCure V1, a single leaked key halted the supply chain. Never let one EOA hold `DEFAULT_ADMIN_ROLE` or grant `MANUFACTURER_ROLE` unilaterally—require a **Gnosis Safe Multisig** for role assignment and instant `Recalled` emergency halts.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Build a Merkle-Verified Supply Chain State Machine with AI"
+  prompt="Create a Solidity contract using OpenZeppelin `AccessControl` and `MerkleProof` for a 5-actor supply chain (`Manufacturer -> Regulator -> Distributor -> Pharmacy -> Patient`). Store one `bytes32 unitMerkleRoot` per batch (never per-unit storage loops!), enforce sequential status transitions, add an emergency `recallBatch` circuit breaker, and write Foundry tests for: (1) valid Merkle claim, (2) cloned second claim alert/revert, and (3) skipping the `Regulator` step reverts."
+  watchFor={[
+    "Confirm the contract uses a 32-byte `unitMerkleRoot` per batch rather than minting 10,000 individual ERC-721 tokens in a `for` loop (which hits Block Gas Limit).",
+    "Check that `verifyAndClaimUnit` blocks batches in `Created` or `Recalled` state."
+  ]}
+  deployChecks={[
+    "Test every unauthorized role transition in Foundry (`vm.prank(pharmacy)` trying to call `approveLab` must revert).",
+    "Verify `DEFAULT_ADMIN_ROLE` is assigned to a multisig, never a hot developer wallet."
+  ]}
+/>
+
+<LessonChallenge id="chaincure-merkle-vs-loop">
+If a pharmaceutical batch has 50,000 medicine strips, why does storing a single `bytes32 unitMerkleRoot` on-chain beat writing `mapping(bytes32 => bool) validUnits` for all 50,000 strips at manufacture time?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-7/module-1/chaincure-counterfeit-problem"
+  title="Module 1 Mastery Check: Problem-First Design & Audits"
+  scope="module"
+  trackSlug="track-7"
+  moduleSlug="module-1"
+  lessonSlug="chaincure-counterfeit-problem"
+  questions={[
+    {
+      question: "How does ChainCure detect when a counterfeiter copies a real medicine box's QR code onto 500 fake boxes?",
+      options: [
+        "By making the QR code expire every 10 seconds",
+        "Each box has a scratch-off secret proven against the batch's on-chain Merkle root and marked `claimedUnits[leaf] = true` on first verification—flagging any 2nd scan as a clone",
+        "By storing 500 high-resolution box photos on Ethereum L1"
+      ],
+      correctIndex: 1,
+      explanation: "Single-use unit claims (anchored via a compact 32-byte batch Merkle root) turn every cloned code into an immediate duplicate-claim alert.",
+      topic: "Anti-Counterfeit Design"
+    },
+    {
+      question: "Why does ChainCure enforce separate `MANUFACTURER_ROLE` and `REGULATOR_ROLE` permissions in Solidity?",
+      options: [
+        "So a manufacturer cannot self-approve its own uninspected drug batch or skip QA verification",
+        "To make gas fees 10x higher",
+        "Because `AccessControl` only supports 1 role per contract"
+      ],
+      correctIndex: 0,
+      explanation: "Separating roles models real-world trust boundaries so no single actor can forge approval from another stage.",
+      topic: "Multi-Actor State Machines"
+    },
+    {
+      question: "In an upgradeable UUPS/Transparent proxy, what happens if V2 adds a new state variable ABOVE existing V1 variables?",
+      options: [
+        "Nothing—Solidity matches variables by name",
+        "Slot indices shift, silently overwriting old proxy state with mismatched data",
+        "EIP-1967 automatically shifts the variables down"
+      ],
+      correctIndex: 1,
+      explanation: "Proxy `delegatecall` maps state by raw 32-byte slot number. New variables must only be appended at the end (or placed in ERC-7201 namespaces).",
+      topic: "Storage Collisions"
+    },
+    {
+      question: "During a pre-deploy audit, you find `fee = (amount / 10_000) * feeBps;` and `pair.getReserves()` in a lending contract. What are the two bugs?",
+      options: [
+        "Precision loss (division before multiplication) and flash-loan spot oracle manipulation",
+        "Missing ERC-5192 lock and Poseidon overflow",
+        "CORS bypass and stale RPC nonce"
+      ],
+      correctIndex: 0,
+      explanation: "Dividing before multiplying truncates small amounts to 0 fee, and spot AMM reserves can be skewed inside a single flash-loan transaction.",
+      topic: "Solidity Auditing"
+    }
+  ]}
+/>
