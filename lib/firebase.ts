@@ -141,16 +141,21 @@ export interface UserProgressData {
   updatedAt: number;
 }
 
+function stripUndefined<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 export async function saveUserProgress(uid: string, data: UserProgressData): Promise<void> {
   if (!isFirebaseConfigured || !db) return;
   try {
     const userDocRef = doc(db, "users", uid);
-    await setDoc(userDocRef, {
+    const sanitized = stripUndefined({
       ...data,
-      updatedAt: Date.now()
-    }, { merge: true });
+      updatedAt: Date.now(),
+    });
+    await setDoc(userDocRef, sanitized, { merge: true });
   } catch (error) {
-    console.error("Error saving user progress to Firebase:", error);
+    console.warn("Could not sync user progress to Firebase (kept in localStorage):", error);
   }
 }
 

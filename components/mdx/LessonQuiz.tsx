@@ -52,7 +52,7 @@ export default function LessonQuiz({
       quizId,
       trackSlug,
       moduleSlug,
-      lessonSlug,
+      ...(lessonSlug ? { lessonSlug } : {}),
       title: title || defaultTitle,
       score: result.score,
       total: result.total,

@@ -129,7 +129,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (dbProgress) {
           // Merge local and db progress, taking latest or merging completions
           const local = loadLocalProgress();
-          const mergedCompletions = [...dbProgress.completed];
+          const mergedCompletions = [...(dbProgress.completed || [])];
           
           local.completed.forEach((locItem) => {
             const exists = mergedCompletions.some(
