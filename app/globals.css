@@ -17,6 +17,8 @@
   --color-dim: var(--text-dim);
   --color-accent: var(--accent);
   --color-accent2: var(--accent-hover);
+  --color-danger: var(--dg-danger);
+  --color-success: var(--dg-success);
 
   --color-track-0: var(--track-0);
   --color-track-1: var(--track-1);
