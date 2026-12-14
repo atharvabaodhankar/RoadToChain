@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { RtcWarningIcon, RtcShieldIcon, RtcNodeIcon } from "@/components/ui/RtcIcons";
+import { AutopsyBlueprintBanner } from "@/components/ui/TabAmbientEffect";
 
 const GithubIcon = (props: React.SVGProps<SVGSVGElement>) => (
   <svg
@@ -192,8 +193,9 @@ export default function AutopsiesPage() {
   return (
     <div className="min-h-screen bg-bg text-text selection:bg-accent/30 font-sans">
       {/* Header */}
-      <section className="relative border-b border-border px-4 py-16 sm:py-20 sm:px-6 lg:px-8">
-        <div className="relative mx-auto max-w-6xl">
+      <section className="relative overflow-hidden border-b border-border px-4 py-16 sm:py-20 sm:px-6 lg:px-8">
+        <AutopsyBlueprintBanner accentColor={current.color} />
+        <div className="relative z-10 mx-auto max-w-6xl">
           <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bg2 px-4 py-1.5 mb-5 font-mono text-xs uppercase tracking-wider text-muted">
             <RtcNodeIcon className="w-3.5 h-3.5 text-accent" />
             <span>Production Failure Post-Mortems</span>

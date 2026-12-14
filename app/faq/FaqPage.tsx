@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { Search, HelpCircle, ArrowUpRight } from "lucide-react";
+import { ReferenceDotField } from "@/components/ui/TabAmbientEffect";
 
 export interface FaqItem {
   slug: string;
@@ -29,20 +30,23 @@ export default function FaqPage({ items }: { items: FaqItem[] }) {
   }, [items, query]);
 
   return (
-    <div className="min-h-screen bg-bg text-text pt-24 pb-24 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto space-y-8">
-        <div className="space-y-3">
-          <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-accent">
-            <HelpCircle className="w-3.5 h-3.5" />
+    <div className="min-h-screen bg-bg text-text pb-24">
+      <section className="relative overflow-hidden border-b border-border px-4 pt-20 pb-14 sm:px-6 lg:px-8 mb-8">
+        <ReferenceDotField />
+        <div className="relative z-10 max-w-4xl mx-auto space-y-3">
+          <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
+            <HelpCircle className="w-4 h-4" />
             <span>Mental Models & Gotchas Hub</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight">
             Web3 Engineering FAQ
           </h1>
-          <p className="text-sm text-muted max-w-2xl">
-            Concise, zero-magic answers to the questions that trip up Web2 and Web3 developers alike.
+          <p className="text-base text-muted max-w-2xl leading-relaxed">
+            Concise, practical answers to the questions that trip up Web2 and Web3 developers alike.
           </p>
         </div>
+      </section>
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
 
         <div className="relative">
           <Search className="w-4 h-4 text-dim absolute left-3.5 top-1/2 -translate-y-1/2" />

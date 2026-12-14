@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Search, ArrowUpRight } from "lucide-react";
 import { GLOSSARY_ENTRIES, GlossaryEntry } from "@/lib/glossary";
 import { RtcNodeIcon, RtcWarningIcon } from "@/components/ui/RtcIcons";
+import { ReferenceDotField } from "@/components/ui/TabAmbientEffect";
 
 const CATEGORIES: Array<"All" | GlossaryEntry["category"]> = [
   "All",
@@ -33,9 +34,10 @@ export default function GlossaryPage() {
   }, [query, category]);
 
   return (
-    <div className="min-h-screen bg-bg text-text pt-24 pb-24 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-5xl mx-auto space-y-8">
-        <div className="space-y-3">
+    <div className="min-h-screen bg-bg text-text pb-24">
+      <section className="relative overflow-hidden border-b border-border px-4 pt-20 pb-14 sm:px-6 lg:px-8 mb-8">
+        <ReferenceDotField />
+        <div className="relative z-10 max-w-5xl mx-auto space-y-3">
           <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
             <RtcNodeIcon className="w-4 h-4" />
             <span>Technical Reference</span>
@@ -47,6 +49,8 @@ export default function GlossaryPage() {
             Every term pairs a plain-English explanation with the real-world failure mode or gas trap you hit in production.
           </p>
         </div>
+      </section>
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
 
         {/* Search & Category Filter */}
         <div className="flex flex-col sm:flex-row gap-3">

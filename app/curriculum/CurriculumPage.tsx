@@ -7,6 +7,7 @@ import ModuleAccordion from "@/components/curriculum/ModuleAccordion";
 import { Star, Cpu, ArrowUpRight, Compass } from "lucide-react";
 import GithubMetrics from "@/components/portfolio/GithubMetrics";
 import { LEARNING_PATHS } from "@/lib/learning-paths";
+import { CurriculumNetworkBanner } from "@/components/ui/TabAmbientEffect";
 
 interface CurriculumPageProps {
   tracks: Track[];
@@ -86,7 +87,9 @@ export default function CurriculumPage({ tracks }: CurriculumPageProps) {
     <div className="relative min-h-screen bg-bg text-text selection:bg-accent/30 overflow-x-hidden font-sans">
 
       {/* ── HERO HEADER SECTION ────────────────────────────────────────── */}
-      <section className="relative z-10 border-b border-border px-4 pt-32 pb-20 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+      <section className="relative overflow-hidden z-10 border-b border-border px-4 pt-32 pb-20 sm:px-6 lg:px-8">
+        <CurriculumNetworkBanner />
+        <div className="relative z-10 max-w-7xl mx-auto">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           
           <div className="lg:col-span-6 space-y-6">
@@ -364,6 +367,7 @@ export default function CurriculumPage({ tracks }: CurriculumPageProps) {
         {/* Live Github Portfolio Integration */}
         <div className="mt-16 pt-12 border-t border-border/40">
           <GithubMetrics />
+        </div>
         </div>
       </section>
 

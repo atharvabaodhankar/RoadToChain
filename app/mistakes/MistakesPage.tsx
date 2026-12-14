@@ -8,6 +8,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { RtcWarningIcon } from "@/components/ui/RtcIcons";
+import { MistakesPixelBanner } from "@/components/ui/TabAmbientEffect";
 import { useProgress } from "@/app/context/ProgressContext";
 
 interface TimelineStep {
@@ -292,7 +293,8 @@ export default function MistakesPage() {
     <div className="min-h-screen bg-bg text-text selection:bg-accent/30 font-sans pb-24">
       {/* Header */}
       <section className="relative overflow-hidden border-b border-border bg-bg2/40 px-4 py-16 sm:px-6 lg:px-8">
-        <div className="relative mx-auto max-w-5xl">
+        <MistakesPixelBanner />
+        <div className="relative z-10 mx-auto max-w-5xl">
           <div className="inline-flex items-center gap-2 rounded-full border border-border bg-bg px-3.5 py-1.5 mb-5 font-mono text-xs uppercase tracking-wider text-muted">
             <RtcWarningIcon className="w-3.5 h-3.5 text-rose-500" />
             <span>Production Failure Log</span>
