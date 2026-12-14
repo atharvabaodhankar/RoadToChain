@@ -13,12 +13,12 @@ export interface RateLimitResult {
 }
 
 export async function checkRateLimit(identifier: string, inputLength: number): Promise<RateLimitResult> {
-  // 1. Input sanitization (max 500 characters)
-  if (inputLength > 500) {
+  // 1. Input sanitization (max 1500 characters so multi-line Solidity snippets work cleanly)
+  if (inputLength > 1500) {
     return {
       allowed: false,
       reason: "INPUT_TOO_LONG",
-      message: "Question is too long (max 500 characters). Please keep your query concise.",
+      message: "Prompt is too long (max 1500 characters). Trim extra boilerplate and try again.",
       remainingToday: 0,
     };
   }

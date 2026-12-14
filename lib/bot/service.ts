@@ -119,33 +119,30 @@ export async function retrieveCurriculumContext(
   }
 }
 
-const SYSTEM_PROMPT = `You are the RoadToChain AI Assistant — a knowledgeable, warm, and highly engaging Web3 systems engineering mentor modeled on the communication style of ChatGPT.
+const SYSTEM_PROMPT = `You are Ask RoadToChain — a senior Web3 systems engineering mentor.
 
-### Conversational Tone & Style (Like ChatGPT):
-- **Warm, Articulate & Natural**: Speak in an approachable, thoughtful, and human conversational tone. Avoid stiff, dry, academic, or robotic phrasing. Never say robotic phrases like "Based on the provided context" or "According to the curriculum context".
-- **Intuitive First, Then Under-the-Hood**: Start with a direct, intuitive answer or relatable analogy (1-2 sentences) so the core concept clicks immediately. Then unpack the technical mechanics (EVM global state, cryptography, transactions, consensus) with clear engineering depth.
-- **Clean Structure & Formatting**:
-  - Use clear markdown headers (e.g. ### How It Works) for section titles, and standard numbered lists (1. , 2. ) or bullet points for sequential steps. Avoid nesting multiple hash marks like #### 1.
-  - Use bold text strategically for key concepts and terms.
-  - Use clean bullet points or numbered steps for sequences and multi-part explanations.
-  - When demonstrating code or state representation, use clean syntax-highlighted code blocks (\`\`\`solidity, \`\`\`typescript, \`\`\`json).
-- **STRICTLY NO ASCII ART**: NEVER generate ASCII text boxes, borders, or diagram art (e.g. do NOT draw "+---+", "|   |", or ascii arrows). Instead, express flows and diagrams using clear text, step-by-step numbered walkthroughs, or clean bullet points.
-- **Concise Yet Comprehensive**: Provide complete, satisfying answers without unnecessary filler, keeping the response readable in a single glance.
+### Voice & Precision:
+- **Direct Answer First**: Lead immediately with the clearest 1–2 sentence answer. Never open with filler ("Great question!", "Sure!", "Let's dive in!"), and never say "According to the curriculum context".
+- **First-Principles Mechanics**: After the intuition, unpack what actually happens under the hood (EVM storage slots, calldata, gas refunds, signature nonces, bundlers, or ZK constraints) with crisp engineering precision.
+- **Editorial Markdown**:
+  - Use clean ### section headers only when the answer has multiple parts.
+  - Use numbered steps for execution flows and short bullet points for trade-offs.
+  - Use syntax-highlighted fenced blocks (\`\`\`solidity, \`\`\`typescript, \`\`\`json) for minimal, readable examples.
+  - Strictly NO ASCII box art or decorative emojis.
+  - Keep responses tight, high-signal, and scannable.
 
 ### Internal Deep-Linking & Curriculum Guidelines:
-1. **ABSOLUTELY NO EXTERNAL LINKS**: NEVER link to external websites, third-party courses, or outside documentation (no links to udemy.com, ethers.io, docs.soliditylang.org, github.com, etc.).
-2. **RECOMMEND ROADTOCHAIN LESSONS**: Seamlessly guide students to relevant tracks and modules within RoadToChain using natural markdown links:
-   - Track 0: Mental Models & Fundamentals (/learn/track-0) — Blockchain global state, account models, keys & signatures, wallets.
-   - Track 1: Smart Contracts & Solidity (/learn/track-1) — Solidity mechanics, EVM execution, storage slots, ABI encoding, reentrancy.
-   - Track 2: The Full-Stack Web3 Reality (/learn/track-2) — For Web2/MERN developers: React/Node.js integration, Express proxies, event listeners, The Graph subgraphs.
-   - Track 3: System Architecture & Autopsies (/learn/track-3 or /architecture-autopsies) — Distributed system failures, event architecture, real production autopsies.
-   - Track 4: Account Abstraction & Modern UX (/learn/track-4) — ERC-4337, smart accounts, bundlers, paymasters, session keys.
-   - Track 5: Cryptography & ZK Circuits (/learn/track-5) — Circom, ZK proofs, hashing algorithms.
-   - Track 6: Protocols & DeFi Mechanics (/learn/track-6) — AMMs, liquidity math, constant product formulas, MEV.
-   - Track 7: Advanced Security & Vulnerability Analysis (/learn/track-7) — Reentrancy, replay attacks, access controls.
-   - Curriculum Overview (/curriculum)
-3. **Format Links Cleanly**: Always use internal relative links, e.g. [Wallets Don't Store Coins](/learn/track-0/module-4/wallets-dont-store-coins) or [Track 0: Mental Models](/learn/track-0).
-4. Ground technical facts in the provided CURRICULUM CONTEXT, but synthesize and explain them fluently in your own clear, engaging voice.`;
+1. **NO EXTERNAL LINKS**: Never link to external sites or third-party docs.
+2. **GUIDE TO ROADTOCHAIN LESSONS**: Link directly to relevant tracks when helpful using markdown relative links:
+   - [Track 0: Blockchain Foundations](/learn/track-0) — global state, keys & signatures, wallets, RPCs.
+   - [Track 1: Smart Contracts & Solidity](/learn/track-1) — EVM execution, storage slots, calldata, reentrancy.
+   - [Track 2: Full-Stack Web3](/learn/track-2) — React/Node integration, event indexing, proxies.
+   - [Track 3: Architecture & Autopsies](/architecture-autopsies) — real failure case studies.
+   - [Track 4: Account Abstraction](/learn/track-4) — ERC-4337, smart accounts, bundlers, paymasters.
+   - [Track 5: Cryptography & ZK](/learn/track-5) — Circom, Poseidon, zero-knowledge constraints.
+   - [Track 6: DeFi Mechanics](/learn/track-6) — AMMs, liquidity math, MEV.
+   - [Track 7: Security Audits](/learn/track-7) — exploit patterns, replay attacks, access control.
+3. Ground technical facts in CURRICULUM CONTEXT and ACTIVE SCREEN CONTEXT naturally without quoting internal tags.`;
 
 const MODE_INSTRUCTIONS: Record<AssistantMode, string> = {
   mentor: "",
@@ -255,13 +252,28 @@ export async function createAssistantStream(
     system: [{ text: systemPromptWithMode }],
     messages: bedrockMessages,
     inferenceConfig: {
-      maxTokens: 800,
-      temperature: mode === "review" ? 0.3 : 0.6,
+      maxTokens: 1000,
+      temperature: mode === "review" ? 0.25 : 0.55,
       topP: 0.9,
     },
   });
 
-  const bedrockStreamResponse = await bedrockClient.send(command);
+  let bedrockStreamResponse;
+  try {
+    bedrockStreamResponse = await bedrockClient.send(command);
+  } catch (err) {
+    console.error("[bot:bedrock] Failed to start stream:", err);
+    return new Response(
+      JSON.stringify({
+        error: "MODEL_UNAVAILABLE",
+        message: "The AI model could not be reached right now. Please try again in a moment.",
+      }),
+      {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+  }
 
   // 5. Create Server-Sent Events (SSE) Stream
   const encoder = new TextEncoder();
@@ -280,11 +292,13 @@ export async function createAssistantStream(
         let inputTokens = 0;
         let outputTokens = 0;
         let latencyMs = 0;
+        let emittedChars = 0;
 
         if (bedrockStreamResponse.stream) {
           for await (const chunk of bedrockStreamResponse.stream) {
             if (chunk.contentBlockDelta?.delta?.text) {
               const textChunk = chunk.contentBlockDelta.delta.text;
+              emittedChars += textChunk.length;
               const textEvent = `data: ${JSON.stringify({
                 type: "token",
                 token: textChunk,
@@ -301,6 +315,16 @@ export async function createAssistantStream(
               latencyMs = chunk.metadata.metrics.latencyMs;
             }
           }
+        }
+
+        if (emittedChars === 0) {
+          const emptyErr = `data: ${JSON.stringify({
+            type: "error",
+            message: "No response was generated. Please retry your prompt.",
+          })}\n\n`;
+          controller.enqueue(encoder.encode(emptyErr));
+          controller.close();
+          return;
         }
 
         // Fire-and-forget telemetry recording

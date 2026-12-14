@@ -218,7 +218,7 @@ export default function AiBotTelemetryView() {
               {(!stats?.months || stats.months.length === 0) && (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-zinc-400 dark:text-zinc-500">
-                    No monthly telemetry logged yet. Ask a question through RTC Navigator to begin tracking!
+                    No monthly telemetry logged yet. Ask a question in Ask RoadToChain to begin tracking.
                   </td>
                 </tr>
               )}
