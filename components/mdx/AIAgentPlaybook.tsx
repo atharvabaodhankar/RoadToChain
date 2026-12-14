@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import { Copy, Check } from "lucide-react";
-import { RtcAgentIcon, RtcShieldIcon, RtcWarningIcon } from "@/components/ui/RtcIcons";
 
 interface AIAgentPlaybookProps {
   title?: string;
@@ -36,56 +35,71 @@ export default function AIAgentPlaybook({
   };
 
   return (
-    <div className="not-prose my-8 rounded-2xl border border-border bg-bg2 p-5 sm:p-6 space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-4">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-accent">
-            <RtcAgentIcon className="w-4 h-4" />
-            <span>AI-Native Shortcut</span>
-          </div>
-          <h3 className="text-lg sm:text-xl font-bold text-text">{title}</h3>
-          <p className="text-sm text-muted">
-            Skip hand-writing boilerplate—use <strong>Cursor</strong>, <strong>Claude Code</strong>, <strong>Antigravity</strong>, or <strong>Kiro</strong> with this prompt.
+    <section className="not-prose my-8 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-bg p-5 sm:p-6 font-sans space-y-5">
+      {/* Header row */}
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <span className="block font-mono text-xs text-neutral-500 dark:text-neutral-400">
+            AI-Native Shortcut
+          </span>
+          <h3 className="font-sans text-[20px] font-semibold leading-snug tracking-tight text-neutral-900 dark:text-neutral-100">
+            {title}
+          </h3>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            Skip hand-writing boilerplate—use{" "}
+            <strong className="font-semibold text-neutral-900 dark:text-neutral-200">Cursor</strong>,{" "}
+            <strong className="font-semibold text-neutral-900 dark:text-neutral-200">Claude Code</strong>,{" "}
+            <strong className="font-semibold text-neutral-900 dark:text-neutral-200">Antigravity</strong>, or{" "}
+            <strong className="font-semibold text-neutral-900 dark:text-neutral-200">Kiro</strong> with this prompt.
           </p>
         </div>
 
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-border bg-bg hover:bg-bg3 font-mono text-xs font-semibold text-text transition-colors motion-reduce:transition-none cursor-pointer shrink-0 self-start sm:self-center"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-muted hover:text-accent hover:bg-bg2 active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer shrink-0"
         >
           {copied ? (
             <>
-              <Check className="w-3.5 h-3.5 text-emerald-500" />
-              <span className="text-emerald-500">Prompt Copied</span>
+              <Check className="w-3.5 h-3.5" />
+              <span>Copied</span>
             </>
           ) : (
             <>
               <Copy className="w-3.5 h-3.5" />
-              <span>Copy Agent Prompt</span>
+              <span>Copy prompt</span>
             </>
           )}
         </button>
       </div>
 
-      {/* Prompt Box */}
-      <div className="rounded-xl border border-border bg-bg p-4 font-mono text-xs sm:text-sm text-text leading-relaxed whitespace-pre-wrap">
-        {prompt.trim()}
+      {/* Main element: Agent prompt code block */}
+      <div className="rounded-lg border border-neutral-200/80 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 p-4">
+        <pre className="font-mono text-[13.5px] leading-relaxed text-neutral-800 dark:text-neutral-200 whitespace-pre-wrap break-words m-0">
+          <code>{prompt.trim()}</code>
+        </pre>
       </div>
 
-      {/* Watch & Deploy Grids */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Two plain columns separated by a 1px divider */}
+      <div
+        className={`grid grid-cols-1 items-start ${
+          watchFor.length > 0
+            ? "md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-neutral-200 dark:divide-neutral-800"
+            : ""
+        }`}
+      >
         {watchFor.length > 0 && (
-          <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/5 p-4 space-y-2.5">
-            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400">
-              <RtcWarningIcon className="w-4 h-4" />
-              <span>What to Watch While AI Codes</span>
-            </div>
-            <ul className="space-y-2 text-sm text-text/90">
+          <div className="pb-5 md:pb-0 md:pr-6 space-y-2.5">
+            <h4 className="flex items-center gap-2 font-sans text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+              <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-hidden="true" />
+              <span>What to watch</span>
+            </h4>
+            <ul className="space-y-1.5 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
               {watchFor.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2">
-                  <span className="text-amber-700 dark:text-amber-400 font-bold mt-0.5">&bull;</span>
+                  <span className="text-neutral-400 dark:text-neutral-500 select-none shrink-0" aria-hidden="true">
+                    &ndash;
+                  </span>
                   <span>{item}</span>
                 </li>
               ))}
@@ -94,24 +108,26 @@ export default function AIAgentPlaybook({
         )}
 
         <div
-          className={`rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/5 p-4 space-y-2.5 ${
-            watchFor.length === 0 ? "md:col-span-2" : ""
-          }`}
+          className={`${
+            watchFor.length > 0 ? "pt-5 md:pt-0 md:pl-6" : ""
+          } space-y-2.5`}
         >
-          <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-            <RtcShieldIcon className="w-4 h-4" />
-            <span>Compile &amp; Deploy Pre-Flight</span>
-          </div>
-          <ul className="space-y-2 text-sm text-text/90">
+          <h4 className="flex items-center gap-2 font-sans text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+            <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-hidden="true" />
+            <span>Verify before you trust it</span>
+          </h4>
+          <ul className="space-y-1.5 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
             {deployChecks.map((item, idx) => (
               <li key={idx} className="flex items-start gap-2">
-                <span className="text-emerald-700 dark:text-emerald-400 font-bold mt-0.5">&#10003;</span>
+                <span className="text-neutral-400 dark:text-neutral-500 select-none shrink-0" aria-hidden="true">
+                  &ndash;
+                </span>
                 <span>{item}</span>
               </li>
             ))}
           </ul>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
