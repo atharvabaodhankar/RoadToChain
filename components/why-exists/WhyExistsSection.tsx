@@ -127,12 +127,12 @@ export default function WhyExistsSection({
           <p className="text-sm font-semibold text-muted">
             Shipped systems
           </p>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
             {SHIPPED_SYSTEMS.map((sys) => (
               <Link
                 key={sys.name}
                 href={sys.href}
-                className="border-t border-text pt-4 font-display text-2xl sm:text-3xl font-bold tracking-tight text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg"
+                className="block border-t border-border2 pt-4 font-display text-2xl sm:text-3xl font-bold tracking-tight text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4 focus-visible:ring-offset-bg"
               >
                 {sys.name}
               </Link>
@@ -140,25 +140,23 @@ export default function WhyExistsSection({
           </div>
         </div>
 
-        {/* Standalone Closing Banner on /about */}
-        {isStandalonePage && (
-          <div className="rounded-2xl bg-text text-bg p-8 sm:p-14 flex flex-col sm:flex-row sm:items-center justify-between gap-8">
-            <div className="space-y-3 max-w-xl">
-              <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-semibold leading-[1.06] tracking-tight">
-                Start with real systems intuition.
-              </h2>
-              <p className="text-base sm:text-lg opacity-80 leading-relaxed">
-                Open Track 0 to see where funds, keys, and state actually live.
-              </p>
-            </div>
-            <Link
-              href="/learn/track-0"
-              className="inline-flex items-center justify-center rounded-full bg-accent px-8 min-h-14 text-base sm:text-lg font-semibold text-white hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent shrink-0"
-            >
-              Start Track 0
-            </Link>
+        {/* Closing Intuition Banner */}
+        <div className="rounded-2xl bg-neutral-950 text-white border border-neutral-800 p-8 sm:p-14 flex flex-col sm:flex-row sm:items-center justify-between gap-8">
+          <div className="space-y-3 max-w-xl">
+            <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-semibold leading-[1.06] tracking-tight text-white">
+              Start with real systems intuition.
+            </h2>
+            <p className="text-base sm:text-lg text-neutral-300 leading-relaxed">
+              Open Track 0 to see where funds, keys, and state actually live.
+            </p>
           </div>
-        )}
+          <Link
+            href="/learn/track-0"
+            className="inline-flex items-center justify-center rounded-full bg-accent px-8 min-h-13 text-base font-semibold text-white hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent shrink-0"
+          >
+            Start Track 0
+          </Link>
+        </div>
       </div>
     </section>
   );
