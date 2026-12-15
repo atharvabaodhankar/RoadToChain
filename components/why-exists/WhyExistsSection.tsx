@@ -60,15 +60,18 @@ export default function WhyExistsSection() {
               I built the resource I wish I had.
             </h2>
 
-            <div className="font-sans text-base leading-relaxed text-muted space-y-5">
+            <div className="font-sans text-base leading-relaxed text-muted space-y-5 max-w-prose">
               <p>
-                When I started, old tutorials pushed you straight into memorizing Solidity syntax while skipping how nodes, RPCs, wallets, and gas actually behave in production.
+                When I started, there wasn&apos;t a single YouTube video or website that explained blockchain properly. Scattered tutorials rushed straight into writing smart contracts while completely skipping how distributed networks, wallets, RPCs, and gas actually work under the hood — so I had to piece it all together across dozens of sources and put it into one place here.
               </p>
               <p>
-                And today the workflow has flipped completely: you aren&apos;t going to hand-write every contract line by line — your AI coding agent will write the boilerplate in seconds.
+                Nobody taught the common, expensive mistakes almost every developer makes starting out. I had to learn those lessons the hard way — by breaking live apps, debugging mysterious failures, and wasting gas.
+              </p>
+              <p>
+                And today nobody codes every contract line by hand anymore — builders ship with AI coding agents like Cursor, Claude Code, Antigravity, and Kiro. So RoadToChain adapts to that reality too: pairing clear systems mental models with AI-ready prompts and the exact bugs to catch before your agent deploys.
               </p>
               <p className="text-text font-semibold">
-                The hard part now isn&apos;t typing syntax. It&apos;s knowing what prompt to give the agent, what architectural constraints to enforce, and catching the subtle security or gas trap before it hits mainnet.
+                I built this so fellow developers have one clear, honest path — without piecing together broken tutorials or fighting AI-generated contracts blind.
               </p>
             </div>
           </motion.div>
