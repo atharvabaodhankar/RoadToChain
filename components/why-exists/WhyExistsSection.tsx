@@ -3,104 +3,162 @@
 import React from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { motion } from "framer-motion";
-import { ArrowRight } from "lucide-react";
 
-const fadeUpVariant = {
-  hidden: { opacity: 0, y: 12 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1] as const },
+interface WhyExistsSectionProps {
+  isStandalonePage?: boolean;
+}
+
+const STORY_PILLARS = [
+  {
+    num: "01",
+    title: "Nobody explained the system.",
+    body: "Tutorials rushed into smart contracts and skipped how networks, wallets, RPCs, and gas actually work.",
   },
-};
+  {
+    num: "02",
+    title: "Nobody taught the expensive mistakes.",
+    body: "I learned them the hard way: breaking live apps, debugging mysterious failures, and wasting gas.",
+  },
+  {
+    num: "03",
+    title: "Nobody hand-codes every line now.",
+    body: "Builders ship with Cursor, Claude Code, Antigravity, and Kiro. Every lesson pairs a mental model with an AI-ready prompt and the bugs to catch before your agent deploys.",
+  },
+];
 
-export default function WhyExistsSection() {
+const SHIPPED_SYSTEMS = [
+  { name: "Socio3", href: "/architecture-autopsies" },
+  { name: "ProofChain", href: "/architecture-autopsies" },
+  { name: "ChainCure", href: "/architecture-autopsies" },
+  { name: "ZeroLeak", href: "/architecture-autopsies" },
+];
+
+export default function WhyExistsSection({
+  isStandalonePage = false,
+}: WhyExistsSectionProps) {
+  const HeadingTag = isStandalonePage ? "h1" : "h2";
+
   return (
-    <section className="relative border-b border-border px-6 py-24 sm:px-10 lg:px-16 bg-bg">
-      <div className="w-full max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16">
-        {/* Left Column: Founder Context */}
-        <div className="lg:col-span-4 flex flex-col items-start lg:sticky lg:top-[120px] lg:h-fit">
-          <div className="relative w-32 h-32 rounded-xl overflow-hidden border border-border bg-bg2 mb-6">
-            <Image
-              src="/images/pfp.png"
-              alt="Atharva Baodhankar"
-              fill
-              className="object-cover"
-              unoptimized
-            />
-          </div>
-          <h3 className="font-sans font-semibold text-base text-text">
-            Atharva Baodhankar
-          </h3>
-          <p className="font-sans text-sm text-muted mt-1">
-            Founder &amp; Builder
-          </p>
+    <section
+      className={`border-b border-border bg-bg text-text px-6 sm:px-10 lg:px-16 ${
+        isStandalonePage ? "pt-28 pb-20" : "py-20 sm:py-24"
+      }`}
+    >
+      <div className="mx-auto max-w-6xl space-y-20">
+        {/* Top Split: Editorial Headline + 4:5 Builder Portrait */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-end">
+          <div className="lg:col-span-7 space-y-8">
+            <p className="text-sm font-semibold text-accent">
+              About the builder
+            </p>
 
-          <div className="mt-6 pt-6 border-t border-border w-full space-y-1.5">
-            <span className="block font-sans text-xs font-semibold text-text">
-              Shipped systems
-            </span>
-            <p className="font-mono text-xs text-muted leading-relaxed">
-              Socio3 &middot; ProofChain &middot; ChainCure &middot; ZeroLeak
+            <HeadingTag className="font-display font-bold text-5xl sm:text-7xl lg:text-[84px] leading-[0.96] tracking-tight text-text">
+              I built the resource{" "}
+              <span className="text-accent">I wish I had.</span>
+            </HeadingTag>
+
+            <p className="text-lg sm:text-xl leading-relaxed text-muted max-w-xl">
+              When I started, nobody explained blockchain properly. I pieced it together from dozens of sources. Now it&apos;s in one place.
+            </p>
+
+            <div className="flex flex-wrap gap-4 pt-2">
+              <Link
+                href="/learn/track-0"
+                className="inline-flex items-center justify-center rounded-full bg-accent px-8 min-h-12 text-base font-semibold text-white hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+              >
+                Start Track 0
+              </Link>
+              <Link
+                href="/curriculum"
+                className="inline-flex items-center justify-center rounded-full border-2 border-text px-7 min-h-12 text-base font-semibold text-text hover:bg-bg2 active:scale-[0.98] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+              >
+                See the curriculum
+              </Link>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5">
+            <div className="relative w-full aspect-[4/5] max-w-sm lg:max-w-none rounded-2xl overflow-hidden border border-border bg-bg2">
+              <Image
+                src="/images/pfp.png"
+                alt="Atharva Baodhankar portrait"
+                fill
+                sizes="(max-width: 1024px) 100vw, 420px"
+                className="object-cover"
+                unoptimized
+              />
+            </div>
+            <p className="mt-5 font-display text-2xl font-bold tracking-tight text-text">
+              Atharva Baodhankar
+            </p>
+            <p className="mt-1 text-base text-muted">
+              Founder and builder
             </p>
           </div>
         </div>
 
-        {/* Right Column: Editorial Story */}
-        <div className="lg:col-span-8 space-y-10 lg:pl-4 max-w-2xl">
-          <motion.div
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true, margin: "-80px" }}
-            variants={fadeUpVariant}
-            className="space-y-6"
-          >
-            <h2 className="font-serif font-light text-3xl sm:text-4xl tracking-tight text-text leading-[1.15]">
-              I built the resource I wish I had.
-            </h2>
-
-            <div className="font-sans text-base leading-relaxed text-muted space-y-5 max-w-prose">
-              <p>
-                When I started, there wasn&apos;t a single YouTube video or website that explained blockchain properly. Scattered tutorials rushed straight into writing smart contracts while completely skipping how distributed networks, wallets, RPCs, and gas actually work under the hood — so I had to piece it all together across dozens of sources and put it into one place here.
+        {/* 3 Numbered Pillars */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-10 lg:gap-12">
+          {STORY_PILLARS.map((pillar) => (
+            <div
+              key={pillar.num}
+              className="border-t-[3px] border-text pt-6 space-y-4"
+            >
+              <p className="font-mono text-sm font-semibold text-accent tabular-nums">
+                {pillar.num}
               </p>
-              <p>
-                Nobody taught the common, expensive mistakes almost every developer makes starting out. I had to learn those lessons the hard way — by breaking live apps, debugging mysterious failures, and wasting gas.
-              </p>
-              <p>
-                And today nobody codes every contract line by hand anymore — builders ship with AI coding agents like Cursor, Claude Code, Antigravity, and Kiro. So RoadToChain adapts to that reality too: pairing clear systems mental models with AI-ready prompts and the exact bugs to catch before your agent deploys.
-              </p>
-              <p className="text-text font-semibold">
-                I built this so fellow developers have one clear, honest path — without piecing together broken tutorials or fighting AI-generated contracts blind.
+              <h3 className="font-display text-2xl sm:text-[28px] font-semibold leading-[1.15] tracking-tight text-text">
+                {pillar.title}
+              </h3>
+              <p className="text-base leading-relaxed text-muted">
+                {pillar.body}
               </p>
             </div>
-          </motion.div>
+          ))}
+        </div>
 
-          <motion.div
-            initial="hidden"
-            whileInView="visible"
-            viewport={{ once: true }}
-            variants={fadeUpVariant}
-            className="pt-6 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          >
-            <div className="space-y-1">
-              <p className="font-sans font-semibold text-sm text-text">
-                Start with real systems intuition
-              </p>
-              <p className="font-sans text-sm text-muted">
+        {/* Big Manifesto Line */}
+        <p className="font-display text-3xl sm:text-4xl lg:text-[48px] font-bold leading-[1.1] tracking-tight text-text max-w-5xl">
+          One clear, honest path, without piecing together broken tutorials or fighting AI-generated contracts blind.
+        </p>
+
+        {/* Shipped Systems Bar */}
+        <div className="space-y-5">
+          <p className="text-sm font-semibold text-muted">
+            Shipped systems
+          </p>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+            {SHIPPED_SYSTEMS.map((sys) => (
+              <Link
+                key={sys.name}
+                href={sys.href}
+                className="border-t border-text pt-4 font-display text-2xl sm:text-3xl font-bold tracking-tight text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg"
+              >
+                {sys.name}
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        {/* Standalone Closing Banner on /about */}
+        {isStandalonePage && (
+          <div className="rounded-2xl bg-text text-bg p-8 sm:p-14 flex flex-col sm:flex-row sm:items-center justify-between gap-8">
+            <div className="space-y-3 max-w-xl">
+              <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-semibold leading-[1.06] tracking-tight">
+                Start with real systems intuition.
+              </h2>
+              <p className="text-base sm:text-lg opacity-80 leading-relaxed">
                 Open Track 0 to see where funds, keys, and state actually live.
               </p>
             </div>
-
             <Link
               href="/learn/track-0"
-              className="group inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-accent hover:opacity-80 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg rounded-xl"
+              className="inline-flex items-center justify-center rounded-full bg-accent px-8 min-h-14 text-base sm:text-lg font-semibold text-white hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent shrink-0"
             >
-              <span>Start Track 0</span>
-              <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
+              Start Track 0
             </Link>
-          </motion.div>
-        </div>
+          </div>
+        )}
       </div>
     </section>
   );
