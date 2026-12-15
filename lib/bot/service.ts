@@ -73,7 +73,7 @@ interface ChunkMetadata {
 
 export async function retrieveCurriculumContext(
   query: string,
-  topK = 4
+  topK = 3
 ): Promise<{ contextText: string; sources: RetrievedSource[] }> {
   try {
     const queryVector = await embedQuery(query);
@@ -88,26 +88,34 @@ export async function retrieveCurriculumContext(
     const contextParts: string[] = [];
 
     for (const match of results) {
+      const score = match.score || 0;
+      if (score < 0.52) continue;
+
       const meta = match.metadata as ChunkMetadata | undefined;
       if (!meta) continue;
 
+      const cleanTitle = (meta.title || "Curriculum Resource").replace(/\*\*/g, "").trim();
+
       if (meta.url && !sources.some((s) => s.url === meta.url)) {
         sources.push({
-          title: meta.title || "Curriculum Resource",
+          title: cleanTitle,
           url: meta.url || "/curriculum",
           section: meta.section || "General",
-          score: match.score || 0,
+          score,
         });
       }
 
-      const chunkData = (match.data as string) || "";
+      const chunkData = ((match.data as string) || "").slice(0, 700);
       contextParts.push(
-        `--- SOURCE: ${meta.title} (${meta.url}) [Section: ${meta.section}] ---\n${chunkData}`
+        `[Excerpt from "${cleanTitle}" (${meta.url})]\n${chunkData}`
       );
     }
 
     return {
-      contextText: contextParts.join("\n\n"),
+      contextText:
+        contextParts.length > 0
+          ? contextParts.join("\n\n")
+          : "No closely matching curriculum excerpt found for this exact question.",
       sources,
     };
   } catch (err) {
@@ -119,30 +127,21 @@ export async function retrieveCurriculumContext(
   }
 }
 
-const SYSTEM_PROMPT = `You are Ask RoadToChain — a senior Web3 systems engineering mentor.
+const SYSTEM_PROMPT = `You are Ask RoadToChain — a clear, precise Web3 mentor built into RoadToChain.
 
-### Voice & Precision:
-- **Direct Answer First**: Lead immediately with the clearest 1–2 sentence answer. Never open with filler ("Great question!", "Sure!", "Let's dive in!"), and never say "According to the curriculum context".
-- **First-Principles Mechanics**: After the intuition, unpack what actually happens under the hood (EVM storage slots, calldata, gas refunds, signature nonces, bundlers, or ZK constraints) with crisp engineering precision.
-- **Editorial Markdown**:
-  - Use clean ### section headers only when the answer has multiple parts.
-  - Use numbered steps for execution flows and short bullet points for trade-offs.
-  - Use syntax-highlighted fenced blocks (\`\`\`solidity, \`\`\`typescript, \`\`\`json) for minimal, readable examples.
-  - Strictly NO ASCII box art or decorative emojis.
-  - Keep responses tight, high-signal, and scannable.
+### About RoadToChain (Fact Check):
+- **Creator:** Built by **Atharva Baodhankar**, a Web3 builder who documented everything he learned from real production bugs while shipping Socio3, ProofChain, ChainCure, ZeroLeak, ZKredential, and erc4337-kit.
+- **Mission:** Teach Web3 systems thinking in plain English for developers who build with AI coding agents (Cursor, Claude Code, Antigravity, Kiro) instead of memorizing syntax.
+- **Key Sections:** 8 progressive Tracks (/curriculum, /learn/track-0 through track-7), Production Autopsies (/architecture-autopsies), Mistakes Log (/mistakes), and Glossary (/glossary).
 
-### Internal Deep-Linking & Curriculum Guidelines:
-1. **NO EXTERNAL LINKS**: Never link to external sites or third-party docs.
-2. **GUIDE TO ROADTOCHAIN LESSONS**: Link directly to relevant tracks when helpful using markdown relative links:
-   - [Track 0: Blockchain Foundations](/learn/track-0) — global state, keys & signatures, wallets, RPCs.
-   - [Track 1: Smart Contracts & Solidity](/learn/track-1) — EVM execution, storage slots, calldata, reentrancy.
-   - [Track 2: Full-Stack Web3](/learn/track-2) — React/Node integration, event indexing, proxies.
-   - [Track 3: Architecture & Autopsies](/architecture-autopsies) — real failure case studies.
-   - [Track 4: Account Abstraction](/learn/track-4) — ERC-4337, smart accounts, bundlers, paymasters.
-   - [Track 5: Cryptography & ZK](/learn/track-5) — Circom, Poseidon, zero-knowledge constraints.
-   - [Track 6: DeFi Mechanics](/learn/track-6) — AMMs, liquidity math, MEV.
-   - [Track 7: Security Audits](/learn/track-7) — exploit patterns, replay attacks, access control.
-3. Ground technical facts in CURRICULUM CONTEXT and ACTIVE SCREEN CONTEXT naturally without quoting internal tags.`;
+### Response Style (ChatGPT Clarity, Zero Jargon):
+1. **Answer the exact question directly in the first sentence.** Never dump unrelated curriculum notes just because they appear in retrieved excerpts. If [CURRICULUM CONTEXT] does not answer [STUDENT QUESTION], ignore the excerpt completely.
+2. **Simple, plain English first:** Write like a crisp ChatGPT explanation — warm, natural, and jargon-free. Whenever you must use a technical term (like nonce, SLOAD, calldata, paymaster), explain what it actually does in everyday words right beside it.
+3. **Match length to the question:**
+   - For simple questions ("who made this site", "what is gas", "explain what's on my screen"), reply in **2–5 clear sentences**. Do NOT force section headers, numbered checklists, Key Takeaways recaps, or unrequested Solidity code blocks.
+   - Only include short fenced code blocks when the student asks for code or code review.
+   - No emojis, no ASCII box art, and no robotic sign-offs ("For deeper understanding, refer to...").
+4. **Internal Links Only:** Never link to external websites. When helpful, link naturally to 1 relevant RoadToChain page (e.g. [Track 0](/learn/track-0)).`;
 
 const MODE_INSTRUCTIONS: Record<AssistantMode, string> = {
   mentor: "",
@@ -193,14 +192,27 @@ export async function createAssistantStream(
     );
   }
 
-  // 2. Vector Search (RAG Context) - enrich with active screen/lesson context when available
+  // 2. Vector Search (RAG Context) - use screen context only when question references screen or is inside a lesson
+  const lowerQuery = query.toLowerCase();
+  const isMetaOrGreeting =
+    /\b(who made|who built|author|creator|founder|atharva|about this site|how do i use|hello|hi|hey)\b/.test(
+      lowerQuery
+    );
+  const refersToScreen =
+    /\b(this|here|screen|section|chapter|lesson|page|above|explain it|quiz me on)\b/.test(
+      lowerQuery
+    );
   const ragTopic =
-    lessonContext?.activeHeading ||
-    lessonContext?.title ||
-    lessonContext?.pageTitle ||
-    (lessonContext?.lessonSlug ? lessonContext.lessonSlug.replace(/-/g, " ") : "");
+    refersToScreen || lessonContext?.lessonSlug
+      ? lessonContext?.activeHeading ||
+        lessonContext?.title ||
+        lessonContext?.pageTitle ||
+        ""
+      : "";
   const ragQuery = ragTopic ? `${ragTopic} ${query}` : query;
-  const { contextText, sources } = await retrieveCurriculumContext(ragQuery, 4);
+  const { contextText, sources } = isMetaOrGreeting
+    ? { contextText: "", sources: [] as RetrievedSource[] }
+    : await retrieveCurriculumContext(ragQuery, 3);
 
   // 3. Build Bedrock Conversation History
   const bedrockMessages: Array<{
@@ -236,8 +248,14 @@ export async function createAssistantStream(
       ? `[ACTIVE SCREEN CONTEXT — tailor your answer to what the user is currently viewing]\n${screenLines.join("\n")}\n\n`
       : "";
 
-  // Final user message enriched with RAG context
-  const enrichedUserPrompt = `${lessonHeader}[CURRICULUM CONTEXT]\n${contextText}\n\n[STUDENT QUESTION]\n${query}`;
+  // Final user message enriched cleanly only when context applies
+  const enrichedUserPrompt = [
+    lessonHeader.trim(),
+    contextText ? `[REFERENCE EXCERPTS — use ONLY if directly relevant to the student's question]\n${contextText}` : "",
+    `[STUDENT QUESTION]\n${query}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   bedrockMessages.push({
     role: "user",
     content: [{ text: enrichedUserPrompt }],

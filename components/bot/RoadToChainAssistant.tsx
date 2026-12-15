@@ -41,7 +41,7 @@ interface Message {
   error?: string;
 }
 
-const SESSION_STORAGE_KEY = "rtc_ask_thread_v1";
+const SESSION_STORAGE_KEY = "rtc_ask_thread_v2";
 const MAX_INPUT_CHARS = 1500;
 
 const STARTER_PROMPTS = [
@@ -281,7 +281,7 @@ function MarkdownContent({
                       );
                     }
 
-                    const numberedMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
+                    const numberedMatch = trimmed.match(/^(\d+\.)\s*(.*)$/);
                     if (numberedMatch) {
                       return (
                         <div key={lineIdx} className="flex items-start gap-2.5 pl-1">
@@ -819,22 +819,6 @@ export default function RoadToChainAssistant() {
 
                 return (
                   <article key={msg.id} className="space-y-3">
-                    {msg.sources && msg.sources.length > 0 && (
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {msg.sources.slice(0, 3).map((s, sIdx) => (
-                          <Link
-                            key={sIdx}
-                            href={s.url}
-                            onClick={() => setIsOpen(false)}
-                            className="inline-flex items-center gap-1 text-xs font-mono text-muted hover:text-text bg-bg2 border border-border px-2.5 py-1 rounded-xl transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                          >
-                            <span className="truncate max-w-[180px]">{s.title}</span>
-                            <ArrowUpRight className="w-3 h-3 shrink-0" />
-                          </Link>
-                        ))}
-                      </div>
-                    )}
-
                     {msg.error ? (
                       <div className="rounded-2xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/10 p-4 space-y-3">
                         <p className="text-sm text-rose-800 dark:text-rose-200 leading-relaxed">
@@ -857,37 +841,55 @@ export default function RoadToChainAssistant() {
                     ) : (
                       <div className="flex items-center gap-2.5 py-2 text-sm text-muted">
                         <span className="w-2 h-2 rounded-xl bg-accent animate-pulse motion-reduce:animate-none" />
-                        <span>Reading curriculum &amp; screen context...</span>
+                        <span>Thinking...</span>
                       </div>
                     )}
 
                     {!isStreamingThis && !msg.error && msg.content && (
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyMessage(msg)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono text-muted hover:text-text hover:bg-bg2 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
-                          aria-label="Copy response"
-                        >
-                          {copiedId === msg.id ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                          <span>{copiedId === msg.id ? "Copied" : "Copy"}</span>
-                        </button>
+                      <div className="space-y-2.5 pt-1">
+                        {msg.sources && msg.sources.length > 0 && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {msg.sources.slice(0, 3).map((s, sIdx) => (
+                              <Link
+                                key={sIdx}
+                                href={s.url}
+                                onClick={() => setIsOpen(false)}
+                                className="inline-flex items-center gap-1 text-xs font-mono text-muted hover:text-text bg-bg2 border border-border px-2.5 py-1 rounded-xl transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              >
+                                <span className="truncate max-w-[180px]">{s.title.replace(/\*\*/g, "")}</span>
+                                <ArrowUpRight className="w-3 h-3 shrink-0" />
+                              </Link>
+                            ))}
+                          </div>
+                        )}
 
-                        {isLastAssistant && (
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => handleRegenerate(idx)}
+                            onClick={() => handleCopyMessage(msg)}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono text-muted hover:text-text hover:bg-bg2 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
-                            aria-label="Regenerate response"
+                            aria-label="Copy response"
                           >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Retry</span>
+                            {copiedId === msg.id ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>{copiedId === msg.id ? "Copied" : "Copy"}</span>
                           </button>
-                        )}
+
+                          {isLastAssistant && (
+                            <button
+                              type="button"
+                              onClick={() => handleRegenerate(idx)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono text-muted hover:text-text hover:bg-bg2 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer"
+                              aria-label="Regenerate response"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Retry</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )}
                   </article>
