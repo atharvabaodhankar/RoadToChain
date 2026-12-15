@@ -6,60 +6,52 @@ import { ArrowRight } from "lucide-react";
 import FluxLines from "./FluxLines";
 import CardSwap, { Card } from "./CardSwap";
 
-// ─── Confusion Archive Data & Component ───────────────────────────────────────
 interface ConfusionCard {
   id: string;
-  shortLabel: string;
+  topic: string;
   question: string;
   assumption: string;
   reality: string;
-  concepts: string[];
 }
 
 const CONFUSION_CARDS: ConfusionCard[] = [
   {
     id: "01",
-    shortLabel: "NETWORK",
-    question: "Who runs blockchain?",
-    assumption: "Google has blockchain servers",
-    reality: "Distributed node network.",
-    concepts: ["Nodes", "Consensus"],
+    topic: "AI Code Gen",
+    question: "Can AI just vibe-code my smart contract?",
+    assumption: "If it compiles, it's safe to deploy.",
+    reality: "AI agents still ship reentrancy, missing nonces, and bad storage layouts.",
   },
   {
     id: "02",
-    shortLabel: "STORAGE",
-    question: "Where are coins stored?",
-    assumption: "Inside MetaMask",
-    reality: "Stored as blockchain state.",
-    concepts: ["Private Keys", "Ownership"],
+    topic: "Network",
+    question: "Who runs the blockchain?",
+    assumption: "Central servers owned by a company.",
+    reality: "Thousands of independent nodes verifying identical state.",
   },
   {
     id: "03",
-    shortLabel: "GAS COST",
-    question: "Why does failed transaction cost money?",
-    assumption: "It didn't work.",
-    reality: "Validators still executed computation.",
-    concepts: ["Gas Limit", "EVM Exec"],
+    topic: "Storage",
+    question: "Where are coins actually stored?",
+    assumption: "Inside my MetaMask extension.",
+    reality: "On-chain ledger mappings; wallets only store your signing keys.",
   },
   {
     id: "04",
-    shortLabel: "UX FAIL",
-    question: "Why Web3 onboarding sucks?",
-    assumption: "12-word seed phrase is standard UX",
-    reality: "Embedded account abstraction.",
-    concepts: ["ERC-4337", "UX"],
+    topic: "Gas Cost",
+    question: "Why does a reverted tx still charge gas?",
+    assumption: "Nothing changed, so it should be free.",
+    reality: "Validators executed the opcodes up to the revert point.",
   },
   {
     id: "05",
-    shortLabel: "HYBRID ARCH",
-    question: "Can blockchain replace backend?",
-    assumption: "Everything can be on-chain.",
-    reality: "Modern systems are hybrid.",
-    concepts: ["Limits", "Hybrid Arch"],
+    topic: "UX & Onboarding",
+    question: "Why do most Web3 apps lose 95% of users?",
+    assumption: "Everyone will write down 12 seed words.",
+    reality: "Embedded smart accounts and paymasters remove wallet friction.",
   },
 ];
 
-// ─── Main HeroSection ─────────────────────────────────────────────────────────
 export default function HeroSection() {
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [isDesktop, setIsDesktop] = useState(false);
@@ -67,8 +59,9 @@ export default function HeroSection() {
 
   useEffect(() => {
     const updateTheme = () => {
-      const isDark = document.documentElement.classList.contains("dark") || 
-                     document.documentElement.getAttribute("data-theme") === "dark";
+      const isDark =
+        document.documentElement.classList.contains("dark") ||
+        document.documentElement.getAttribute("data-theme") === "dark";
       setTheme(isDark ? "dark" : "light");
     };
 
@@ -82,9 +75,9 @@ export default function HeroSection() {
     window.addEventListener("resize", checkScreen);
 
     const observer = new MutationObserver(updateTheme);
-    observer.observe(document.documentElement, { 
-      attributes: true, 
-      attributeFilter: ["class", "data-theme"] 
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "data-theme"],
     });
 
     return () => {
@@ -95,16 +88,16 @@ export default function HeroSection() {
 
   return (
     <section
-      className="relative w-full flex items-center px-6 sm:px-10 lg:px-16 overflow-hidden"
+      className="relative w-full flex items-center px-6 sm:px-10 lg:px-16 overflow-hidden border-b border-border"
       style={{
-        minHeight: "88vh",
-        paddingTop: "7rem",
+        minHeight: "86vh",
+        paddingTop: "6.5rem",
         paddingBottom: "4rem",
       }}
     >
-      {/* WebGL FluxLines background on desktop; lightweight pure CSS radial glow on mobile */}
-      {isDesktop ? (
-        <div className="absolute inset-0 w-full h-full pointer-events-none z-0 select-none transition-opacity duration-300">
+      {/* WebGL FluxLines ambient canvas on desktop only */}
+      {isDesktop && (
+        <div className="absolute inset-0 w-full h-full pointer-events-none z-0 select-none">
           <FluxLines
             colors={
               theme === "dark"
@@ -116,184 +109,111 @@ export default function HeroSection() {
             rimWidth={0.16}
             lineWidth={1}
             flowDirection="down"
-            opacity={theme === "dark" ? 0.38 : 0.2}
+            opacity={theme === "dark" ? 0.36 : 0.18}
             mouseInteraction={true}
             clickSwirl={true}
             lightMode={theme === "light"}
           />
         </div>
-      ) : (
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 w-full h-full pointer-events-none z-0 select-none opacity-80"
-          style={{
-            background:
-              theme === "dark"
-                ? "radial-gradient(circle at 50% 28%, rgba(167, 139, 250, 0.14) 0%, transparent 65%)"
-                : "radial-gradient(circle at 50% 28%, rgba(109, 40, 217, 0.08) 0%, transparent 65%)",
-          }}
-        />
       )}
 
-      {/* Soft accent glow */}
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 pointer-events-none z-0"
-        style={{
-          background:
-            "radial-gradient(ellipse 60% 55% at 25% 55%, color-mix(in srgb, var(--accent) 5%, transparent), transparent)",
-        }}
-      />
-
-      {/* ── Content Grid ── */}
       <div className="relative z-10 w-full max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-        
-        {/* Left Column (Editorial Content) */}
+        {/* Left Column */}
         <div className="lg:col-span-6 flex flex-col justify-center">
-          {/* ── Headline ── */}
-          <h1 className="flex flex-col tracking-tight animate-none" style={{ lineHeight: 1.05 }}>
-
-            {/* Web3 */}
+          <h1 className="flex flex-col tracking-tight leading-[1.04]">
             <span
-              className="hero-reveal font-extrabold"
-              style={{ fontSize: "clamp(2.8rem, 6.2vw, 5.2rem)", color: "var(--text)" }}
+              className="hero-reveal font-bold text-text"
+              style={{ fontSize: "clamp(2.8rem, 6.2vw, 5.2rem)" }}
             >
               Web3
             </span>
 
-            {/* explained — premium editorial serif style */}
-            <span
-              className="hero-reveal hero-delay-1 font-serif font-light italic text-[40px] md:text-[72px] text-accent"
-              style={{
-                paddingLeft: "0.75rem",
-                lineHeight: 1.1,
-              }}
-            >
+            <span className="hero-reveal hero-delay-1 font-serif font-light italic text-[42px] md:text-[72px] text-accent pl-3 leading-[1.08]">
               explained
             </span>
 
-            {/* by someone who */}
             <span
-              className="hero-reveal hero-delay-2 font-light"
-              style={{
-                fontSize: "clamp(1.6rem, 3.5vw, 3.0rem)",
-                color: "var(--text-secondary)",
-                lineHeight: 1.1,
-              }}
+              className="hero-reveal hero-delay-2 font-light text-muted leading-[1.12]"
+              style={{ fontSize: "clamp(1.6rem, 3.4vw, 2.9rem)" }}
             >
               by someone who
             </span>
 
-            {/* recently got it. */}
             <span
-              className="hero-reveal hero-delay-3 font-black tracking-tight"
-              style={{
-                fontSize: "clamp(2.8rem, 6.8vw, 5.2rem)",
-                color: "var(--text)",
-                lineHeight: 1.05,
-                paddingBottom: "0.1em", /* prevent descender clip */
-              }}
+              className="hero-reveal hero-delay-3 font-bold tracking-tight text-text leading-[1.05] pb-1"
+              style={{ fontSize: "clamp(2.8rem, 6.6vw, 5.2rem)" }}
             >
-              recently{" "}
-              <span style={{ color: "var(--accent)" }}>got it.</span>
+              recently <span className="text-accent">got it.</span>
             </span>
           </h1>
 
-          {/* ── Subtext ── */}
-          <p
-            className="hero-reveal hero-delay-4 text-base leading-relaxed max-w-lg"
-            style={{
-              color: "var(--text-secondary)",
-              marginTop: "2rem",
-              paddingLeft: "1.25rem",
-              borderLeft: "1px solid var(--border2)",
-            }}
-          >
-            8 progressive engineering tracks. Over 40 deep-dive modules.
-            No superficial hand-waving. Every real system failure is fully documented.
+          <p className="hero-reveal hero-delay-4 mt-8 pl-5 border-l-2 border-border text-base sm:text-lg leading-relaxed text-muted max-w-xl">
+            Nobody hand-writes boilerplate anymore — you build with{" "}
+            <strong className="font-semibold text-text">Cursor</strong>,{" "}
+            <strong className="font-semibold text-text">Claude Code</strong>,{" "}
+            <strong className="font-semibold text-text">Antigravity</strong>, and{" "}
+            <strong className="font-semibold text-text">Kiro</strong>. Master the systems mental models, interactive failure labs, and audit checks so your agents ship safe architecture.
           </p>
 
-          {/* ── CTAs ── */}
-          <div
-            className="hero-reveal hero-delay-4 flex flex-col sm:flex-row gap-4"
-            style={{ marginTop: "2.5rem" }}
-          >
+          <div className="hero-reveal hero-delay-4 mt-10 flex flex-col sm:flex-row gap-4">
             <Link
               href="/learn/track-0"
-              className="group relative overflow-hidden inline-flex items-center gap-2 rounded-lg px-7 py-3.5 font-mono text-sm font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
-              style={{
-                backgroundColor: "var(--accent)",
-                boxShadow: "0 4px 20px color-mix(in srgb, var(--accent) 25%, transparent)",
-              }}
+              className="group inline-flex items-center justify-center gap-2 rounded-xl px-7 min-h-12 bg-accent text-white font-semibold text-sm hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             >
-              <span
-                className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-                style={{ backgroundColor: "rgba(0,0,0,0.15)" }}
-              />
-              <span className="relative flex items-center gap-2">
-                Begin Track 0 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </span>
+              <span>Begin Track 0</span>
+              <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
             </Link>
 
             <Link
               href="/curriculum"
-              className="inline-flex items-center justify-center gap-2 rounded-lg px-7 py-3.5 font-mono text-sm font-semibold transition-all duration-200 hover:-translate-y-0.5 hover:bg-bg3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
-              style={{
-                border: "1px solid var(--border2)",
-                color: "var(--text-secondary)",
-              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl px-7 min-h-12 border border-border bg-bg text-text font-semibold text-sm hover:border-border2 hover:bg-bg2 active:scale-[0.98] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             >
               Explore Curriculum
             </Link>
           </div>
         </div>
 
-        {/* Right Column (Confusion Archive Board - Only mounted on desktop >=1024px) */}
+        {/* Right Column (Desktop CardSwap) */}
         {isLg && (
           <div className="hidden lg:flex lg:col-span-6 relative w-full h-[380px] justify-center lg:justify-end items-center hero-reveal hero-delay-3 pr-10 xl:pr-14">
             <CardSwap
-              width={430}
-              height={190}
+              width={440}
+              height={210}
               cardDistance={20}
               verticalDistance={26}
               delay={3500}
               pauseOnHover={true}
             >
               {CONFUSION_CARDS.map((card) => (
-                <Card key={card.id} className="p-5 text-left select-none">
-                  {/* Card Header (Tab Area) */}
-                  <div className="flex items-center justify-between h-5">
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-[10px] font-bold text-accent dark:text-purple-400 tracking-wider">
-                        {card.id} {"//"} {card.shortLabel}
-                      </span>
-                    </div>
-                    <span className="inline-flex items-center gap-1 font-mono text-[9px] font-bold tracking-wider text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded border border-emerald-500/20">
-                      <span className="w-1 h-1 rounded-full bg-emerald-500 animate-pulse-dot" />
-                      SOLVED
+                <Card key={card.id} className="p-6 text-left select-none">
+                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-border">
+                    <span className="font-mono text-xs font-semibold text-accent tabular-nums">
+                      {card.id} &middot; {card.topic}
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-success">
+                      Verified
                     </span>
                   </div>
 
-                  {/* Card Content Details */}
-                  <div className="mt-3 border-t border-zinc-200 dark:border-white/10 pt-3">
-                    <h4 className="font-semibold text-sm tracking-tight text-zinc-900 dark:text-zinc-100 leading-tight mb-2">
+                  <div className="mt-3 space-y-3">
+                    <h4 className="font-sans text-base font-semibold tracking-tight text-text leading-snug">
                       {card.question}
                     </h4>
 
-                    <div className="grid grid-cols-2 gap-4 mt-2.5 pt-2.5 border-t border-zinc-200 dark:border-white/10">
+                    <div className="grid grid-cols-2 gap-4 pt-3 border-t border-border">
                       <div>
-                        <div className="font-mono text-[10px] font-bold tracking-wider text-rose-600 dark:text-rose-400 mb-1 uppercase">
-                          Mistaken Assumption
+                        <div className="text-xs font-semibold text-danger mb-1">
+                          Assumption
                         </div>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 italic leading-normal">
+                        <p className="text-xs text-muted leading-relaxed">
                           &ldquo;{card.assumption}&rdquo;
                         </p>
                       </div>
                       <div>
-                        <div className="font-mono text-[10px] font-bold tracking-wider text-emerald-600 dark:text-emerald-400 mb-1 uppercase">
+                        <div className="text-xs font-semibold text-success mb-1">
                           Reality
                         </div>
-                        <p className="text-xs text-zinc-800 dark:text-zinc-200 leading-normal font-medium">
+                        <p className="text-xs text-text leading-relaxed">
                           {card.reality}
                         </p>
                       </div>

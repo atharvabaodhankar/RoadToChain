@@ -11,91 +11,92 @@ const fadeUpVariant = {
   visible: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.6, ease: [0.16, 1, 0.3, 1] as const },
+    transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1] as const },
   },
 };
 
 export default function WhyExistsSection() {
   return (
-    <section className="relative border-b border-border/40 px-6 py-24 sm:px-10 lg:px-16 bg-bg overflow-hidden">
-      <div className="relative z-10 w-full max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-20">
-        
-        {/* Left Column: Minimal Sticky Portrait & Info */}
+    <section className="relative border-b border-border px-6 py-24 sm:px-10 lg:px-16 bg-bg">
+      <div className="w-full max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16">
+        {/* Left Column: Founder Context */}
         <div className="lg:col-span-4 flex flex-col items-start lg:sticky lg:top-[120px] lg:h-fit">
-          <div className="relative w-32 h-32 rounded-lg overflow-hidden border border-border bg-bg2 dark:bg-bg3 mb-6 shadow-sm">
+          <div className="relative w-32 h-32 rounded-xl overflow-hidden border border-border bg-bg2 mb-6">
             <Image
               src="/images/pfp.png"
-              alt="Atharva"
+              alt="Atharva Baodhankar"
               fill
               className="object-cover"
               unoptimized
             />
           </div>
-          <h3 className="font-sans font-medium text-[15px] text-text">
+          <h3 className="font-sans font-semibold text-base text-text">
             Atharva Baodhankar
           </h3>
-          <p className="font-sans text-[12px] text-muted mt-0.5">
-            Founder & Builder
+          <p className="font-sans text-sm text-muted mt-1">
+            Founder &amp; Builder
           </p>
-          
-          <div className="mt-6 pt-6 border-t border-border/30 w-full font-mono text-[11px] text-dim leading-relaxed">
-            <span className="block text-text/60 font-semibold mb-1">PROJECTS</span>
-            Socio3 · ProofChain · ChainCure · ZeroLeak
+
+          <div className="mt-6 pt-6 border-t border-border w-full space-y-1.5">
+            <span className="block font-sans text-xs font-semibold text-text">
+              Shipped systems
+            </span>
+            <p className="font-mono text-xs text-muted leading-relaxed">
+              Socio3 &middot; ProofChain &middot; ChainCure &middot; ZeroLeak
+            </p>
           </div>
         </div>
 
-        {/* Right Column: Editorial Copy */}
+        {/* Right Column: Editorial Story */}
         <div className="lg:col-span-8 space-y-10 lg:pl-4 max-w-2xl">
           <motion.div
             initial="hidden"
             whileInView="visible"
-            viewport={{ once: true, margin: "-100px" }}
+            viewport={{ once: true, margin: "-80px" }}
             variants={fadeUpVariant}
             className="space-y-6"
           >
-            <h2 className="font-serif font-light text-3xl sm:text-[38px] tracking-tight text-text leading-[1.15]">
+            <h2 className="font-serif font-light text-3xl sm:text-4xl tracking-tight text-text leading-[1.15]">
               I built the resource I wish I had.
             </h2>
 
-            <div className="font-sans text-[15px] leading-relaxed text-muted space-y-5">
+            <div className="font-sans text-base leading-relaxed text-muted space-y-5">
               <p>
-                When I started, there simply weren&apos;t any resources that explained blockchain properly. Outdated tutorials rushed directly into writing smart contracts, completely skipping the fundamental mechanics of how these distributed networks actually function under the hood.
+                When I started, old tutorials pushed you straight into memorizing Solidity syntax while skipping how nodes, RPCs, wallets, and gas actually behave in production.
               </p>
               <p>
-                Nobody taught the common, expensive mistakes that almost every developer makes starting out. I had to learn those lessons the hard way—by breaking things, debugging mysterious failures, and wasting gas.
+                And today the workflow has flipped completely: you aren&apos;t going to hand-write every contract line by line — your AI coding agent will write the boilerplate in seconds.
               </p>
-              <p className="text-text font-medium">
-                I built this because I want my fellow developers to have a clear, honest path to follow. You shouldn&apos;t have to waste your time copy-pasting random scripts just to build basic intuition.
+              <p className="text-text font-semibold">
+                The hard part now isn&apos;t typing syntax. It&apos;s knowing what prompt to give the agent, what architectural constraints to enforce, and catching the subtle security or gas trap before it hits mainnet.
               </p>
             </div>
           </motion.div>
 
-          {/* Minimal CTA */}
           <motion.div
             initial="hidden"
             whileInView="visible"
             viewport={{ once: true }}
             variants={fadeUpVariant}
-            className="pt-6 border-t border-border/30 flex items-center justify-between gap-6"
+            className="pt-6 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4"
           >
             <div className="space-y-1">
-              <p className="font-sans font-medium text-sm text-text">
-                Ready to build the foundation?
+              <p className="font-sans font-semibold text-sm text-text">
+                Start with real systems intuition
               </p>
-              <p className="font-sans text-[12px] text-dim">
-                Start with Track 0 to understand what a blockchain really is.
+              <p className="font-sans text-sm text-muted">
+                Open Track 0 to see where funds, keys, and state actually live.
               </p>
             </div>
-            
+
             <Link
               href="/learn/track-0"
-              className="group inline-flex items-center gap-1 font-mono text-[13px] font-semibold text-accent hover:text-accent/80 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg rounded"
+              className="group inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-accent hover:opacity-80 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg rounded-xl"
             >
-              Start Track 0
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
+              <span>Start Track 0</span>
+              <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
             </Link>
           </motion.div>
-
         </div>
       </div>
     </section>

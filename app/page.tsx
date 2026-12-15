@@ -1,190 +1,180 @@
 "use client";
 
-import { motion } from "framer-motion";
 import Link from "next/link";
-import { ArrowRight, Star, AlertTriangle, XCircle, CheckCircle } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { tracks } from "@/lib/curriculum";
 import HeroSection from "@/components/hero/HeroSection";
 import WhyExistsSection from "@/components/why-exists/WhyExistsSection";
-import TextLoop from "@/components/ui/TextLoop";
 
-const fadeUp = {
-  initial: { opacity: 1, y: 0 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.5, ease: "easeOut" as const },
-};
+const aiAdaptationPillars = [
+  {
+    num: "01",
+    title: "Understand the mechanics before you prompt",
+    desc: "Interactive labs let you break Merkle trees, corrupt full nodes, stall 2/3 validator finality, and watch hash links snap — so you understand the system before generating code.",
+  },
+  {
+    num: "02",
+    title: "Generate boilerplate with copy-ready agent specs",
+    desc: "Skip typing Solidity and wiring hooks by hand. Every chapter includes an AI-Native Shortcut prompt tuned for Cursor, Claude Code, Antigravity, and Kiro with pre-flight deploy checks.",
+  },
+  {
+    num: "03",
+    title: "Spot the production bugs agents still write",
+    desc: "AI assistants compile bugs cleanly — missing nonces, eth_getLogs polling loops, under-constrained Circom <-- lines. Our Spot-the-Bug labs and quizzes train your review eye.",
+  },
+];
 
-// ─── Problem-First Learning Steps ──────────────────────────────────────────
 const learningSteps = [
   {
     num: "01",
     title: "Problem First",
-    desc: "Every lesson starts with a real-world problem. Not a concept. Not a definition. A problem you might actually face.",
+    desc: "Every chapter starts with a concrete engineering failure — not a dictionary definition.",
   },
   {
     num: "02",
-    title: "Layman Explanation",
-    desc: "The analogy that makes it click — before you touch any code. If you can explain it in plain English, you understand it.",
+    title: "Plain Mental Model",
+    desc: "Clear analogies and live objects you manipulate directly before reading any implementation.",
   },
   {
     num: "03",
-    title: "Technical Deep Dive",
-    desc: "The actual engineering: EVM internals, contract storage, circuit constraints, bundler validation. No handwaving.",
+    title: "Technical Mechanics",
+    desc: "What actually happens across storage slots, signatures, RPC calls, bundlers, and ZK constraints.",
   },
   {
     num: "04",
-    title: "Production Reality",
-    desc: "How real production apps handle this. What breaks at scale. What costs too much. What the tutorials skip.",
+    title: "Mistakes I Made",
+    desc: "First-person post-mortems from shipping ZKredential, ChainCure, Socio3, and erc4337-kit.",
   },
   {
     num: "05",
-    title: "Reality Check",
-    desc: "Honest tradeoffs, mainnet deployment costs, limits of decentralized networks, and hard scalability truths.",
+    title: "AI-Native Shortcut",
+    desc: "A scoped prompt for your coding agent paired with exact security checks to run before deploy.",
   },
   {
     num: "06",
-    title: "Mistakes I Made",
-    desc: "First-person mistakes from shipping ZKredential, ChainCure, erc4337-kit. Not hidden — woven into every lesson.",
-  },
-  {
-    num: "07",
-    title: "Mini Challenge",
-    desc: "A small, hands-on, high-value practice challenge to consolidate knowledge and ensure you write working code.",
-  },
-  {
-    num: "08",
-    title: "Hero Project Integration",
-    desc: "Every concept feeds the track capstone project. You never wonder why you're learning something.",
+    title: "Checkpoint & Profile Radar",
+    desc: "Quick scenario checks flag weak topics automatically on your profile so gaps never compound.",
   },
 ];
 
-// ─── Top 6 Mistakes ─────────────────────────────────────────────────────────
 const topMistakes = [
   {
     title: "I thought MetaMask was the blockchain",
-    desc: "Asked 'is MetaMask down?' when a transaction failed. MetaMask is just a key manager. The blockchain runs independently on thousands of nodes.",
-    track: "Track 0 → Module 4",
+    desc: "Asked 'is MetaMask down?' when a transaction failed. MetaMask is a key manager — the state lives across thousands of nodes.",
+    track: "Track 0 · Module 4",
   },
   {
     title: "Stored full proposal text on-chain",
-    desc: "Every contract call cost massive gas. Some hit the block limit randomly. Blockchain is not a general-purpose database. Learned IPFS the hard way.",
-    track: "Track 1 → Module 1",
+    desc: "Contract calls got wildly expensive and hit block gas limits. Blockchains verify state; store bulky data off-chain on IPFS.",
+    track: "Track 1 · Module 1",
   },
   {
-    title: "Followed a YouTube ethers.js v5 tutorial",
-    desc: "Spent 4 hours debugging. getDefaultProvider gone. Contract constructor changed. Signer API changed. Always check the package version first.",
-    track: "Track 2 → Module 1",
+    title: "Let an AI agent ship deprecated ethers v5 code",
+    desc: "Spent hours fighting mismatched provider and signer APIs generated from stale training data. Always verify package versions and patterns.",
+    track: "Track 2 · Module 1",
   },
   {
     title: "Used SHA-256 inside a Circom circuit",
-    desc: "Constraint count exploded to 30,000+. Proof generation: 3 minutes. Switched to Poseidon. Constraints: 904. Proof time: 0.4 seconds. Nobody tells you this.",
-    track: "Track 5 → Module 2",
+    desc: "Constraints exploded past 30,000 and proofs took 3 minutes. Switching to Poseidon dropped ZKredential to 904 constraints and 0.4s.",
+    track: "Track 5 · Module 2",
   },
   {
     title: "Forgot nonces in signature verification",
-    desc: "Built a contract accepting signed messages for auth. Same signature could be replayed forever. Nonces are mandatory in any off-chain signing system.",
-    track: "Track 6 → Module 1",
+    desc: "An off-chain signature worked forever because nothing prevented replay. Always bind domain separators, chain IDs, and nonces.",
+    track: "Track 6 · Module 1",
   },
   {
     title: "Lost a hackathon to an ERC-4337 encoding bug",
-    desc: "UserOperation gas fields wrong. paymasterAndData encoding incorrect. 3 days debugging. Built erc4337-kit afterwards so nobody else wastes this time.",
-    track: "Track 4 → Module 1",
+    desc: "Wrong paymasterAndData gas fields burned 3 days of debugging. Built erc4337-kit afterward so builders ship gasless UX cleanly.",
+    track: "Track 4 · Module 1",
   },
 ];
 
-// ─── Stack Pills ─────────────────────────────────────────────────────────────
-const stackItems = [
-  { label: "Next.js 15", color: "#fafafa" },
-  { label: "viem", color: "#3b82f6" },
-  { label: "wagmi", color: "#14b8a6" },
-  { label: "Privy", color: "#7c3aed" },
-  { label: "Hardhat", color: "#f59e0b" },
-  { label: "Pimlico", color: "#ec4899" },
-  { label: "ethers.js v6", color: "#3b82f6" },
-  { label: "The Graph", color: "#6d28d9" },
-  { label: "IPFS + Pinata", color: "#06b6d4" },
-  { label: "Polygon Amoy", color: "#7c3aed" },
-  { label: "Base Mainnet", color: "#3b82f6" },
-  { label: "OpenZeppelin", color: "#4ade80" },
-  { label: "Circom + snarkjs", color: "#ec4899" },
-  { label: "ERC-4337", color: "#f97316" },
+const stackGroups = [
+  {
+    category: "Contracts & Cryptography",
+    items: "Solidity · Hardhat · OpenZeppelin · Circom · snarkjs",
+  },
+  {
+    category: "Frontend & Account Abstraction",
+    items: "Next.js · viem · wagmi · Privy · Pimlico · ERC-4337",
+  },
+  {
+    category: "Indexing, Deployment & Agents",
+    items: "The Graph · IPFS + Pinata · Base · Polygon Amoy · Cursor · Claude Code",
+  },
 ];
 
-// ─── Learning Path Nodes ──────────────────────────────────────────────────────
-const pathNodes = ["Learn", "Build", "Break", "Debug", "Improve", "Deploy"];
-
-// ─── HomePage ─────────────────────────────────────────────────────────────
-
 export default function HomePage() {
-
   return (
     <div className="min-h-screen bg-bg text-text overflow-x-hidden">
-      {/* ── Hero ────────────────────────────────────────────────── */}
       <HeroSection />
-
-      {/* ── Dynamic Text Ribbon (Hidden on Mobile) ───────────────── */}
-      <div className="hidden md:block relative py-0 overflow-hidden bg-transparent select-none">
-        <TextLoop
-          text="SOLIDITY ✦ SMART CONTRACTS ✦ EVM MEMORY ✦ ACCOUNT ABSTRACTION ✦ ZERO KNOWLEDGE ✦ PROOF OF STAKE ✦ GAS OPTIMIZATION ✦ WEB3 ARCHITECTURE"
-          shape="wave"
-          speed={80}
-          direction="forward"
-          separator="✦"
-          curviness={28}
-          fontSize={18}
-          fontWeight={800}
-          letterSpacing={3}
-          uppercase
-          color="#ffffff"
-          ribbon
-          ribbonColor="var(--accent)"
-          ribbonWidth={48}
-          viewBoxHeight={90}
-          pauseOnHover
-        />
-      </div>
 
       <WhyExistsSection />
 
-      {/* ── Problem-First Learning Flow ──────────────────────────── */}
-      <section className="border-b border-border px-4 pt-12 pb-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-4xl">
-          <motion.div
-            {...fadeUp}
-            viewport={{ once: true }}
-            whileInView={fadeUp.animate}
-            initial={fadeUp.initial}
-          >
-            <h2 className="text-3xl font-semibold tracking-[-0.02em]">
-              We learn by breaking things, not reading definitions
+      {/* ── AI-Native Adaptation Strategy ──────────────────────── */}
+      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-6xl space-y-12">
+          <div className="max-w-3xl space-y-3">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
+              Who writes boilerplate by hand anymore?
             </h2>
-            <p className="mt-2 text-sm text-muted max-w-lg">
-              Most Web3 tutorials start with dry concepts. We start with real problems. This is how engineers actually learn — from situations, not syntax.
+            <p className="text-base text-muted leading-relaxed">
+              Modern developers use AI coding agents from day one. Memorizing syntax templates is obsolete — knowing how to direct, constrain, and audit what your agent ships is the real skill.
             </p>
-          </motion.div>
+          </div>
 
-          <div className="mt-12 space-y-0">
-            {learningSteps.map((step, i) => (
-              <motion.div
-                key={step.num}
-                initial={false}
-                whileInView={{ opacity: 1, x: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.4, delay: i * 0.07, ease: "easeOut" }}
-                className="group flex gap-6 border-b border-border p-3 sm:p-3.5 transition-colors hover:bg-bg2"
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {aiAdaptationPillars.map((pillar) => (
+              <article
+                key={pillar.num}
+                className="rounded-2xl border border-border bg-bg p-6 space-y-4"
               >
-                <span className="font-mono text-base font-bold text-accent/40 group-hover:text-accent transition-colors">
+                <span className="block font-mono text-sm font-semibold text-accent tabular-nums">
+                  {pillar.num}
+                </span>
+                <h3 className="font-sans text-lg font-semibold tracking-tight text-text leading-snug">
+                  {pillar.title}
+                </h3>
+                <p className="text-sm text-muted leading-relaxed">
+                  {pillar.desc}
+                </p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ── Problem-First Learning Flow ──────────────────────────── */}
+      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-4xl space-y-10">
+          <div className="space-y-2">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
+              Built around how you actually ship with AI
+            </h2>
+            <p className="text-base text-muted max-w-2xl leading-relaxed">
+              Every chapter follows six tight beats so you gain mental models fast without drowning in textbook filler.
+            </p>
+          </div>
+
+          <div className="divide-y divide-border border-t border-b border-border">
+            {learningSteps.map((step) => (
+              <div
+                key={step.num}
+                className="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-6 py-5"
+              >
+                <span className="font-mono text-sm font-semibold text-accent tabular-nums shrink-0 w-10">
                   {step.num}
                 </span>
-                <div>
-                  <h3 className="font-sans text-sm font-semibold text-text">
+                <div className="space-y-1">
+                  <h3 className="font-sans text-base font-semibold text-text">
                     {step.title}
                   </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-muted">
+                  <p className="text-sm leading-relaxed text-muted">
                     {step.desc}
                   </p>
                 </div>
-              </motion.div>
+              </div>
             ))}
           </div>
         </div>
@@ -192,341 +182,203 @@ export default function HomePage() {
 
       {/* ── Tracks Overview ──────────────────────────────────────── */}
       <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">
-          <motion.div
-            whileInView={fadeUp.animate}
-            initial={fadeUp.initial}
-            viewport={{ once: true }}
-            transition={fadeUp.transition}
-          >
-            <h2 className="text-3xl font-semibold tracking-[-0.02em]">
-              8 tracks. Built from real shipped projects. Zero hype.
+        <div className="mx-auto max-w-7xl space-y-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
+              8 tracks from shipped production systems
             </h2>
-          </motion.div>
+            <Link
+              href="/curriculum"
+              className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-accent hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
+            >
+              <span>Full curriculum map</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
 
-          <div className="mt-10 grid gap-4 sm:grid-cols-2">
-            {tracks.map((track, i) => {
-              return (
-                <motion.div
-                  key={track.id}
-                  initial={false}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.45, delay: i * 0.06, ease: "easeOut" }}
-                  whileHover={{ y: -2 }}
-                  className="group relative flex flex-col gap-3 rounded-xl border border-border bg-bg2 p-5 transition-all duration-200 hover:border-border2 hover:bg-bg3"
-                >
-                  {/* Accent Bar */}
-                  <div
-                    className="absolute top-5 bottom-5 left-0 w-[1px]"
-                    style={{ backgroundColor: track.color }}
-                  />
-
-                  <div className="pl-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-semibold uppercase tracking-wider text-dim">
-                        {track.number}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {tracks.map((track) => (
+              <article
+                key={track.id}
+                className="rounded-2xl border border-border bg-bg p-6 flex flex-col justify-between gap-6"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold text-accent">
+                      Track {track.number}
+                    </span>
+                    {track.isSignature && (
+                      <span className="font-mono text-xs font-semibold text-text">
+                        Signature track
                       </span>
-                      {track.isSignature && (
-                        <span className="inline-flex items-center gap-1 rounded bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent border border-accent/30">
-                          <Star className="h-2.5 w-2.5 fill-accent" /> Signature
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="mt-2 font-sans text-base font-semibold tracking-tight text-text">
-                      {track.name}
-                    </h3>
-                    <p className="mt-1 text-xs text-muted line-clamp-2">
-                      {track.description}
-                    </p>
-
-                    {/* Tags */}
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {Array.from(new Set(track.modules.flatMap((m) => m.lessons.flatMap((l) => l.tags)))).slice(0, 4).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded bg-bg4 px-1.5 py-0.5 font-mono text-[10px] text-muted border border-border"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between border-t border-border/40 pt-3">
-                      <span className="font-mono text-[11px] text-dim">
-                        {track.moduleCount} modules · {track.lessonCount} lessons · {track.estimatedHours}h
-                      </span>
-                      <Link
-                        href={`/learn/${track.slug}`}
-                        className="inline-flex items-center gap-1 font-mono text-xs font-medium transition-colors hover:gap-1.5"
-                        style={{ color: track.color }}
-                      >
-                        Begin <ArrowRight className="h-3.5 w-3.5" />
-                      </Link>
-                    </div>
+                    )}
                   </div>
-                </motion.div>
-              );
-            })}
+                  <h3 className="font-sans text-xl font-semibold tracking-tight text-text">
+                    {track.name}
+                  </h3>
+                  <p className="text-sm text-muted leading-relaxed">
+                    {track.description}
+                  </p>
+                </div>
+
+                <div className="pt-4 border-t border-border flex items-center justify-between gap-4">
+                  <span className="font-mono text-xs text-muted tabular-nums">
+                    {track.moduleCount} modules &middot; {track.lessonCount} lessons &middot; {track.estimatedHours}h
+                  </span>
+                  <Link
+                    href={`/learn/${track.slug}`}
+                    className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
+                  >
+                    <span>Begin</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              </article>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* ── Code Block Section ────────────────────────────────────── */}
+      {/* ── Architectural Comparison (AI Prompt Target) ─────────── */}
       <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-4xl">
-          <motion.div
-            whileInView={fadeUp.animate}
-            initial={fadeUp.initial}
-            viewport={{ once: true }}
-            transition={fadeUp.transition}
-          >
-            <h2 className="text-3xl font-semibold tracking-[-0.02em]">
-              We don&apos;t teach syntax templates. We build systems.
+        <div className="mx-auto max-w-5xl space-y-8">
+          <div className="space-y-2">
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
+              Architecture decides what your AI builds
             </h2>
-          </motion.div>
+            <p className="text-base text-muted leading-relaxed max-w-2xl">
+              If you prompt an agent without modern account abstraction, it defaults to 2021 MetaMask popups that lose mobile users. Know the target pattern before you generate code.
+            </p>
+          </div>
 
-          <motion.div
-            whileInView={{ opacity: 1, y: 0 }}
-            initial={false}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-            className="dark mt-8 overflow-hidden rounded-xl border border-border bg-[#111113]"
-            data-theme="dark"
-          >
-            {/* Code Header */}
-            <div className="flex items-center justify-between border-b border-border bg-[#0d0d0e] px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded-full bg-[#ff5f57]" />
-                <span className="h-3 w-3 rounded-full bg-[#febc2e]" />
-                <span className="h-3 w-3 rounded-full bg-[#28c840]" />
-                <span className="ml-3 font-mono text-xs text-dim">SmartAccount.sol</span>
+          <div className="overflow-hidden rounded-2xl border border-border bg-bg2 grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border">
+            <div className="p-6 space-y-4">
+              <div className="text-sm font-semibold text-danger">
+                Legacy wallet pattern (what agents default to)
               </div>
-              <span className="font-mono text-[10px] text-dim uppercase border border-border bg-bg4 px-2 py-0.5 rounded">T4 · ERC-4337</span>
-            </div>
-
-            {/* Code Block */}
-            <div className="grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border">
-              {/* BAD Pattern */}
-              <div className="p-4">
-                <div className="mb-3 flex items-center gap-1.5">
-                  <XCircle className="h-4 w-4 text-red-400 shrink-0" />
-                  <span className="font-mono text-xs text-red-400 font-semibold">Traditional MetaMask Pattern</span>
-                </div>
-                <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-[#d4d4d8]">
-                  <code>{`// User must have MetaMask installed
-// User must buy gas tokens first
-// User must switch networks manually
-// Every tx shows a scary popup
+              <pre className="overflow-x-auto font-mono text-xs sm:text-sm leading-relaxed text-text">
+                <code>{`// Requires MetaMask browser extension
+// Fails on mobile webviews
+// User must buy native gas first
 
 const provider = new ethers.BrowserProvider(
-  window.ethereum  // undefined on mobile!
+  window.ethereum
 );
 const signer = await provider.getSigner();
-// ↑ triggers MetaMask popup
+await contract.connect(signer).vote(proposalId);`}</code>
+              </pre>
+            </div>
 
-await contract
-  .connect(signer)
-  .vote(proposalId);
-// ↑ another popup
-// ↑ user must wait 12–30 seconds
-// ↑ if they don't have MATIC, it fails`}</code>
-                </pre>
+            <div className="p-6 space-y-4">
+              <div className="text-sm font-semibold text-success">
+                ERC-4337 + embedded signer pattern (what we build)
               </div>
-
-              {/* GOOD Pattern */}
-              <div className="p-4">
-                <div className="mb-3 flex items-center gap-1.5">
-                  <CheckCircle className="h-4 w-4 text-emerald-400 shrink-0" />
-                  <span className="font-mono text-xs text-emerald-400 font-semibold">Modern ERC-4337 + Privy Pattern</span>
-                </div>
-                <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-[#d4d4d8]">
-                  <code>{`// User logs in with Google — that's it.
-// Embedded wallet created silently.
-// Gas sponsored by your paymaster.
-// Zero popups.
+              <pre className="overflow-x-auto font-mono text-xs sm:text-sm leading-relaxed text-text">
+                <code>{`// User signs in with Google -> signer ready
+// Gas sponsored via Pimlico Paymaster
+// Zero browser extension or seed phrase popups
 
 const { user } = usePrivy();
-// ↑ Google auth → wallet auto-created
-
-const userOp = await smartAccount
-  .sendTransaction({
-    to: contractAddress,
-    data: encodeFunctionData({
-      abi, functionName: 'vote',
-      args: [proposalId]
-    })
-  });
-// ↑ No MetaMask. No seed phrases.
-// ↑ No gas tokens. Works on mobile.
-// ↑ User never knows they have a wallet`}</code>
-                </pre>
-              </div>
+const userOp = await smartAccount.sendTransaction({
+  to: contractAddress,
+  data: encodeFunctionData({
+    abi, functionName: "vote", args: [proposalId],
+  }),
+});`}</code>
+              </pre>
             </div>
-          </motion.div>
+          </div>
         </div>
       </section>
 
       {/* ── Mistakes I Made ──────────────────────────────────────── */}
       <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">
-          <motion.div
-            whileInView={fadeUp.animate}
-            initial={fadeUp.initial}
-            viewport={{ once: true }}
-            transition={fadeUp.transition}
-          >
-            <h2 className="text-3xl font-semibold tracking-[-0.02em]">
-              The things nobody tells you
-            </h2>
-            <p className="mt-2 text-sm text-muted">
-              Not in a separate section. Woven into every lesson as first-class content.
-            </p>
-          </motion.div>
-
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {topMistakes.map((m, i) => (
-              <motion.div
-                key={i}
-                initial={false}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.4, delay: i * 0.07 }}
-                className="relative rounded-xl border border-border bg-bg2 p-5 transition-colors hover:bg-bg3 border-l"
-                style={{ borderLeftColor: "#f97316" }}
-              >
-                <div className="flex items-start gap-2 mb-2">
-                  <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
-                  <h3 className="font-sans text-sm font-semibold tracking-tight text-text leading-snug">
-                    {m.title}
-                  </h3>
-                </div>
-                <p className="text-xs leading-relaxed text-muted pl-6">
-                  {m.desc}
-                </p>
-                <div className="mt-3 pl-6">
-                  <span className="font-mono text-[10px] text-dim">{m.track}</span>
-                </div>
-              </motion.div>
-            ))}
-          </div>
-
-          <div className="mt-8 text-center">
+        <div className="mx-auto max-w-7xl space-y-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-2">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
+                The things nobody tells you
+              </h2>
+              <p className="text-base text-muted">
+                Real failure modes woven into lessons — not hidden in disclaimers.
+              </p>
+            </div>
             <Link
               href="/mistakes"
-              className="inline-flex items-center gap-1.5 font-mono text-xs text-muted transition-colors hover:text-text"
+              className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-muted hover:text-text transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
             >
-              See all mistakes <ArrowRight className="h-3.5 w-3.5" />
+              <span>See all mistakes</span>
+              <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
-        </div>
-      </section>
 
-      {/* ── Learning Path ──────────────────────────────────────────── */}
-      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-4xl">
-          <motion.div
-            whileInView={fadeUp.animate}
-            initial={fadeUp.initial}
-            viewport={{ once: true }}
-            transition={fadeUp.transition}
-          >
-            <h2 className="text-3xl font-semibold tracking-[-0.02em]">
-              Learn → Build → Deploy
-            </h2>
-          </motion.div>
-
-          <div className="mt-10 flex flex-wrap items-center justify-center gap-0">
-            {pathNodes.map((node, i) => (
-              <div key={node} className="flex items-center">
-                <motion.div
-                  initial={false}
-                  whileInView={{ opacity: 1, scale: 1 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.35, delay: i * 0.1 }}
-                  className={`rounded-full px-4 py-2 font-mono text-xs font-semibold transition-all ${
-                    i === 0 || i === pathNodes.length - 1
-                      ? "bg-accent/20 text-accent border border-accent/40 shadow-sm shadow-accent/10"
-                      : "bg-bg2 border border-border text-muted"
-                  }`}
-                >
-                  {node}
-                </motion.div>
-                {i < pathNodes.length - 1 && (
-                  <div className="mx-2 h-px w-6 bg-border" />
-                )}
-              </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {topMistakes.map((m) => (
+              <article
+                key={m.title}
+                className="rounded-2xl border border-border bg-bg p-6 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <h3 className="font-sans text-base font-semibold tracking-tight text-text leading-snug">
+                    {m.title}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-muted">
+                    {m.desc}
+                  </p>
+                </div>
+                <span className="font-mono text-xs text-muted pt-3 border-t border-border">
+                  {m.track}
+                </span>
+              </article>
             ))}
           </div>
         </div>
       </section>
 
-      {/* ── Stack Pills ────────────────────────────────────────────── */}
+      {/* ── Production Stack ────────────────────────────────────── */}
       <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-4xl">
-          <motion.div
-            whileInView={fadeUp.animate}
-            initial={fadeUp.initial}
-            viewport={{ once: true }}
-            transition={fadeUp.transition}
-          >
-            <h2 className="text-3xl font-semibold tracking-[-0.02em]">
-              A realistic stack. No useless tech.
-            </h2>
-          </motion.div>
+        <div className="mx-auto max-w-5xl space-y-8">
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
+            A realistic stack built for modern AI workflows
+          </h2>
 
-          <div className="mt-8 flex flex-wrap gap-2">
-            {stackItems.map((item, i) => (
-              <motion.span
-                key={item.label}
-                initial={false}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.3, delay: i * 0.04 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg2 px-3 py-1.5 font-mono text-xs text-muted hover:border-border2 hover:text-text transition-colors"
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {stackGroups.map((group) => (
+              <div
+                key={group.category}
+                className="rounded-2xl border border-border bg-bg p-6 space-y-2"
               >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: item.color }}
-                />
-                {item.label}
-              </motion.span>
+                <h3 className="font-sans text-base font-semibold text-text">
+                  {group.category}
+                </h3>
+                <p className="font-mono text-xs sm:text-sm text-muted leading-relaxed">
+                  {group.items}
+                </p>
+              </div>
             ))}
           </div>
         </div>
       </section>
 
       {/* ── CTA Footer Section ──────────────────────────────────────── */}
-      <section className="relative px-4 py-24 sm:px-6 lg:px-8 overflow-hidden">
-        {/* Glow line on top */}
-        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-accent/50 to-transparent" />
-
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="h-[300px] w-[500px] rounded-full bg-accent/5 blur-[100px]" />
-        </div>
-
-        <motion.div
-          whileInView={{ opacity: 1, y: 0 }}
-          initial={false}
-          viewport={{ once: true }}
-          transition={{ duration: 0.6 }}
-          className="relative mx-auto max-w-2xl text-center"
-        >
-          <h2 className="text-3xl font-semibold tracking-[-0.02em] sm:text-4xl">
+      <section className="px-4 py-24 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-2xl space-y-6">
+          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
             Start where it actually makes sense.
           </h2>
-          <p className="mt-4 text-sm text-muted">
-            Track 0. No wallets. No setup. Just open it and read.
+          <p className="text-base text-muted leading-relaxed">
+            Track 0 takes 15 minutes. No wallets, no setup — build real systems judgment before you send your next prompt.
           </p>
-          <div className="mt-8">
+          <div>
             <Link
               href="/learn/track-0"
-              className="inline-flex items-center gap-2 rounded-[8px] bg-accent px-6 py-3 font-mono text-sm font-semibold text-white shadow-lg shadow-accent/20 transition-all hover:bg-accent2 hover:shadow-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+              className="group inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-7 min-h-12 font-semibold text-sm text-white hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             >
-              Begin Track 0 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              <span>Begin Track 0</span>
+              <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
             </Link>
           </div>
-        </motion.div>
+        </div>
       </section>
     </div>
   );
