@@ -5,6 +5,7 @@ import { ArrowRight } from "lucide-react";
 import { tracks } from "@/lib/curriculum";
 import HeroSection from "@/components/hero/HeroSection";
 import WhyExistsSection from "@/components/why-exists/WhyExistsSection";
+import TextLoop from "@/components/ui/TextLoop";
 
 const aiAdaptationPillars = [
   {
@@ -110,6 +111,28 @@ export default function HomePage() {
     <div className="min-h-screen bg-bg text-text overflow-x-hidden">
       <HeroSection />
 
+      {/* ── Dynamic Text Ribbon (Hidden on Mobile) ───────────────── */}
+      <div className="hidden md:block relative py-0 overflow-hidden bg-transparent select-none">
+        <TextLoop
+          text="SOLIDITY ✦ SMART CONTRACTS ✦ EVM MEMORY ✦ ACCOUNT ABSTRACTION ✦ ZERO KNOWLEDGE ✦ PROOF OF STAKE ✦ GAS OPTIMIZATION ✦ WEB3 ARCHITECTURE"
+          shape="wave"
+          speed={80}
+          direction="forward"
+          separator="✦"
+          curviness={28}
+          fontSize={18}
+          fontWeight={800}
+          letterSpacing={3}
+          uppercase
+          color="#ffffff"
+          ribbon
+          ribbonColor="var(--accent)"
+          ribbonWidth={48}
+          viewBoxHeight={90}
+          pauseOnHover
+        />
+      </div>
+
       <WhyExistsSection />
 
       {/* ── AI-Native Adaptation Strategy ──────────────────────── */}
@@ -120,7 +143,7 @@ export default function HomePage() {
               Who writes boilerplate by hand anymore?
             </h2>
             <p className="text-base text-muted leading-relaxed">
-              Modern developers use AI coding agents from day one. Memorizing syntax templates is obsolete — knowing how to direct, constrain, and audit what your agent ships is the real skill.
+              Today&apos;s developers use AI coding agents from day one. Memorizing syntax templates is obsolete — knowing how to direct, constrain, and audit what your agent ships is the real skill.
             </p>
           </div>
 
@@ -239,58 +262,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Architectural Comparison (AI Prompt Target) ─────────── */}
-      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-5xl space-y-8">
-          <div className="space-y-2">
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
-              Architecture decides what your AI builds
-            </h2>
-            <p className="text-base text-muted leading-relaxed max-w-2xl">
-              If you prompt an agent without modern account abstraction, it defaults to 2021 MetaMask popups that lose mobile users. Know the target pattern before you generate code.
-            </p>
-          </div>
-
-          <div className="overflow-hidden rounded-2xl border border-border bg-bg2 grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border">
-            <div className="p-6 space-y-4">
-              <div className="text-sm font-semibold text-danger">
-                Legacy wallet pattern (what agents default to)
-              </div>
-              <pre className="overflow-x-auto font-mono text-xs sm:text-sm leading-relaxed text-text">
-                <code>{`// Requires MetaMask browser extension
-// Fails on mobile webviews
-// User must buy native gas first
-
-const provider = new ethers.BrowserProvider(
-  window.ethereum
-);
-const signer = await provider.getSigner();
-await contract.connect(signer).vote(proposalId);`}</code>
-              </pre>
-            </div>
-
-            <div className="p-6 space-y-4">
-              <div className="text-sm font-semibold text-success">
-                ERC-4337 + embedded signer pattern (what we build)
-              </div>
-              <pre className="overflow-x-auto font-mono text-xs sm:text-sm leading-relaxed text-text">
-                <code>{`// User signs in with Google -> signer ready
-// Gas sponsored via Pimlico Paymaster
-// Zero browser extension or seed phrase popups
-
-const { user } = usePrivy();
-const userOp = await smartAccount.sendTransaction({
-  to: contractAddress,
-  data: encodeFunctionData({
-    abi, functionName: "vote", args: [proposalId],
-  }),
-});`}</code>
-              </pre>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* ── Mistakes I Made ──────────────────────────────────────── */}
       <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl space-y-10">
@@ -339,7 +310,7 @@ const userOp = await smartAccount.sendTransaction({
       <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-5xl space-y-8">
           <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
-            A realistic stack built for modern AI workflows
+            A realistic stack tested across shipped AI workflows
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

@@ -88,7 +88,7 @@ export default function HeroSection() {
 
   return (
     <section
-      className="relative w-full flex items-center px-6 sm:px-10 lg:px-16 overflow-hidden border-b border-border"
+      className="relative w-full flex items-center px-6 sm:px-10 lg:px-16 overflow-hidden"
       style={{
         minHeight: "86vh",
         paddingTop: "6.5rem",
