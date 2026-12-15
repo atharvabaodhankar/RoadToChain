@@ -2,12 +2,11 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ArrowLeft } from "lucide-react";
 import FluxLines from "./FluxLines";
-import CardSwap, { Card } from "./CardSwap";
+import { tracks } from "@/lib/curriculum";
 
 interface ConfusionCard {
-  id: string;
   topic: string;
   question: string;
   assumption: string;
@@ -16,46 +15,45 @@ interface ConfusionCard {
 
 const CONFUSION_CARDS: ConfusionCard[] = [
   {
-    id: "01",
     topic: "AI Code Gen",
     question: "Can AI just vibe-code my smart contract?",
     assumption: "If it compiles, it's safe to deploy.",
     reality: "AI agents still ship reentrancy, missing nonces, and bad storage layouts.",
   },
   {
-    id: "02",
-    topic: "Network",
-    question: "Who runs the blockchain?",
-    assumption: "Central servers owned by a company.",
-    reality: "Thousands of independent nodes verifying identical state.",
+    topic: "UX & Onboarding",
+    question: "Why do most Web3 apps lose 95% of users?",
+    assumption: "Everyone will write down 12 seed words.",
+    reality: "Embedded smart accounts and paymasters remove wallet friction.",
   },
   {
-    id: "03",
     topic: "Storage",
     question: "Where are coins actually stored?",
     assumption: "Inside my MetaMask extension.",
     reality: "On-chain ledger mappings; wallets only store your signing keys.",
   },
   {
-    id: "04",
     topic: "Gas Cost",
     question: "Why does a reverted tx still charge gas?",
     assumption: "Nothing changed, so it should be free.",
     reality: "Validators executed the opcodes up to the revert point.",
   },
   {
-    id: "05",
-    topic: "UX & Onboarding",
-    question: "Why do most Web3 apps lose 95% of users?",
-    assumption: "Everyone will write down 12 seed words.",
-    reality: "Embedded smart accounts and paymasters remove wallet friction.",
+    topic: "Network",
+    question: "Who runs the blockchain?",
+    assumption: "Central servers owned by a company.",
+    reality: "Thousands of independent nodes verifying identical state.",
   },
 ];
 
 export default function HeroSection() {
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [isDesktop, setIsDesktop] = useState(false);
-  const [isLg, setIsLg] = useState(false);
+  const [cardIndex, setCardIndex] = useState(0);
+
+  const track0LessonCount = tracks[0]
+    ? tracks[0].modules.reduce((sum, m) => sum + m.lessons.length, 0)
+    : 22;
 
   useEffect(() => {
     const updateTheme = () => {
@@ -69,7 +67,6 @@ export default function HeroSection() {
 
     const checkScreen = () => {
       setIsDesktop(window.innerWidth >= 768);
-      setIsLg(window.innerWidth >= 1024);
     };
     checkScreen();
     window.addEventListener("resize", checkScreen);
@@ -86,16 +83,21 @@ export default function HeroSection() {
     };
   }, []);
 
+  const currentCard = CONFUSION_CARDS[cardIndex];
+  const nextCard = () => setCardIndex((i) => (i + 1) % CONFUSION_CARDS.length);
+  const prevCard = () =>
+    setCardIndex((i) => (i - 1 + CONFUSION_CARDS.length) % CONFUSION_CARDS.length);
+
   return (
     <section
       className="relative w-full flex items-center px-6 sm:px-10 lg:px-16 overflow-hidden"
       style={{
-        minHeight: "86vh",
+        minHeight: "84vh",
         paddingTop: "6.5rem",
         paddingBottom: "4rem",
       }}
     >
-      {/* WebGL FluxLines ambient canvas on desktop only */}
+      {/* Background effect preserved verbatim */}
       {isDesktop && (
         <div className="absolute inset-0 w-full h-full pointer-events-none z-0 select-none">
           <FluxLines
@@ -117,7 +119,7 @@ export default function HeroSection() {
         </div>
       )}
 
-      <div className="relative z-10 w-full max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
+      <div className="relative z-10 w-full max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
         {/* Left Column */}
         <div className="lg:col-span-6 flex flex-col justify-center">
           <h1 className="flex flex-col tracking-tight leading-[1.04]">
@@ -147,83 +149,99 @@ export default function HeroSection() {
             </span>
           </h1>
 
-          <p className="hero-reveal hero-delay-4 mt-8 pl-5 border-l-2 border-border text-base sm:text-lg leading-relaxed text-muted max-w-xl">
-            Nobody hand-writes boilerplate anymore — you build with{" "}
-            <strong className="font-semibold text-text">Cursor</strong>,{" "}
-            <strong className="font-semibold text-text">Claude Code</strong>,{" "}
-            <strong className="font-semibold text-text">Antigravity</strong>, and{" "}
-            <strong className="font-semibold text-text">Kiro</strong>. Master the systems mental models, interactive failure labs, and audit checks so your agents ship safe architecture.
+          <p className="hero-reveal hero-delay-2 mt-6 text-base sm:text-lg leading-relaxed text-muted max-w-md">
+            Mental models, failure labs, and audit checks so your AI agent ships safe architecture.
           </p>
 
-          <div className="hero-reveal hero-delay-4 mt-10 flex flex-col sm:flex-row gap-4">
+          <div className="hero-reveal hero-delay-3 mt-8 flex flex-wrap items-center gap-6">
             <Link
               href="/learn/track-0"
-              className="group inline-flex items-center justify-center gap-2 rounded-xl px-7 min-h-12 bg-accent text-white font-semibold text-sm hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+              className="group inline-flex items-center justify-center gap-2 rounded-xl px-8 min-h-13 bg-accent text-white font-semibold text-base hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             >
-              <span>Begin Track 0</span>
+              <span>Start Track 0</span>
               <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
             </Link>
 
             <Link
               href="/curriculum"
-              className="inline-flex items-center justify-center gap-2 rounded-xl px-7 min-h-12 border border-border bg-bg text-text font-semibold text-sm hover:border-border2 hover:bg-bg2 active:scale-[0.98] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+              className="group inline-flex items-center gap-2 text-base font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl py-2"
             >
-              Explore Curriculum
+              <span>Explore curriculum</span>
+              <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
             </Link>
+          </div>
+
+          <div className="hero-reveal hero-delay-4 mt-6 space-y-1 text-sm text-muted">
+            <p className="tabular-nums">
+              {track0LessonCount} lessons in Track 0, free to start.
+            </p>
+            <p>Works with Cursor, Claude Code, Antigravity, Kiro</p>
           </div>
         </div>
 
-        {/* Right Column (Desktop CardSwap) */}
-        {isLg && (
-          <div className="hidden lg:flex lg:col-span-6 relative w-full h-[380px] justify-center lg:justify-end items-center hero-reveal hero-delay-3 pr-10 xl:pr-14">
-            <CardSwap
-              width={440}
-              height={210}
-              cardDistance={20}
-              verticalDistance={26}
-              delay={3500}
-              pauseOnHover={true}
+        {/* Right Column: Flat Interactive Assumption vs Reality Card */}
+        <div className="lg:col-span-6 hero-reveal hero-delay-3">
+          <div className="rounded-2xl border border-border bg-bg p-6 sm:p-8 space-y-6">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-sm font-semibold text-accent">
+                {currentCard.topic}
+              </span>
+              <span className="text-sm text-muted tabular-nums">
+                {cardIndex + 1} / {CONFUSION_CARDS.length}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={nextCard}
+              aria-label={`Next misconception card: ${currentCard.question}`}
+              className="w-full text-left space-y-5 cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              {CONFUSION_CARDS.map((card) => (
-                <Card key={card.id} className="p-6 text-left select-none">
-                  <div className="flex items-center justify-between gap-3 pb-3 border-b border-border">
-                    <span className="font-mono text-xs font-semibold text-accent tabular-nums">
-                      {card.id} &middot; {card.topic}
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-success">
-                      Verified
-                    </span>
-                  </div>
+              <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-text leading-snug">
+                {currentCard.question}
+              </h2>
 
-                  <div className="mt-3 space-y-3">
-                    <h4 className="font-sans text-base font-semibold tracking-tight text-text leading-snug">
-                      {card.question}
-                    </h4>
-
-                    <div className="grid grid-cols-2 gap-4 pt-3 border-t border-border">
-                      <div>
-                        <div className="text-xs font-semibold text-danger mb-1">
-                          Assumption
-                        </div>
-                        <p className="text-xs text-muted leading-relaxed">
-                          &ldquo;{card.assumption}&rdquo;
-                        </p>
-                      </div>
-                      <div>
-                        <div className="text-xs font-semibold text-success mb-1">
-                          Reality
-                        </div>
-                        <p className="text-xs text-text leading-relaxed">
-                          {card.reality}
-                        </p>
-                      </div>
-                    </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-5 border-t border-border">
+                <div className="space-y-1.5">
+                  <div className="text-sm font-semibold text-danger">
+                    Assumption
                   </div>
-                </Card>
-              ))}
-            </CardSwap>
+                  <p className="text-sm text-muted leading-relaxed">
+                    &ldquo;{currentCard.assumption}&rdquo;
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="text-sm font-semibold text-success">
+                    Reality
+                  </div>
+                  <p className="text-sm text-text leading-relaxed">
+                    {currentCard.reality}
+                  </p>
+                </div>
+              </div>
+            </button>
+
+            <div className="pt-4 border-t border-border flex items-center justify-between gap-4">
+              <button
+                type="button"
+                onClick={prevCard}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-text active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl px-2 py-1 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Previous</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={nextCard}
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:opacity-80 active:scale-[0.98] disabled:opacity-45 disabled:pointer-events-none transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl px-2 py-1 cursor-pointer"
+              >
+                <span>Next card</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-        )}
+        </div>
       </div>
     </section>
   );
