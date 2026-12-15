@@ -1,329 +1,153 @@
-"use client";
-
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import { tracks } from "@/lib/curriculum";
+import {
+  LESSON_BEATS,
+  FEATURED_MISTAKES,
+  TRACK_ONE_LINERS,
+  COVERED_STACK,
+} from "@/lib/home-content";
 import HeroSection from "@/components/hero/HeroSection";
-import WhyExistsSection from "@/components/why-exists/WhyExistsSection";
-import TextLoop from "@/components/ui/TextLoop";
-
-const aiAdaptationPillars = [
-  {
-    num: "01",
-    title: "Understand the mechanics before you prompt",
-    desc: "Interactive labs let you break Merkle trees, corrupt full nodes, stall 2/3 validator finality, and watch hash links snap — so you understand the system before generating code.",
-  },
-  {
-    num: "02",
-    title: "Generate boilerplate with copy-ready agent specs",
-    desc: "Skip typing Solidity and wiring hooks by hand. Every chapter includes an AI-Native Shortcut prompt tuned for Cursor, Claude Code, Antigravity, and Kiro with pre-flight deploy checks.",
-  },
-  {
-    num: "03",
-    title: "Spot the production bugs agents still write",
-    desc: "AI assistants compile bugs cleanly — missing nonces, eth_getLogs polling loops, under-constrained Circom <-- lines. Our Spot-the-Bug labs and quizzes train your review eye.",
-  },
-];
-
-const learningSteps = [
-  {
-    num: "01",
-    title: "Problem First",
-    desc: "Every chapter starts with a concrete engineering failure — not a dictionary definition.",
-  },
-  {
-    num: "02",
-    title: "Plain Mental Model",
-    desc: "Clear analogies and live objects you manipulate directly before reading any implementation.",
-  },
-  {
-    num: "03",
-    title: "Technical Mechanics",
-    desc: "What actually happens across storage slots, signatures, RPC calls, bundlers, and ZK constraints.",
-  },
-  {
-    num: "04",
-    title: "Mistakes I Made",
-    desc: "First-person post-mortems from shipping ZKredential, ChainCure, Socio3, and erc4337-kit.",
-  },
-  {
-    num: "05",
-    title: "AI-Native Shortcut",
-    desc: "A scoped prompt for your coding agent paired with exact security checks to run before deploy.",
-  },
-  {
-    num: "06",
-    title: "Checkpoint & Profile Radar",
-    desc: "Quick scenario checks flag weak topics automatically on your profile so gaps never compound.",
-  },
-];
-
-const topMistakes = [
-  {
-    title: "I thought MetaMask was the blockchain",
-    desc: "Asked 'is MetaMask down?' when a transaction failed. MetaMask is a key manager — the state lives across thousands of nodes.",
-    track: "Track 0 · Module 4",
-  },
-  {
-    title: "Stored full proposal text on-chain",
-    desc: "Contract calls got wildly expensive and hit block gas limits. Blockchains verify state; store bulky data off-chain on IPFS.",
-    track: "Track 1 · Module 1",
-  },
-  {
-    title: "Let an AI agent ship deprecated ethers v5 code",
-    desc: "Spent hours fighting mismatched provider and signer APIs generated from stale training data. Always verify package versions and patterns.",
-    track: "Track 2 · Module 1",
-  },
-  {
-    title: "Used SHA-256 inside a Circom circuit",
-    desc: "Constraints exploded past 30,000 and proofs took 3 minutes. Switching to Poseidon dropped ZKredential to 904 constraints and 0.4s.",
-    track: "Track 5 · Module 2",
-  },
-  {
-    title: "Forgot nonces in signature verification",
-    desc: "An off-chain signature worked forever because nothing prevented replay. Always bind domain separators, chain IDs, and nonces.",
-    track: "Track 6 · Module 1",
-  },
-  {
-    title: "Lost a hackathon to an ERC-4337 encoding bug",
-    desc: "Wrong paymasterAndData gas fields burned 3 days of debugging. Built erc4337-kit afterward so builders ship gasless UX cleanly.",
-    track: "Track 4 · Module 1",
-  },
-];
-
-const stackGroups = [
-  {
-    category: "Contracts & Cryptography",
-    items: "Solidity · Hardhat · OpenZeppelin · Circom · snarkjs",
-  },
-  {
-    category: "Frontend & Account Abstraction",
-    items: "Next.js · viem · wagmi · Privy · Pimlico · ERC-4337",
-  },
-  {
-    category: "Indexing, Deployment & Agents",
-    items: "The Graph · IPFS + Pinata · Base · Polygon Amoy · Cursor · Claude Code",
-  },
-];
+import MerkleTreeInteractive from "@/components/diagrams/MerkleTreeInteractive";
 
 export default function HomePage() {
+  const trackRows = tracks.map((track) => {
+    const lessonCount = track.modules.reduce((sum, m) => sum + m.lessons.length, 0);
+    return {
+      ...track,
+      actualLessons: lessonCount,
+      actualModules: track.modules.length,
+      summary: TRACK_ONE_LINERS[track.slug] || track.tagline,
+    };
+  });
+
   return (
-    <div className="min-h-screen bg-bg text-text overflow-x-hidden">
+    <div className="min-h-screen bg-bg text-text">
+      {/* 1. Hero */}
       <HeroSection />
 
-      {/* ── Dynamic Text Ribbon (Hidden on Mobile) ───────────────── */}
-      <div className="hidden md:block relative py-0 overflow-hidden bg-transparent select-none">
-        <TextLoop
-          text="SOLIDITY ✦ SMART CONTRACTS ✦ EVM MEMORY ✦ ACCOUNT ABSTRACTION ✦ ZERO KNOWLEDGE ✦ PROOF OF STAKE ✦ GAS OPTIMIZATION ✦ WEB3 ARCHITECTURE"
-          shape="wave"
-          speed={80}
-          direction="forward"
-          separator="✦"
-          curviness={28}
-          fontSize={18}
-          fontWeight={800}
-          letterSpacing={3}
-          uppercase
-          color="#ffffff"
-          ribbon
-          ribbonColor="var(--accent)"
-          ribbonWidth={48}
-          viewBoxHeight={90}
-          pauseOnHover
-        />
-      </div>
-
-      <WhyExistsSection />
-
-      {/* ── AI-Native Adaptation Strategy ──────────────────────── */}
-      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-6xl space-y-12">
-          <div className="max-w-3xl space-y-3">
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
-              Who writes boilerplate by hand anymore?
-            </h2>
-            <p className="text-base text-muted leading-relaxed">
-              Today&apos;s developers use AI coding agents from day one. Memorizing syntax templates is obsolete — knowing how to direct, constrain, and audit what your agent ships is the real skill.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {aiAdaptationPillars.map((pillar) => (
-              <article
-                key={pillar.num}
-                className="rounded-2xl border border-border bg-bg p-6 space-y-4"
-              >
-                <span className="block font-mono text-sm font-semibold text-accent tabular-nums">
-                  {pillar.num}
-                </span>
-                <h3 className="font-sans text-lg font-semibold tracking-tight text-text leading-snug">
-                  {pillar.title}
-                </h3>
-                <p className="text-sm text-muted leading-relaxed">
-                  {pillar.desc}
-                </p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Problem-First Learning Flow ──────────────────────────── */}
-      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-4xl space-y-10">
+      {/* 2. Live Interactive Product Demo */}
+      <section className="border-t border-border px-4 py-16 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-5xl space-y-6">
           <div className="space-y-2">
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
-              Built around how you actually ship with AI
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-text">
+              Break a block. See what changes.
             </h2>
             <p className="text-base text-muted max-w-2xl leading-relaxed">
-              Every chapter follows six tight beats so you gain mental models fast without drowning in textbook filler.
+              Every lesson includes a live proof lab like this. Edit any transaction below to watch real SHA-256 hashes cascade to the root.
             </p>
           </div>
 
-          <div className="divide-y divide-border border-t border-b border-border">
-            {learningSteps.map((step) => (
-              <div
-                key={step.num}
-                className="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-6 py-5"
-              >
-                <span className="font-mono text-sm font-semibold text-accent tabular-nums shrink-0 w-10">
-                  {step.num}
-                </span>
-                <div className="space-y-1">
-                  <h3 className="font-sans text-base font-semibold text-text">
-                    {step.title}
-                  </h3>
-                  <p className="text-sm leading-relaxed text-muted">
-                    {step.desc}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
+          <MerkleTreeInteractive />
+
+          <p className="text-sm text-muted">
+            Topics inside: EVM memory, smart accounts, zero-knowledge circuits, gas optimization, and security audits.
+          </p>
         </div>
       </section>
 
-      {/* ── Tracks Overview ──────────────────────────────────────── */}
-      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl space-y-10">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
-              8 tracks from shipped production systems
-            </h2>
-            <Link
-              href="/curriculum"
-              className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-accent hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
-            >
-              <span>Full curriculum map</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            {tracks.map((track) => (
-              <article
-                key={track.id}
-                className="rounded-2xl border border-border bg-bg p-6 flex flex-col justify-between gap-6"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-accent">
-                      Track {track.number}
-                    </span>
-                    {track.isSignature && (
-                      <span className="font-mono text-xs font-semibold text-text">
-                        Signature track
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="font-sans text-xl font-semibold tracking-tight text-text">
-                    {track.name}
-                  </h3>
-                  <p className="text-sm text-muted leading-relaxed">
-                    {track.description}
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-border flex items-center justify-between gap-4">
-                  <span className="font-mono text-xs text-muted tabular-nums">
-                    {track.moduleCount} modules &middot; {track.lessonCount} lessons &middot; {track.estimatedHours}h
-                  </span>
-                  <Link
-                    href={`/learn/${track.slug}`}
-                    className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
-                  >
-                    <span>Begin</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Mistakes I Made ──────────────────────────────────────── */}
-      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl space-y-10">
+      {/* 3. Dark Showcase: Mistakes That Cost Me Days */}
+      <section className="bg-neutral-950 text-neutral-50 border-y border-neutral-800 px-4 py-20 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-6xl space-y-12">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-2">
-              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
-                The things nobody tells you
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                Mistakes that cost me days
               </h2>
-              <p className="text-base text-muted">
-                Real failure modes woven into lessons — not hidden in disclaimers.
+              <p className="text-base text-neutral-400">
+                Real failures from shipping live projects, documented inside every track.
               </p>
             </div>
             <Link
               href="/mistakes"
-              className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-muted hover:text-text transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-neutral-200 hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
             >
               <span>See all mistakes</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {topMistakes.map((m) => (
-              <article
-                key={m.title}
-                className="rounded-2xl border border-border bg-bg p-6 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-2">
-                  <h3 className="font-sans text-base font-semibold tracking-tight text-text leading-snug">
-                    {m.title}
-                  </h3>
-                  <p className="text-sm leading-relaxed text-muted">
-                    {m.desc}
-                  </p>
+          {/* Numeric Visual Callout */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end border-t border-neutral-800 pt-8">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="flex flex-wrap items-baseline gap-x-8 gap-y-2 font-mono font-bold tracking-tight tabular-nums">
+                <div>
+                  <span className="text-3xl sm:text-5xl text-danger tabular-nums">30,000</span>
+                  <span className="text-2xl sm:text-4xl text-neutral-500 mx-2">&rarr;</span>
+                  <span className="text-3xl sm:text-5xl text-success tabular-nums">904</span>
+                  <span className="block text-xs text-neutral-400 mt-1">
+                    R1CS circuit constraints
+                  </span>
                 </div>
-                <span className="font-mono text-xs text-muted pt-3 border-t border-border">
-                  {m.track}
+                <div>
+                  <span className="text-3xl sm:text-5xl text-danger tabular-nums">3 min</span>
+                  <span className="text-2xl sm:text-4xl text-neutral-500 mx-2">&rarr;</span>
+                  <span className="text-3xl sm:text-5xl text-success tabular-nums">0.4s</span>
+                  <span className="block text-xs text-neutral-400 mt-1">
+                    browser proof time
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="lg:col-span-5 space-y-2">
+              <h3 className="font-display text-xl font-semibold text-white">
+                I used SHA-256 inside a Circom circuit.
+              </h3>
+              <p className="text-sm text-neutral-400 leading-relaxed">
+                ZKredential proofs stalled for minutes in the browser until I swapped SHA-256 for Poseidon. Nobody mentions circuit-friendly hashing in intro tutorials.
+              </p>
+              <span className="block font-mono text-xs text-neutral-500">
+                Track 5 · Module 2
+              </span>
+            </div>
+          </div>
+
+          {/* Three Plain Columns */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 border-t border-neutral-800 pt-8">
+            {FEATURED_MISTAKES.map((item) => (
+              <div key={item.title} className="space-y-2">
+                <h3 className="font-sans text-base font-semibold text-white">
+                  {item.title}
+                </h3>
+                <p className="text-sm text-neutral-400 leading-relaxed">
+                  {item.detail}
+                </p>
+                <span className="block font-mono text-xs text-neutral-500 pt-1">
+                  {item.location}
                 </span>
-              </article>
+              </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* ── Production Stack ────────────────────────────────────── */}
+      {/* 4. Merged 4-Step How a Lesson Works */}
       <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-5xl space-y-8">
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
-            A realistic stack tested across shipped AI workflows
-          </h2>
+        <div className="mx-auto max-w-6xl space-y-12">
+          <div className="space-y-2 max-w-2xl">
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-text">
+              How every lesson works
+            </h2>
+            <p className="text-base text-muted leading-relaxed">
+              Built for developers who prompt AI agents instead of typing boilerplate by hand.
+            </p>
+          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {stackGroups.map((group) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+            {LESSON_BEATS.map((beat) => (
               <div
-                key={group.category}
-                className="rounded-2xl border border-border bg-bg p-6 space-y-2"
+                key={beat.num}
+                className="border-t-2 border-text pt-4 space-y-2"
               >
-                <h3 className="font-sans text-base font-semibold text-text">
-                  {group.category}
+                <span className="block font-mono text-sm font-semibold text-accent tabular-nums">
+                  {beat.num}
+                </span>
+                <h3 className="font-sans text-lg font-semibold text-text">
+                  {beat.title}
                 </h3>
-                <p className="font-mono text-xs sm:text-sm text-muted leading-relaxed">
-                  {group.items}
+                <p className="text-sm text-muted leading-relaxed">
+                  {beat.desc}
                 </p>
               </div>
             ))}
@@ -331,21 +155,157 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── CTA Footer Section ──────────────────────────────────────── */}
-      <section className="px-4 py-24 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-2xl space-y-6">
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
-            Start where it actually makes sense.
+      {/* 5. Track Road (8 Stops Along a Path) */}
+      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-4xl space-y-12">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="space-y-2">
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-text">
+                The road from zero to shipped systems
+              </h2>
+              <p className="text-base text-muted">
+                Eight sequential stops. T4 and T5 are the two signature tracks built directly from my production code.
+              </p>
+            </div>
+            <Link
+              href="/curriculum"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:opacity-80 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
+            >
+              <span>Explore curriculum</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          {/* Vertical Road Spine */}
+          <ol className="relative border-l-2 border-border ml-3 sm:ml-4 space-y-6 pl-8 sm:pl-10">
+            {trackRows.map((track) => {
+              const isStart = track.id === 0;
+              const isSignature = track.isSignature;
+
+              return (
+                <li key={track.id} className="relative">
+                  {/* Stop marker on the road */}
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -left-[41px] sm:-left-[49px] top-1 flex items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums ${
+                      isSignature
+                        ? "w-7 h-7 bg-accent text-white"
+                        : isStart
+                          ? "w-6 h-6 bg-text text-bg"
+                          : "w-5 h-5 bg-bg border-2 border-border2 text-muted"
+                    }`}
+                  >
+                    {isSignature || isStart ? track.number : ""}
+                  </span>
+
+                  <div
+                    className={
+                      isSignature
+                        ? "rounded-2xl border-2 border-accent bg-bg p-6 space-y-2"
+                        : isStart
+                          ? "rounded-2xl border border-border bg-bg2 p-6 space-y-2"
+                          : "py-2 space-y-1"
+                    }
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <span className="font-mono text-xs font-semibold text-muted tabular-nums">
+                          {track.number}
+                        </span>
+                        {isStart && (
+                          <span className="text-xs font-semibold text-accent">
+                            Start here, free
+                          </span>
+                        )}
+                        {isSignature && (
+                          <span className="text-xs font-semibold text-accent">
+                            Signature track
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-xs text-muted tabular-nums">
+                        {track.actualModules} modules · {track.actualLessons} lessons · {track.estimatedHours}h
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+                      <h3
+                        className={`font-display tracking-tight text-text ${
+                          isSignature
+                            ? "text-xl sm:text-2xl font-bold"
+                            : "text-lg font-semibold"
+                        }`}
+                      >
+                        {track.name}
+                      </h3>
+
+                      <Link
+                        href={`/learn/${track.slug}`}
+                        className="inline-flex items-center gap-1 text-sm font-semibold text-text hover:text-accent shrink-0 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
+                      >
+                        <span>{isStart ? "Start Track 0" : `Open ${track.number}`}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
+
+                    <p className="text-sm text-muted leading-relaxed">
+                      {track.summary}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </section>
+
+      {/* 6. Short Builder Note + Covered Stack Line */}
+      <section className="border-b border-border px-4 py-16 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-4xl flex flex-col sm:flex-row items-start gap-6">
+          <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-border bg-bg2 shrink-0">
+            <Image
+              src="/images/pfp.png"
+              alt="Atharva Baodhankar"
+              fill
+              sizes="64px"
+              className="object-cover"
+              unoptimized
+            />
+          </div>
+          <div className="space-y-3">
+            <p className="text-base text-text leading-relaxed">
+              I built RoadToChain after piecing Web3 together from dozens of broken tutorials while shipping Socio3, ProofChain, ChainCure, and ZeroLeak.
+            </p>
+            <p className="text-sm text-muted leading-relaxed">
+              <strong className="font-semibold text-text">Stack covered:</strong>{" "}
+              <span className="font-mono text-xs">{COVERED_STACK}</span>
+            </p>
+            <Link
+              href="/about"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
+            >
+              <span>Read the full builder story</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* 7. Final CTA */}
+      <section className="px-4 py-20 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-3xl space-y-6">
+          <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-text">
+            Start where the system actually clicks.
           </h2>
           <p className="text-base text-muted leading-relaxed">
-            Track 0 takes 15 minutes. No wallets, no setup — build real systems judgment before you send your next prompt.
+            Your first lesson takes 15 minutes. All 8 tracks are free and open without wallet setup.
           </p>
           <div>
             <Link
               href="/learn/track-0"
-              className="group inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-7 min-h-12 font-semibold text-sm text-white hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+              className="group inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-8 min-h-12 font-semibold text-base text-white hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
             >
-              <span>Begin Track 0</span>
+              <span>Start Track 0</span>
               <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
             </Link>
           </div>
