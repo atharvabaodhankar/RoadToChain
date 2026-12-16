@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { tracks } from "@/lib/curriculum";
 import HeroSection from "@/components/hero/HeroSection";
 import WhyExistsSection from "@/components/why-exists/WhyExistsSection";
+import TracksShowcaseSection from "@/components/home/TracksShowcaseSection";
 import TextLoop from "@/components/ui/TextLoop";
 
 const aiAdaptationPillars = [
@@ -108,7 +108,7 @@ const stackGroups = [
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-bg text-text overflow-x-hidden">
+    <div className="min-h-screen bg-bg text-text overflow-x-clip">
       <HeroSection />
 
       {/* ── Dynamic Text Ribbon (Hidden on Mobile) ───────────────── */}
@@ -204,63 +204,7 @@ export default function HomePage() {
       </section>
 
       {/* ── Tracks Overview ──────────────────────────────────────── */}
-      <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl space-y-10">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-text">
-              8 tracks from shipped production systems
-            </h2>
-            <Link
-              href="/curriculum"
-              className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-accent hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
-            >
-              <span>Full curriculum map</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            {tracks.map((track) => (
-              <article
-                key={track.id}
-                className="rounded-2xl border border-border bg-bg p-6 flex flex-col justify-between gap-6"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-accent">
-                      Track {track.number}
-                    </span>
-                    {track.isSignature && (
-                      <span className="font-mono text-xs font-semibold text-text">
-                        Signature track
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="font-sans text-xl font-semibold tracking-tight text-text">
-                    {track.name}
-                  </h3>
-                  <p className="text-sm text-muted leading-relaxed">
-                    {track.description}
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-border flex items-center justify-between gap-4">
-                  <span className="font-mono text-xs text-muted tabular-nums">
-                    {track.moduleCount} modules &middot; {track.lessonCount} lessons &middot; {track.estimatedHours}h
-                  </span>
-                  <Link
-                    href={`/learn/${track.slug}`}
-                    className="inline-flex items-center gap-1.5 font-mono text-sm font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl"
-                  >
-                    <span>Begin</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
+      <TracksShowcaseSection />
 
       {/* ── Mistakes I Made ──────────────────────────────────────── */}
       <section className="border-b border-border px-4 py-20 sm:px-6 lg:px-8">
