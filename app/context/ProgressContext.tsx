@@ -1,13 +1,7 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import {
-  subscribeToAuth,
-  loginWithGoogle,
-  logoutUser,
-  loadUserProgress,
-  saveUserProgress,
-  isFirebaseConfigured,
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from "react";
+import type {
   UserProgressData,
   BookmarkedLesson,
   LessonNote,
@@ -15,7 +9,17 @@ import {
 } from "@/lib/firebase";
 import { calculateStreakDays } from "@/lib/badges";
 import { mergeQuizResults } from "@/lib/quiz-analytics";
-import { User as FirebaseUser } from "firebase/auth";
+import { isFirebaseConfigured } from "@/lib/firebase-config";
+import { whenIdle } from "@/lib/when-idle";
+import type { User as FirebaseUser } from "firebase/auth";
+
+// The Firebase SDK is the largest script on the site, so it loads after the page.
+const loadFirebase = () => import("@/lib/firebase");
+
+async function saveUserProgress(uid: string, data: UserProgressData) {
+  const firebase = await loadFirebase();
+  await firebase.saveUserProgress(uid, data);
+}
 
 interface CompletedLesson {
   trackSlug: string;
@@ -117,14 +121,30 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, []);
 
+  // Read saved progress before any child effect runs. Lesson pages record a view
+  // as soon as they mount, and that write would otherwise replace the visitor's
+  // saved progress with an empty record.
+  useLayoutEffect(() => {
+    setProgress(loadLocalProgress());
+  }, []);
+
   // Listen to Auth State
   useEffect(() => {
-    const unsubscribe = subscribeToAuth(async (firebaseUser) => {
+    if (!isFirebaseConfigured) {
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    let unsubscribe = () => {};
+
+    const onAuthChange = async (firebaseUser: FirebaseUser | null) => {
       setUser(firebaseUser);
       setLoading(true);
       
       if (firebaseUser) {
         // Logged in: Load from Firebase
+        const { loadUserProgress } = await loadFirebase();
         const dbProgress = await loadUserProgress(firebaseUser.uid);
         if (dbProgress) {
           // Merge local and db progress, taking latest or merging completions
@@ -176,14 +196,30 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setProgress(local);
       }
       setLoading(false);
+    };
+
+    const cancelIdle = whenIdle(() => {
+      loadFirebase()
+        .then((firebase) => {
+          if (!cancelled) unsubscribe = firebase.subscribeToAuth(onAuthChange);
+        })
+        .catch((error) => {
+          console.error("Could not load sign-in:", error);
+          if (!cancelled) setLoading(false);
+        });
     });
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+      cancelIdle();
+      unsubscribe();
+    };
   }, [saveProgress]);
 
   const signInWithGoogle = async () => {
     try {
       setLoading(true);
+      const { loginWithGoogle } = await loadFirebase();
       await loginWithGoogle();
     } catch (error) {
       console.error("Login failed:", error);
@@ -195,6 +231,7 @@ export const ProgressProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const logout = async () => {
     try {
       setLoading(true);
+      const { logoutUser } = await loadFirebase();
       await logoutUser();
     } catch (error) {
       console.error("Logout failed:", error);
