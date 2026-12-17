@@ -8,10 +8,15 @@ export type Lesson = {
   hasProject: boolean;
   estimatedMinutes: number;
   isRealProject?: boolean;
+  /** URL folder, when the lesson is shown in a different module from the one its URL belongs to. */
+  moduleSlug?: string;
 };
 
 export type Module = {
   id: string;
+  /** URL folder. Never change it: progress, notes, bookmarks and quiz results are keyed by it. */
+  slug: string;
+  /** Display number. Follows reading order, so it can differ from the slug. */
   number: string;
   name: string;
   description: string;
@@ -37,20 +42,39 @@ export type Track = {
   modules: Module[];
 };
 
+/** URL folder of a lesson. Always use this instead of deriving it from the module number. */
+export function lessonModuleSlug(mod: Pick<Module, "slug">, lesson: Pick<Lesson, "moduleSlug">): string {
+  return lesson.moduleSlug ?? mod.slug;
+}
+
+/** Finds a lesson from its URL. Also accepts legacy module ids such as "m0-1". */
+export function findLesson(trackSlug: string, moduleSlug: string, lessonSlug: string) {
+  const track = tracks.find((t) => t.slug === trackSlug);
+  if (!track) return undefined;
+  const folder = moduleSlug.replace(/^m\d+-(\d+)$/, "module-$1");
+  for (const mod of track.modules) {
+    const lesson = mod.lessons.find(
+      (l) => l.slug === lessonSlug && lessonModuleSlug(mod, l) === folder
+    );
+    if (lesson) return { track, mod, lesson, moduleSlug: folder };
+  }
+  return undefined;
+}
+
 export const tracks: Track[] = [
   {
     id: 0,
     slug: "track-0",
     number: "T0",
     name: "Blockchain Foundations",
-    tagline: "Blockchain Foundations — Start with the physical reality of nodes, RPCs, and gas.",
-    description: "Figure out where data lives, how RPCs connect your app, and why gas isn't arbitrary—before writing a single line of Solidity.",
+    tagline: "Blockchain Foundations — Start from zero. No crypto knowledge needed.",
+    description: "Learn what a blockchain is, how wallets and transactions work, and what things cost. Each lesson only uses ideas you have already met.",
     color: "#7c3aed",
     difficulty: "beginner",
     prerequisites: [],
-    estimatedHours: 7,
+    estimatedHours: 5,
     moduleCount: 5,
-    lessonCount: 22,
+    lessonCount: 27,
     heroProject: {
       name: "Visual Blockchain Simulator",
       description: "Students build a transaction flow simulator, block visualizer, node propagation animation, and gas simulation system — using vanilla JS + SVG."
@@ -59,9 +83,10 @@ export const tracks: Track[] = [
     modules: [
       {
         id: "m0-1",
+        slug: "module-1",
         number: "M0.1",
         name: "Why Blockchain Exists",
-        description: "Start with the problem, not the technology. Centralized trust failure, the double-spend problem, and when NOT to use blockchain.",
+        description: "Start with the problem, not the technology. Why we trust banks, what happens without them, and when NOT to use a blockchain.",
         lessons: [
           {
             slug: "trust-problem",
@@ -82,6 +107,16 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 8
+          },
+          {
+            slug: "what-is-a-node",
+            title: "What is a node? The computers behind the chain",
+            description: "A node is an ordinary computer that keeps its own copy of the ledger and checks every change. No node is the boss.",
+            tags: ["nodes", "network", "beginner"],
+            hasDiagram: false,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 7
           },
           {
             slug: "what-blockchain-invented",
@@ -107,14 +142,15 @@ export const tracks: Track[] = [
       },
       {
         id: "m0-2",
+        slug: "module-2",
         number: "M0.2",
         name: "How Blockchain Actually Works",
-        description: "What is a block. What is a chain. How consensus works. What actually happens during a transaction — visually.",
+        description: "What a block is, how a payment travels, how strangers agree, and what ETH is for.",
         lessons: [
           {
             slug: "what-is-a-block",
             title: "What is a block — data structure deep dive",
-            description: "Previous hash, merkle root, timestamp, nonce, transactions. Why the previous hash chains blocks together.",
+            description: "What a hash is, what a block contains, and why changing an old block breaks every block after it.",
             tags: ["blocks", "hashing", "interactive"],
             hasDiagram: true,
             hasMistake: false,
@@ -142,6 +178,16 @@ export const tracks: Track[] = [
             estimatedMinutes: 15
           },
           {
+            slug: "what-is-eth",
+            title: "What is ETH? Ethereum's own money",
+            description: "Why a blockchain needs its own coin, what ETH is used for, and how wei and gwei relate to it.",
+            tags: ["eth", "economics", "beginner"],
+            hasDiagram: false,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 7
+          },
+          {
             slug: "pow-vs-pos",
             title: "PoW vs PoS — why Ethereum switched",
             description: "Energy cost of mining. Proof of Stake economics. Validators, slashing, finality.",
@@ -154,53 +200,16 @@ export const tracks: Track[] = [
         ]
       },
       {
-        id: "m0-3",
-        number: "M0.3",
-        name: "Networks & Storage",
-        description: "Mainnet vs testnet. Ethereum vs Polygon vs L2s. RPC explained. Where blockchain data actually lives.",
-        lessons: [
-          {
-            slug: "mainnet-vs-testnet",
-            title: "Mainnet vs testnet — NOT the same thing",
-            description: "Why ETH costs $3,000 but Sepolia ETH is free. Chain IDs, faucets, token economics, and why Polygon is cheap. The value mental model every beginner needs.",
-            tags: ["networks", "economics", "mistake"],
-            hasDiagram: true,
-            hasMistake: true,
-            hasProject: false,
-            estimatedMinutes: 12
-          },
-          {
-            slug: "rpc-explained",
-            title: "RPC explained — your app's phone line to the blockchain",
-            description: "ABI as translator, RPC as phone line, EVM as execution environment. The three invisible layers between your code and the blockchain.",
-            tags: ["rpc", "infrastructure", "abi", "evm"],
-            hasDiagram: true,
-            hasMistake: true,
-            hasProject: false,
-            estimatedMinutes: 12
-          },
-          {
-            slug: "ethereum-vs-polygon",
-            title: "Ethereum vs Polygon vs Base — when to deploy where",
-            description: "Gas costs, finality, ecosystem, liquidity. How L2s work conceptually.",
-            tags: ["networks", "L2"],
-            hasDiagram: false,
-            hasMistake: false,
-            hasProject: false,
-            estimatedMinutes: 10
-          }
-        ]
-      },
-      {
         id: "m0-4",
-        number: "M0.4",
+        slug: "module-4",
+        number: "M0.3",
         name: "Wallets & Identity",
-        description: "Private keys, public keys, seed phrases, signing — the cryptographic identity system.",
+        description: "Who you are without a login. Wallets, keys, seed phrases, MetaMask and signing, then look it all up yourself.",
         lessons: [
           {
             slug: "why-web3-needs-wallets",
             title: "Why Web3 needs wallets — identity without a server",
-            description: "Why a faucet asks for an address, why an address requires a wallet, and why a wallet is not a bank account. The rubber stamp vs library card mental model.",
+            description: "Nobody creates your account for you on a blockchain. Meet the wallet, the address, and MetaMask.",
             tags: ["wallets", "identity", "faucets", "beginner"],
             hasDiagram: true,
             hasMistake: false,
@@ -216,6 +225,16 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 10
+          },
+          {
+            slug: "seed-phrases-ux",
+            title: "Seed phrases — brilliant security, terrible UX",
+            description: "Why 12 words can restore your whole wallet, why they are dangerous, and why they put new users off.",
+            tags: ["security", "ux"],
+            hasDiagram: true,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 11
           },
           {
             slug: "wallets-dont-store-coins",
@@ -238,16 +257,6 @@ export const tracks: Track[] = [
             estimatedMinutes: 12
           },
           {
-            slug: "seed-phrases-ux",
-            title: "Seed phrases — brilliant security, terrible UX",
-            description: "BIP-39 mnemonic. HD wallet derivation paths. Why 12 words = full account control.",
-            tags: ["security", "ux"],
-            hasDiagram: true,
-            hasMistake: false,
-            hasProject: false,
-            estimatedMinutes: 11
-          },
-          {
             slug: "how-signing-actually-works",
             title: "How signing actually works — cryptographic verification",
             description: "ECDSA signatures. Private keys sign, public keys verify. Why signing does not move gas.",
@@ -258,27 +267,48 @@ export const tracks: Track[] = [
             estimatedMinutes: 13
           },
           {
-            slug: "transaction-anatomy",
-            title: "Anatomy of a transaction [Optional Deep Dive]",
-            description: "EVM transaction payload, fields, signatures, gas fees, and network propagation.",
-            tags: ["gas", "transactions", "interactive"],
-            hasDiagram: true,
+            slug: "block-explorers",
+            title: "Block explorers — see the blockchain yourself",
+            description: "Use Etherscan to look up any address, transaction or block, and check what really happened.",
+            tags: ["explorer", "tools", "beginner"],
+            hasDiagram: false,
             hasMistake: false,
             hasProject: false,
-            estimatedMinutes: 12
+            estimatedMinutes: 8
           }
         ]
       },
       {
         id: "m0-5",
-        number: "M0.5",
-        name: "Gas & Transactions",
-        description: "What gas actually is, EVM opcode pricing, base fees, priority fees, and transaction failure modes.",
+        slug: "module-5",
+        number: "M0.4",
+        name: "Smart Contracts & Gas",
+        description: "Programs that live on the blockchain, the tokens they create, and what it costs to run them.",
         lessons: [
+          {
+            slug: "what-is-a-smart-contract",
+            title: "What is a smart contract?",
+            description: "A program that lives on the blockchain, runs the same way for everyone, and can hold money without an owner in the middle.",
+            tags: ["smart-contracts", "evm", "beginner"],
+            hasDiagram: false,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 9
+          },
+          {
+            slug: "coins-vs-tokens",
+            title: "Coins vs tokens — ETH, USDC and NFTs",
+            description: "ETH is built into Ethereum. Tokens are balances kept by a smart contract. What ERC-20 and NFT actually mean.",
+            tags: ["tokens", "erc-20", "nft", "beginner"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 9
+          },
           {
             slug: "why-gas-exists",
             title: "Why gas exists and how it's calculated",
-            description: "EVM opcodes cost computation. Base fee + priority fee. EIP-1559 explained.",
+            description: "Every step a smart contract runs has a price. Gas stops endless programs and pays for the work.",
             tags: ["gas", "EVM", "transactions"],
             hasDiagram: true,
             hasMistake: false,
@@ -306,14 +336,65 @@ export const tracks: Track[] = [
             estimatedMinutes: 10
           },
           {
+            slug: "transaction-anatomy",
+            moduleSlug: "module-4",
+            title: "Anatomy of a transaction",
+            description: "Put it all together: nonce, recipient, value, gas limit, data and signature in one real transaction.",
+            tags: ["gas", "transactions", "interactive"],
+            hasDiagram: true,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 12
+          }
+        ]
+      },
+      {
+        id: "m0-3",
+        slug: "module-3",
+        number: "M0.5",
+        name: "Networks & Connections",
+        description: "Real networks and practice networks, cheaper chains, and how an app connects to any of them.",
+        lessons: [
+          {
+            slug: "mainnet-vs-testnet",
+            title: "Mainnet vs testnet — NOT the same thing",
+            description: "Mainnet uses real money. Testnets are free practice copies. Chain IDs, faucets, and how to get your first test ETH.",
+            tags: ["networks", "economics", "mistake"],
+            hasDiagram: true,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 12
+          },
+          {
+            slug: "ethereum-vs-polygon",
+            title: "Ethereum vs Polygon vs Base — when to deploy where",
+            description: "Gas costs, finality, ecosystem, liquidity. How L2s work conceptually.",
+            tags: ["networks", "L2"],
+            hasDiagram: false,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 10
+          },
+          {
             slug: "polygon-cheaper",
+            moduleSlug: "module-5",
             title: "Why Polygon is cheaper than Ethereum",
-            description: "Block space supply and demand. L1 vs L2 economics. Why gas price is not fixed.",
+            description: "Block space supply and demand. More room and less demand make a chain cheaper, and what you give up for it.",
             tags: ["gas", "networks"],
             hasDiagram: false,
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 11
+          },
+          {
+            slug: "rpc-explained",
+            title: "RPC explained — your app's phone line to the blockchain",
+            description: "How an app talks to a blockchain: it sends a question to a node and gets an answer. Reads are free, writes cost gas.",
+            tags: ["rpc", "infrastructure", "abi", "evm"],
+            hasDiagram: true,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 12
           }
         ]
       }
@@ -325,13 +406,13 @@ export const tracks: Track[] = [
     number: "T1",
     name: "Solidity & Smart Contract Engineering",
     tagline: "Solidity & Smart Contract Engineering — Code your first smart contracts (ChainLock & ChainTask).",
-    description: "Understand storage slots, events, security patterns, and access control. Every lesson uses real code from shipped projects, not simple syntax templates.",
+    description: "Understand storage slots, events, security patterns, and access control. AI can write the code. You learn to read it, direct it, and catch its mistakes.",
     color: "#3b82f6",
     difficulty: "beginner",
     prerequisites: [0],
-    estimatedHours: 13,
+    estimatedHours: 5,
     moduleCount: 5,
-    lessonCount: 18,
+    lessonCount: 24,
     heroProject: {
       name: "Evolutionary Voting System",
       description: "Intentionally starts with a broken architecture (voter data stored on-chain), hits gas failures in practice, and evolves through optimization to a production-grade contract."
@@ -340,10 +421,31 @@ export const tracks: Track[] = [
     modules: [
       {
         id: "m1-1",
+        slug: "module-1",
         number: "M1.1",
         name: "Solidity Fundamentals",
         description: "Understand how smart contracts think, store state variables, manage volatile memory, and coordinate event indexers.",
         lessons: [
+          {
+            slug: "how-to-read-a-smart-contract",
+            title: "How to read a smart contract",
+            description: "One small contract, line by line. Learn to read Solidity so you can check what AI writes for you.",
+            tags: ["solidity", "reading-code", "beginner"],
+            hasDiagram: false,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 12
+          },
+          {
+            slug: "run-and-test-a-contract",
+            title: "Run and test a contract — Remix, then Foundry",
+            description: "Compile, deploy and call your first contract in the browser, then see why real projects use automated tests.",
+            tags: ["remix", "foundry", "testing", "beginner"],
+            hasDiagram: false,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 12
+          },
           {
             slug: "variables-and-state",
             title: "Variables and State",
@@ -398,6 +500,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m1-2",
+        slug: "module-2",
         number: "M1.2",
         name: "Ownership & Smart Contract Control",
         description: "Understand authorization patterns, modifier decorators, roles-based permissions, and smart contract immutability.",
@@ -446,6 +549,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m1-3",
+        slug: "module-3",
         number: "M1.3",
         name: "Deployment & Blockchain State",
         description: "Compiling bytecode, deterministic addresses, RPC switchboards, and the low-level virtual stack machine.",
@@ -495,6 +599,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m1-4",
+        slug: "module-4",
         number: "M1.4",
         name: "Evolutionary Voting System",
         description: "Build, break, analyze, and optimize an evolutionary production-grade voting architecture.",
@@ -512,33 +617,12 @@ export const tracks: Track[] = [
           {
             slug: "how-i-broke-my-first-voting-system",
             title: "How I broke my first voting system — a gas disaster",
-            description: "A flagship case study in Solidity anti-patterns: on-chain string storage, array traversals, and hitting the Block Gas Limit.",
+            description: "Too much data broke my first voting app. A loop that grows with every voter hits the same gas limit more quietly. Measure it, then remove it.",
             tags: ["gas", "reverts", "mistake", "loops"],
             hasDiagram: true,
             hasMistake: true,
             hasProject: true,
             estimatedMinutes: 16
-          },
-          {
-            slug: "blockchain-is-not-your-database",
-            title: "Blockchain is NOT your database — hybrid design rules",
-            description: "Crucial system design architectures: ProofChain, Firebase caching, IPFS hashing, event indexing, and resolving query issues.",
-            tags: ["hybrid", "storage", "ipfs", "database"],
-            hasDiagram: true,
-            hasMistake: true,
-            hasProject: true,
-            estimatedMinutes: 15
-          },
-          {
-            slug: "how-i-designed-apis-for-web3",
-            title: "How I designed APIs for Web3 — the ownership model",
-            description: "Why the frontend can't call IPFS directly, how an Express proxy becomes a secure access layer, and the three-tier ownership model: Blockchain → IPFS → Backend → Frontend.",
-            tags: ["api", "backend", "ipfs", "security", "architecture"],
-            hasDiagram: true,
-            hasMistake: true,
-            hasProject: true,
-            estimatedMinutes: 14,
-            isRealProject: true
           },
           {
             slug: "optimizing-smart-contract-storage",
@@ -549,11 +633,33 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: true,
             estimatedMinutes: 14
+          },
+          {
+            slug: "blockchain-is-not-your-database",
+            title: "Blockchain is NOT your database — hybrid design rules",
+            description: "Why my first voting app failed only sometimes, what it costs to store data in a contract, and where files, fingerprints and search belong.",
+            tags: ["hybrid", "storage", "ipfs", "database"],
+            hasDiagram: true,
+            hasMistake: true,
+            hasProject: true,
+            estimatedMinutes: 15
+          },
+          {
+            slug: "how-i-designed-apis-for-web3",
+            title: "How I designed APIs for Web3 — the ownership model",
+            description: "A page can read from IPFS by itself, but uploading needs a secret key. Why that key belongs on a backend, and what the blockchain, IPFS, backend and frontend each own.",
+            tags: ["api", "backend", "ipfs", "security", "architecture"],
+            hasDiagram: true,
+            hasMistake: true,
+            hasProject: true,
+            estimatedMinutes: 14,
+            isRealProject: true
           }
         ]
       },
       {
         id: "m1-5",
+        slug: "module-5",
         number: "M1.5",
         name: "Security & Production Reality",
         description: "Understand reentrancy execution states, signature replays, tx.origin authentication exploits, and post-deployment audits.",
@@ -581,7 +687,7 @@ export const tracks: Track[] = [
           {
             slug: "common-beginner-security-mistakes",
             title: "Common Beginner Security Mistakes",
-            description: "Origin authentication exploits, missing validations, and unsafe state assumptions.",
+            description: "Five lines that look reasonable and aren't: tx.origin, unchecked inputs, ignored results, false assumptions, and comments the code doesn't follow.",
             tags: ["security", "origin", "auth", "mistakes"],
             hasDiagram: false,
             hasMistake: true,
@@ -608,21 +714,22 @@ export const tracks: Track[] = [
     number: "T2",
     name: "Full Stack Web3",
     tagline: "Full Stack Web3 — Ship your first complete voting dApp (ChainElect) backed by Supabase.",
-    description: "Start with a naive React and MetaMask prototype, watch it fail in production, and rewrite it. We'll solve real-world problems: scaling reads, caching IPFS, and indexing events.",
+    description: "Start with a simple React and MetaMask app, see what breaks when more people use it, and fix each problem: slow reads, leaked keys, slow images, and lists you can't sort.",
     color: "#14b8a6",
     difficulty: "beginner",
     prerequisites: [0, 1],
-    estimatedHours: 12,
+    estimatedHours: 3,
     moduleCount: 5,
     lessonCount: 15,
     heroProject: {
       name: "ChainElect — Socio3 Classic → Evolution",
-      description: "Start with the naive React+MetaMask+direct-contract architecture. Watch it break at scale. Evolve it through backend introduction, Redis caching, and The Graph indexing until it becomes production-grade."
+      description: "Start with the naive React+MetaMask+direct-contract architecture. See what breaks when more people use it. Then add a backend, Redis caching and The Graph, one at a time, each for a reason."
     },
     isSignature: false,
     modules: [
       {
         id: "m2-1",
+        slug: "module-1",
         number: "M2.1",
         name: "My First Social dApp",
         description: "The starting architecture: React calls contracts directly, MetaMask is the only auth, Firebase stores metadata. Works at 20 users. Setting up the narrative before the pain.",
@@ -664,9 +771,10 @@ export const tracks: Track[] = [
       },
       {
         id: "m2-2",
+        slug: "module-2",
         number: "M2.2",
         name: "The First Pain: Fetching",
-        description: "getAllVoters() worked at 30 voters. At 1,000 it froze the browser. RPC rate limits, eth_getLogs block ceilings, and why event-driven loading is the correct pattern.",
+        description: "Reading a list one item at a time works for 30 voters and fails for 1,000. Batch your reads, search events within a node's limits, and listen for new ones.",
         lessons: [
           {
             slug: "why-fetching-from-blockchain-hurt",
@@ -703,9 +811,10 @@ export const tracks: Track[] = [
       },
       {
         id: "m2-3",
+        slug: "module-3",
         number: "M2.3",
         name: "Why Backend Suddenly Appeared",
-        description: "The Pinata API key was in the browser JS bundle. Someone DM'd me the key. This is the story of why every serious Web3 dApp needs a backend — and what the backend's actual job is.",
+        description: "In Socio3, my Pinata API key was inside the JavaScript that every visitor downloads. Why many dApps need a backend, and what its real job is.",
         lessons: [
           {
             slug: "data-location",
@@ -743,14 +852,15 @@ export const tracks: Track[] = [
       },
       {
         id: "m2-4",
+        slug: "module-4",
         number: "M2.4",
         name: "Why Redis Suddenly Appeared",
-        description: "IPFS gateways took 3–5 seconds per image. The admin panel took 8.3 seconds to load. 60% drop-off. This is why Redis appeared — and why cache invalidation in Web3 is uniquely elegant.",
+        description: "Pictures from IPFS can take seconds to arrive. Keep copies with Redis, and learn when a copy must be thrown away.",
         lessons: [
           {
             slug: "why-we-added-redis",
             title: "Why we added Redis — IPFS was too slow",
-            description: "How direct IPFS gateway loads were killing UX, how Redis dropped load times from 4s to 80ms, and the Web3-specific cache invalidation insight.",
+            description: "How direct IPFS gateway loads were killing UX, how a Redis cache turns seconds into milliseconds, and why files on IPFS are so easy to cache.",
             tags: ["redis", "caching", "ipfs", "performance"],
             hasDiagram: true,
             hasMistake: false,
@@ -782,6 +892,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m2-5",
+        slug: "module-5",
         number: "M2.5",
         name: "Why Indexing Appeared",
         description: "The PM asked for a leaderboard sorted by votes. There is no ORDER BY in Solidity. This is why The Graph was invented — and how to deploy a subgraph that replaces all direct contract reads.",
@@ -831,7 +942,7 @@ export const tracks: Track[] = [
     color: "#22c55e",
     difficulty: "intermediate",
     prerequisites: [2],
-    estimatedHours: 9,
+    estimatedHours: 3,
     moduleCount: 5,
     lessonCount: 14,
     heroProject: {
@@ -842,6 +953,7 @@ export const tracks: Track[] = [
     modules: [
       {
         id: "m3-1",
+        slug: "module-1",
         number: "M3.1",
         name: "Architecture Thinking",
         description: "Actor modeling, boundaries, and why blockchain is not a database.",
@@ -880,6 +992,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m3-2",
+        slug: "module-2",
         number: "M3.2",
         name: "Data Flow Design",
         description: "Tracing the lifecycles of on-chain and off-chain data flows.",
@@ -918,6 +1031,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m3-3",
+        slug: "module-3",
         number: "M3.3",
         name: "Scalability Thinking",
         description: "Identify performance bottlenecks and cache data correctly in distributed environments.",
@@ -925,7 +1039,7 @@ export const tracks: Track[] = [
           {
             slug: "why-direct-rpc-dies",
             title: "Why direct RPC queries die at scale",
-            description: "Socio3 V1 scaling autopsy: how loading feeds via JSON-RPC works at 10 posts, degrades at 1000, and freezes browsers at 10000.",
+            description: "Why Socio3 V1's feed got slower with every post, what log searches really cost, and how to estimate your RPC load before launch.",
             tags: ["rpc", "scalability", "bottlenecks", "mistake"],
             hasDiagram: true,
             hasMistake: true,
@@ -935,7 +1049,7 @@ export const tracks: Track[] = [
           {
             slug: "why-redis-exists",
             title: "Why Redis exists in Web3 systems",
-            description: "How direct IPFS gateway lookups cause massive latencies, and why caching immutable CIDs in Redis drops feed render times to 80ms.",
+            description: "How direct IPFS gateway lookups cause massive latencies, and why caching immutable CIDs in Redis turns seconds into milliseconds.",
             tags: ["redis", "caching", "ipfs", "performance"],
             hasDiagram: true,
             hasMistake: false,
@@ -956,6 +1070,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m3-4",
+        slug: "module-4",
         number: "M3.4",
         name: "Production Infrastructure",
         description: "Backends, API gateways, proxying, rate-limiting, and defensive structures.",
@@ -984,14 +1099,15 @@ export const tracks: Track[] = [
       },
       {
         id: "m3-5",
+        slug: "module-5",
         number: "M3.5",
         name: "Architecture Autopsies",
-        description: "Dissecting the lifecycle transformations of five production dApps.",
+        description: "Three of my own projects taken apart: what broke or could break, which decision caused it, and what the repair costs.",
         lessons: [
           {
             slug: "chainelect-autopsy",
             title: "ChainElect autopsy — gas limits and storage bottlenecks",
-            description: "A postmortem on ChainElect: how a naive smart contract architecture hit the Block Gas Limit, how on-chain storage traversals fail, and how to pack slots for efficiency.",
+            description: "A postmortem on ChainElect: why too much on-chain data made it fail only sometimes, how a loop over voters hides a second limit, and what a contract really needs to store.",
             tags: ["autopsy", "chainelect", "gas", "storage", "optimization"],
             hasDiagram: true,
             hasMistake: true,
@@ -1000,8 +1116,8 @@ export const tracks: Track[] = [
           },
           {
             slug: "socio3-autopsy",
-            title: "Socio3 autopsy — from naive RPC to decoupled production stack",
-            description: "A postmortem on Socio3: tracing how direct JSON-RPC queries froze the browser at 1,000 posts, and how we rebuilt it using Privy, ERC-4337, The Graph, and Redis.",
+            title: "Socio3 autopsy — what V2 fixed, and what it got wrong",
+            description: "A case study of Socio3, a social app on a testnet: why V1 was slow, what V2 repaired and in what order, which new problems V2 made, and why it is being retired.",
             tags: ["autopsy", "socio3", "rpc", "the-graph", "caching", "ux"],
             hasDiagram: true,
             hasMistake: true,
@@ -1011,7 +1127,7 @@ export const tracks: Track[] = [
           {
             slug: "chaincure-autopsy",
             title: "ChainCure autopsy — role permissions and trust boundaries",
-            description: "A postmortem on ChainCure: how a single compromised key halted a pharmaceutical supply chain, and how to design multi-signature role constraints.",
+            description: "A postmortem on ChainCure: how a single stolen key could halt a pharmaceutical supply chain, and how to design multi-signature role constraints.",
             tags: ["autopsy", "chaincure", "access-control", "multisig", "security"],
             hasDiagram: true,
             hasMistake: true,
@@ -1032,20 +1148,21 @@ export const tracks: Track[] = [
     color: "#f59e0b",
     difficulty: "advanced",
     prerequisites: [2],
-    estimatedHours: 8,
+    estimatedHours: 4,
     moduleCount: 5,
     lessonCount: 19,
     heroProject: {
       name: "Socio3 V2",
-      description: "Rebuild the Socio3 Classic social network with Privy embedded social authentication, Pimlico gas sponsorship, and useroperation batching."
+      description: "Study the sign-in and free gas of Socio3 V2, a social app on a testnet: Google or email login with Privy, smart accounts, and gas sponsored through Pimlico. Its architecture had real problems too, and Track 3 takes those apart."
     },
     isSignature: true,
     modules: [
       {
         id: "m4-1",
+        slug: "module-1",
         number: "M4.1",
         name: "Why Web3 UX Failed",
-        description: "Seed phrases, browser extensions, mobile sandbox deep links, and network switching friction.",
+        description: "Four reasons normal people give up: confusing wallets, seed phrases, mobile, and network popups.",
         lessons: [
           {
             slug: "why-metamask-confusion",
@@ -1086,24 +1203,15 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 10
-          },
-          {
-            slug: "what-privy-does",
-            title: "What Privy actually does",
-            description: "Securing sharded private keys using Hardware Security Modules (HSMs) without web app custody.",
-            tags: ["privy", "security", "mpc"],
-            hasDiagram: true,
-            hasMistake: false,
-            hasProject: false,
-            estimatedMinutes: 12
           }
         ]
       },
       {
         id: "m4-2",
+        slug: "module-2",
         number: "M4.2",
         name: "Embedded Wallets",
-        description: "What Privy is, sharded HSM keys, social login OAuth mapping, and background EOA creation.",
+        description: "Give people a wallet when they sign in with email or Google, and understand how the key is kept safe.",
         lessons: [
           {
             slug: "why-privy-exists",
@@ -1116,9 +1224,20 @@ export const tracks: Track[] = [
             estimatedMinutes: 10
           },
           {
+            slug: "what-privy-does",
+            moduleSlug: "module-1",
+            title: "What Privy actually does",
+            description: "How Privy splits a key so that no single place holds it, signs inside a sealed computer, and who could still steal it.",
+            tags: ["privy", "security", "mpc"],
+            hasDiagram: true,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 12
+          },
+          {
             slug: "eoa-creation-flow",
             title: "EOA creation mechanics",
-            description: "How Privy silently generates cryptographically secure local keys and stores them securely inside browser storage.",
+            description: "What happens between a Google login and a brand-new Ethereum account, and why the address has no transactions yet.",
             tags: ["wallets", "eoa", "cryptography"],
             hasDiagram: false,
             hasMistake: false,
@@ -1140,9 +1259,10 @@ export const tracks: Track[] = [
       },
       {
         id: "m4-3",
+        slug: "module-3",
         number: "M4.3",
         name: "Account Abstraction",
-        description: "EOA limits, Smart Accounts, ERC-4337, and the Socio3 V2 architecture.",
+        description: "EOA limits, smart accounts, ERC-4337, and what changed for users in Socio3 V2.",
         lessons: [
           {
             slug: "why-eoas-are-limiting",
@@ -1179,30 +1299,11 @@ export const tracks: Track[] = [
       },
       {
         id: "m4-4",
+        slug: "module-4",
         number: "M4.4",
         name: "Paymasters & Gasless UX",
         description: "Bundlers, Paymasters, gas sponsorship, and UserOperation field structures.",
         lessons: [
-          {
-            slug: "what-pimlico-does",
-            title: "What Pimlico actually does",
-            description: "Understanding bundlers and paymasters as off-chain execution infrastructure.",
-            tags: ["pimlico", "infrastructure", "bundlers"],
-            hasDiagram: false,
-            hasMistake: false,
-            hasProject: false,
-            estimatedMinutes: 11
-          },
-          {
-            slug: "gas-sponsorship-mechanics",
-            title: "Gas sponsorship mechanics",
-            description: "Verifying Paymasters, signing sponsorship payloads, and depositing gas budgets.",
-            tags: ["paymasters", "gas", "real-code"],
-            hasDiagram: true,
-            hasMistake: true,
-            hasProject: false,
-            estimatedMinutes: 13
-          },
           {
             slug: "useroperations-anatomy",
             title: "UserOperations field anatomy",
@@ -1222,25 +1323,36 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 12
+          },
+          {
+            slug: "what-pimlico-does",
+            title: "What Pimlico actually does",
+            description: "Understanding bundlers and paymasters as off-chain execution infrastructure.",
+            tags: ["pimlico", "infrastructure", "bundlers"],
+            hasDiagram: false,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 11
+          },
+          {
+            slug: "gas-sponsorship-mechanics",
+            title: "Gas sponsorship mechanics",
+            description: "Verifying Paymasters, signing sponsorship payloads, and depositing gas budgets.",
+            tags: ["paymasters", "gas", "real-code"],
+            hasDiagram: true,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 13
           }
         ]
       },
       {
         id: "m4-5",
+        slug: "module-5",
         number: "M4.5",
         name: "Production UX",
         description: "Session keys, progressive onboarding, invisible wallets, and consumer web3 adoption.",
         lessons: [
-          {
-            slug: "session-keys-ux",
-            title: "Session keys — clickless interaction",
-            description: "Pre-authorizing temporary, target-scoped keys to execute actions without constant wallet popups.",
-            tags: ["session-keys", "ux", "security"],
-            hasDiagram: false,
-            hasMistake: false,
-            hasProject: false,
-            estimatedMinutes: 12
-          },
           {
             slug: "progressive-onboarding",
             title: "Progressive onboarding in dApps",
@@ -1262,9 +1374,19 @@ export const tracks: Track[] = [
             estimatedMinutes: 10
           },
           {
+            slug: "session-keys-ux",
+            title: "Session keys — clickless interaction",
+            description: "Pre-authorizing temporary, target-scoped keys to execute actions without constant wallet popups.",
+            tags: ["session-keys", "ux", "security"],
+            hasDiagram: false,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 12
+          },
+          {
             slug: "consumer-web3-realities",
             title: "Consumer Web3 realities",
-            description: "How Socio3 V2, ZKredential, and other production apps scaled to mainstream audiences.",
+            description: "What sponsoring gas really costs, how it gets abused, and what to keep off the blockchain.",
             tags: ["case-study", "scaling", "real-life"],
             hasDiagram: false,
             hasMistake: true,
@@ -1286,9 +1408,9 @@ export const tracks: Track[] = [
     color: "#ec4899",
     difficulty: "expert",
     prerequisites: [1, 2],
-    estimatedHours: 8,
+    estimatedHours: 3,
     moduleCount: 3,
-    lessonCount: 9,
+    lessonCount: 12,
     heroProject: {
       name: "ZK Credential Verifier",
       description: "Based on ZKredential — MIT hackathon top-15. Circom circuits, Groth16 proofs, Poseidon hashing, ERC-5192 Sbound NFTs, Polygon Amoy."
@@ -1298,14 +1420,15 @@ export const tracks: Track[] = [
     modules: [
       {
         id: "m5-1",
+        slug: "module-1",
         number: "M5.1",
         name: "ZK Foundations",
-        description: "Snarks, Starks, trusted setup, interactive caves, and on-chain selective disclosure.",
+        description: "What a zero-knowledge proof is, why privacy needs it, and your first proof from start to finish.",
         lessons: [
           {
             slug: "what-zk-means",
             title: "What zero-knowledge actually means",
-            description: "Interactive cave analogy. Soundness, completeness, zero-knowledge.",
+            description: "A cave, a locked door and a secret word: how you can prove a claim without showing the data, and the three promises every ZK proof makes.",
             tags: ["zk", "cryptography", "diagram"],
             hasDiagram: true,
             hasMistake: false,
@@ -1323,11 +1446,11 @@ export const tracks: Track[] = [
             estimatedMinutes: 10
           },
           {
-            slug: "under-constrained-circuits",
-            title: "Breaking under-constrained ZK circuits",
-            description: "Why assignment (<--) without constraint (===) lets provers forge fake proofs.",
-            tags: ["zk", "r1cs", "security", "mistake"],
-            hasDiagram: true,
+            slug: "your-first-zk-proof",
+            title: "Your first ZK proof, from start to finish",
+            description: "Prove you know two secret numbers that multiply to 33, without showing them. Every step once, before the theory.",
+            tags: ["zk", "beginner", "hands-on"],
+            hasDiagram: false,
             hasMistake: true,
             hasProject: false,
             estimatedMinutes: 14
@@ -1336,6 +1459,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m5-2",
+        slug: "module-2",
         number: "M5.2",
         name: "Circom & zkSNARKs",
         description: "Circom signals, constraints, Poseidon hash optimization, witnesses, and Solidity Verifiers.",
@@ -1351,6 +1475,17 @@ export const tracks: Track[] = [
             estimatedMinutes: 13
           },
           {
+            slug: "under-constrained-circuits",
+            moduleSlug: "module-1",
+            title: "Breaking under-constrained ZK circuits",
+            description: "Why assignment (<--) without constraint (===) lets provers forge fake proofs.",
+            tags: ["zk", "r1cs", "security", "mistake"],
+            hasDiagram: true,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 14
+          },
+          {
             slug: "poseidon-vs-sha256",
             title: "Poseidon hashing vs SHA-256 in ZK circuits",
             description: "ZK-friendly math. Why SHA-256 constraint counts explode inside SNARKs.",
@@ -1359,6 +1494,16 @@ export const tracks: Track[] = [
             hasMistake: true,
             hasProject: false,
             estimatedMinutes: 15
+          },
+          {
+            slug: "trusted-setup-explained",
+            title: "The trusted setup, and what could go wrong",
+            description: "Why some proof systems need a one-time ceremony, what toxic waste is, and how many people keep it honest.",
+            tags: ["zk", "groth16", "security"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 10
           },
           {
             slug: "witness-generation",
@@ -1384,6 +1529,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m5-3",
+        slug: "module-3",
         number: "M5.3",
         name: "Selective Disclosure Systems",
         description: "Credential circuits, ZKredential workflows, soulbound NFTs, and employer portals.",
@@ -1407,6 +1553,16 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 14
+          },
+          {
+            slug: "when-to-use-zk",
+            title: "When to use ZK, and when not to",
+            description: "Private data plus a public rule is a good fit. Most other problems have a simpler answer.",
+            tags: ["zk", "architecture", "mistake"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 10
           }
         ]
       }
@@ -1422,9 +1578,9 @@ export const tracks: Track[] = [
     color: "#f97316",
     difficulty: "expert",
     prerequisites: [3, 4],
-    estimatedHours: 7,
-    moduleCount: 3,
-    lessonCount: 9,
+    estimatedHours: 3,
+    moduleCount: 4,
+    lessonCount: 14,
     heroProject: {
       name: "ZeroLeak",
       description: "Exam paper leak prevention system: PDF encrypted in-browser with AES-256-GCM, encryption key split using Shamir Secret Sharing, smart contract timelock."
@@ -1434,9 +1590,10 @@ export const tracks: Track[] = [
     modules: [
       {
         id: "m6-1",
+        slug: "module-1",
         number: "M6.1",
-        name: "Cryptographic Security Patterns",
-        description: "Replays, nonces, EIP-712 domain separation, ecrecover malleability, and secret sharing.",
+        name: "Signature Security",
+        description: "Signatures that can be used only once, only where you meant, and only by the right person.",
         lessons: [
           {
             slug: "replay-attacks-nonces",
@@ -1467,9 +1624,58 @@ export const tracks: Track[] = [
             hasMistake: true,
             hasProject: false,
             estimatedMinutes: 14
+          }
+        ]
+      },
+      {
+        id: "m6-4",
+        slug: "module-4",
+        number: "M6.2",
+        name: "Contract Attacks & Testing",
+        description: "Attacks that use public transactions and prices, and tests that search for problems you did not think of.",
+        lessons: [
+          {
+            slug: "front-running-and-mev",
+            title: "Front-running and MEV",
+            description: "Waiting transactions are public, so others can act on yours first. How sandwich attacks work and how to limit them.",
+            tags: ["security", "mev", "mempool"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 12
           },
           {
+            slug: "oracle-manipulation",
+            title: "Oracles and price manipulation",
+            description: "Contracts cannot see the outside world. Where prices come from, and how attackers bend them with borrowed money.",
+            tags: ["security", "oracles", "defi"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 12
+          },
+          {
+            slug: "fuzz-and-invariant-testing",
+            title: "Fuzz and invariant testing",
+            description: "Let the computer try thousands of strange inputs, and state the rules that must never break.",
+            tags: ["testing", "foundry", "security"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 13
+          }
+        ]
+      },
+      {
+        id: "m6-2",
+        slug: "module-2",
+        number: "M6.3",
+        name: "Secrets & Abuse Protection",
+        description: "Keep private data private, and keep bots from draining what you offer.",
+        lessons: [
+          {
             slug: "aes-browser-crypto",
+            moduleSlug: "module-1",
             title: "AES-256-GCM — symmetric encryption in-browser",
             description: "Web Crypto API. Encrypting PDFs client-side before IPFS uploading.",
             tags: ["encryption", "web-crypto", "real-code"],
@@ -1480,6 +1686,7 @@ export const tracks: Track[] = [
           },
           {
             slug: "shamir-secret-sharing",
+            moduleSlug: "module-1",
             title: "Shamir Secret Sharing — distributed trust",
             description: "K-of-N threshold keys. Removing single-source targets.",
             tags: ["cryptography", "secrets", "diagram"],
@@ -1487,15 +1694,7 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 15
-          }
-        ]
-      },
-      {
-        id: "m6-2",
-        number: "M6.2",
-        name: "Application-Level Security",
-        description: "Smart contract rate limiting, Sybil resistance, ProxyShield WAF setups.",
-        lessons: [
+          },
           {
             slug: "rate-limiting-contracts",
             title: "Rate limiting — protecting on-chain and off-chain resources",
@@ -1520,10 +1719,31 @@ export const tracks: Track[] = [
       },
       {
         id: "m6-3",
-        number: "M6.3",
-        name: "Production Reliability",
-        description: "Fallback RPC circuits, gas escalations, contract upgrades, and audit logs.",
+        slug: "module-3",
+        number: "M6.4",
+        name: "Running in Production",
+        description: "Share control, upgrade safely, survive provider failures, and respond when something breaks.",
         lessons: [
+          {
+            slug: "multisigs-and-timelocks",
+            title: "Multisigs and timelocks — no single point of failure",
+            description: "Require several people to approve, and make everyone wait before a powerful change takes effect.",
+            tags: ["security", "governance", "operations"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 11
+          },
+          {
+            slug: "contract-upgrades-uups",
+            title: "Smart contract upgrade patterns",
+            description: "UUPS vs Transparent proxies. Upgradability risks.",
+            tags: ["upgrades", "proxy"],
+            hasDiagram: false,
+            hasMistake: false,
+            hasProject: false,
+            estimatedMinutes: 14
+          },
           {
             slug: "fallback-rpc-resilience",
             title: "Fallback RPC architecture",
@@ -1535,14 +1755,14 @@ export const tracks: Track[] = [
             estimatedMinutes: 13
           },
           {
-            slug: "contract-upgrades-uups",
-            title: "Smart contract upgrade patterns",
-            description: "UUPS vs Transparent proxies. Upgradability risks.",
-            tags: ["upgrades", "proxy"],
+            slug: "monitoring-and-incident-response",
+            title: "Monitoring and incident response",
+            description: "Know when something is wrong, pause safely, and follow a plan you wrote before the bad day.",
+            tags: ["operations", "monitoring", "security"],
             hasDiagram: false,
-            hasMistake: false,
+            hasMistake: true,
             hasProject: false,
-            estimatedMinutes: 14
+            estimatedMinutes: 12
           }
         ]
       }
@@ -1553,14 +1773,14 @@ export const tracks: Track[] = [
     slug: "track-7",
     number: "T7",
     name: "Real-World Blockchain Systems",
-    tagline: "Real-World Blockchain Systems — Orchestrate indexers, node clusters, and production networks.",
-    description: "Dissect fully deployed production systems. Fake drugs, exam leaks, and credential privacy—solving real problems with real systems.",
+    tagline: "Real-World Blockchain Systems — Study real systems, audit contracts, and design your own.",
+    description: "Take real systems apart: fake drugs, exam leaks and famous failures. Then learn to run an audit and design a system of your own.",
     color: "#06b6d4",
     difficulty: "expert",
     prerequisites: [5, 6],
-    estimatedHours: 6,
-    moduleCount: 3,
-    lessonCount: 8,
+    estimatedHours: 3,
+    moduleCount: 4,
+    lessonCount: 11,
     heroProject: {
       name: "ChainCure + CiviChain",
       description: "ChainCure: pharmaceutical anti-counterfeiting with 5-actor supply chain, QR verification. CiviChain: civil material authentication."
@@ -1570,9 +1790,10 @@ export const tracks: Track[] = [
     modules: [
       {
         id: "m7-1",
+        slug: "module-1",
         number: "M7.1",
-        name: "Problem-First System Design & Audits",
-        description: "Problem mapping frameworks, storage collisions, and production security audits.",
+        name: "Problem-First System Design",
+        description: "Start from a real problem and choose only the blockchain parts it needs.",
         lessons: [
           {
             slug: "problem-solution-mapping",
@@ -1583,26 +1804,6 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 12
-          },
-          {
-            slug: "storage-collision-proxies",
-            title: "Proxy storage collisions & delegatecall audits",
-            description: "How misaligned storage slots between proxy and implementation brick contracts.",
-            tags: ["audit", "delegatecall", "security", "mistake"],
-            hasDiagram: false,
-            hasMistake: true,
-            hasProject: false,
-            estimatedMinutes: 15
-          },
-          {
-            slug: "spot-the-bug-audit-lab",
-            title: "Spot-the-Bug: Interactive Solidity Audit Lab",
-            description: "Hunt down reentrancy, oracle manipulation, and precision loss in real Solidity snippets.",
-            tags: ["audit", "interactive", "security"],
-            hasDiagram: true,
-            hasMistake: true,
-            hasProject: true,
-            estimatedMinutes: 18
           },
           {
             slug: "chaincure-counterfeit-problem",
@@ -1618,6 +1819,7 @@ export const tracks: Track[] = [
       },
       {
         id: "m7-2",
+        slug: "module-2",
         number: "M7.2",
         name: "Cryptographic Trust Architecture",
         description: "Zero-trust modeling, audit trails, and multi-party coordination systems.",
@@ -1645,10 +1847,62 @@ export const tracks: Track[] = [
         ]
       },
       {
-        id: "m7-3",
+        id: "m7-4",
+        slug: "module-4",
         number: "M7.3",
-        name: "Production Case Studies",
-        description: "Overengineering traps, gas fees under load, and account abstraction bridges.",
+        name: "Audits & Autopsies",
+        description: "Learn from real failures, then practise finding bugs before attackers do.",
+        lessons: [
+          {
+            slug: "the-dao-hack",
+            title: "The DAO hack — a full autopsy",
+            description: "In 2016 one misplaced line let an attacker drain millions of ETH. Follow the code, the attack, and the split that followed.",
+            tags: ["autopsy", "reentrancy", "history"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 13
+          },
+          {
+            slug: "storage-collision-proxies",
+            moduleSlug: "module-1",
+            title: "Proxy storage collisions & delegatecall audits",
+            description: "How misaligned storage slots between proxy and implementation brick contracts.",
+            tags: ["audit", "delegatecall", "security", "mistake"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 15
+          },
+          {
+            slug: "spot-the-bug-audit-lab",
+            moduleSlug: "module-1",
+            title: "Spot-the-Bug: Interactive Solidity Audit Lab",
+            description: "Hunt down reentrancy, oracle manipulation, and precision loss in real Solidity snippets.",
+            tags: ["audit", "interactive", "security"],
+            hasDiagram: true,
+            hasMistake: true,
+            hasProject: true,
+            estimatedMinutes: 18
+          },
+          {
+            slug: "how-to-run-an-audit",
+            title: "How to run an audit, from scope to report",
+            description: "A repeatable way to review a contract with AI beside you, and how to write findings people can act on.",
+            tags: ["audit", "security", "process"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 14
+          }
+        ]
+      },
+      {
+        id: "m7-3",
+        slug: "module-3",
+        number: "M7.4",
+        name: "Case Studies & Capstone",
+        description: "Why projects fail, how systems scale, and a design of your own.",
         lessons: [
           {
             slug: "failed-blockchain-projects",
@@ -1669,6 +1923,16 @@ export const tracks: Track[] = [
             hasMistake: false,
             hasProject: false,
             estimatedMinutes: 13
+          },
+          {
+            slug: "capstone-design-your-own-system",
+            title: "Capstone — design your own system",
+            description: "Take one real problem from idea to design document, using everything from Tracks 0 to 7.",
+            tags: ["capstone", "architecture", "design"],
+            hasDiagram: false,
+            hasMistake: true,
+            hasProject: false,
+            estimatedMinutes: 30
           }
         ]
       }
