@@ -1,12 +1,12 @@
 ---
 title: "RPC explained — your app's phone line to the blockchain"
-description: "ABI as translator, RPC as phone line, EVM as execution environment. The three invisible layers between your code and the blockchain."
+description: "How an app talks to a blockchain: it sends a question to a node and gets an answer. Reads are free, writes cost gas."
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 3
-moduleName: "Networks & Storage"
-lesson: 2
+module: 5
+moduleName: "Networks & Connections"
+lesson: 4
 difficulty: "beginner"
 estimatedMinutes: 12
 tags: ["rpc", "infrastructure", "abi", "evm"]
@@ -19,228 +19,224 @@ heroProjectContribution: "RPC call visualization panel for the Visual Blockchain
 
 # RPC Explained — Your App's Phone Line to the Blockchain
 
-When I first wrote `const provider = new ethers.JsonRpcProvider("https://polygon-rpc.com")`, I had no idea what was happening. I knew it "connected to the blockchain." But connected how? Through what? And when I called `contract.vote(42)`, how did the number `42` get translated into something the blockchain understood?
+When I first copied a line of code that "connected to the blockchain", I had no idea what was happening. Connected how? To what? There was a web address in the code, but whose address was it?
 
-There are three invisible layers between your JavaScript code and the blockchain: the **ABI**, the **RPC**, and the **EVM**. Understanding them transforms you from someone who copies code to someone who debugs production systems.
-
----
-
-### 1. The Problem: How Does Your Code Talk to a Decentralized Network?
-
-In Web2, your frontend talks to your backend via HTTP REST calls or GraphQL. The backend is a server with a known IP address running your code.
-
-In Web3, the "backend" is a decentralized network of thousands of nodes. You can't just call `fetch("https://ethereum.com/api/vote")`. There's no single server. There's no REST API designed for your specific contract.
-
-So how does `contract.vote(42)` in your React app become an actual state change on the blockchain?
-
-Three translations happen:
-
-1. **ABI** translates your human-readable function call into binary data
-2. **RPC** transmits that binary data to a blockchain node
-3. **EVM** executes the binary data and updates state
+The answer is simpler than I expected: **my app was calling a node and asking it a question.**
 
 ---
 
-### 2. Layman Explanation: The Restaurant, The Phone, The Kitchen
+### 1. The Problem: There Is No Central Server to Call
 
-Think of ordering food from a restaurant kitchen you can't see:
+A normal app talks to a server owned by one company. Instagram's app asks Instagram's server for your photos.
 
-- **ABI = The Menu.** It tells you what dishes (functions) exist, what ingredients (arguments) each requires, and the exact format to place your order. Without the menu, you'd be shouting random food names into the void.
+A blockchain has no head office. It has thousands of [nodes](/learn/track-0/module-1/what-is-a-node), and each one keeps a copy of the ledger. So your app only needs to reach **one** of them, and ask it.
 
-- **RPC = The Phone Line.** It's how your order gets from you to the kitchen. You don't walk into the kitchen yourself — you call in. The phone line is a standard protocol (JSON-RPC 2.0) that both sides understand.
+The way apps and nodes talk to each other is called **RPC**, short for **Remote Procedure Call**. In plain words: asking another computer to do something for you. The web address of a node that accepts these questions is called an **RPC URL**.
 
-- **EVM = The Kitchen.** The actual place where your order is cooked (executed). It has specific equipment (opcodes), limited counter space (stack), ingredient storage (state), and a timer that charges you per second of cooking time (gas).
-
-You never see the kitchen. You only interact with the menu and the phone. But understanding all three is what separates a chef from someone who just orders takeout.
+MetaMask works this way too. It shows your balance because it asks a node for it.
 
 ---
 
-### 3. Technical Explanation
+### 2. Ordering Food by Phone
 
-#### Part A: ABI — The Translator
+Think of a restaurant kitchen you can't see:
 
-<Diagram type="abi-translator" caption="The ABI encodes your human-readable function call into the exact hexadecimal format the EVM expects. Think of it as a translator between JavaScript and bytecode." />
-
-<LessonImage
-  src="/images/track-0/rpc_abi_evm_1780492899017.png"
-  alt="RPC, ABI, and EVM — the three invisible layers between your code and the blockchain"
-  caption="ABI translates your function call into binary calldata. RPC transmits that data to a node over JSON-RPC. The EVM executes the bytecode against global state."
-/>
-
-The ABI (Application Binary Interface) is a JSON file that describes every function in your smart contract:
-
-```typescript
-// Your Solidity contract:
-// function vote(uint256 proposalId) public { ... }
-
-// The ABI describes it as:
-const abi = [{
-  "name": "vote",
-  "type": "function",
-  "inputs": [{ "name": "proposalId", "type": "uint256" }],
-  "outputs": [],
-  "stateMutability": "nonpayable"
-}];
-
-// When you call contract.vote(42), ethers.js uses the ABI to encode:
-// Function selector: keccak256("vote(uint256)").slice(0,4) = 0x0121b93f
-// Argument: 42 padded to 32 bytes = 0x000000000000000000000000000000000000000000000000000000000000002a
-// Final calldata: 0x0121b93f000000000000000000000000000000000000000000000000000000000000002a
-```
-
-The first 4 bytes are the **function selector** — a hash of the function signature. The remaining bytes are the ABI-encoded arguments, each padded to 32-byte slots.
-
-#### Part B: RPC — The Phone Line
+- **The kitchen is the node.** It has everything you need to know, and it does the work.
+- **The phone line is RPC.** You call, say what you want in a form the kitchen understands, and get a reply.
+- **Asking "what's on the menu today?" is a read.** It is free, and nothing changes in the kitchen.
+- **Placing an order is a write.** You have to pay, and something really happens.
 
 <RPCPhoneLineDiagram />
 
-RPC (Remote Procedure Call) is a standardized protocol. Every Ethereum node speaks JSON-RPC 2.0:
+---
 
-```typescript
-// What ethers.js actually sends over HTTP:
-const rpcRequest = {
-  jsonrpc: "2.0",
-  method: "eth_sendTransaction",
-  params: [{
-    from: "0xYourAddress...",
-    to: "0xContractAddress...",
-    data: "0x0121b93f000000000000000000000000000000000000000000000000000000000000002a",
-    gas: "0x30d40"  // 200,000 in hex
-  }],
-  id: 1
-};
+### 3. A Real Question and a Real Answer
 
-// Key RPC methods you'll use constantly:
-// eth_call          → Read data from contract (FREE, no gas)
-// eth_sendTransaction → Write data (costs gas)
-// eth_getBalance    → Check an address's balance
-// eth_blockNumber   → Get the latest block number
-// eth_getTransactionReceipt → Check if a tx was mined
+An RPC message is a small piece of text. This one asks, "What is the latest block number?"
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "eth_blockNumber",
+  "params": [],
+  "id": 1
+}
 ```
 
-You never run a full node yourself. Services like **Infura** and **Alchemy** run nodes for you and expose them as RPC endpoints. Your app just needs the URL.
+- `method` is the question.
+- `params` holds any details the question needs. This one needs none.
+- `id` is a label, so you can match the answer to the question.
+- `jsonrpc` is the version of the message format.
 
-#### Part C: EVM — The Kitchen
+The node replies with something like this:
 
-<Diagram type="evm-execution" caption="The EVM is a stack-based virtual machine with 1024 stack slots, volatile memory, permanent storage, and a gas meter that ticks down with every operation." />
+```json
+{ "jsonrpc": "2.0", "id": 1, "result": "0x16e3600" }
+```
 
-The Ethereum Virtual Machine executes your contract's bytecode. It's a simple stack machine:
+The result is a number written in **hexadecimal**, a way of counting that uses 0–9 and a–f. The `0x` at the start tells you so. This one is block 24,000,000.
 
-- **Stack:** A 1024-element deep stack of 256-bit values. Opcodes push and pop values.
-- **Memory:** A byte-addressable volatile area. Cleared after each call.
-- **Storage:** Permanent key-value store. This is where `mapping`s and state variables live. Writing here costs 20,000 gas.
-- **Gas Meter:** Ticks down with every opcode executed. When it hits zero, execution reverts.
+These are the questions you will meet most often:
 
-Every validator node in the world runs the same EVM code with the same inputs and must arrive at exactly the same output. This deterministic execution is what makes consensus possible.
+| Method | What it means | Cost |
+| :--- | :--- | :--- |
+| `eth_blockNumber` | What is the latest block? | Free |
+| `eth_getBalance` | How much ETH does this address have? | Free |
+| `eth_call` | Run this contract function, but change nothing | Free |
+| `eth_sendRawTransaction` | Here is a signed transaction. Please pass it on | Uses gas |
 
 ---
 
-### 4. Real-World Usage: Debugging with This Mental Model
+### 4. Reads Are Free, Writes Cost Gas
 
-When a transaction fails in production, this 3-layer model tells you exactly where to look:
+**A read** asks one node to look something up in its own copy. Nobody else has to do any work, nothing changes, and you don't need a wallet.
 
-| Symptom | Layer | Likely Cause |
-|---------|-------|-------------|
-| "Invalid function" or "Cannot estimate gas" | ABI | Recompiled contract, forgot to copy the updated ABI JSON or address to the frontend |
-| "Network error" or timeout | RPC | RPC endpoint down, rate limited, or wrong URL |
-| "Out of gas" revert | EVM | Gas limit too low for the computation |
-| "Execution reverted" | EVM | require() check failed in the contract |
-| Wrong return data | ABI | ABI doesn't match deployed contract version |
+**A write** changes the shared ledger. Every node has to check it, so it needs gas, and it needs your signature. It happens in this order:
 
-<AIAgentPlaybook
-  title="Wire a Safe RPC + ABI Reader Script with AI"
-  prompt="Write a 30-line TypeScript script using viem or ethers v6 that connects to an RPC URL from process.env.RPC_URL, calls eth_blockNumber and a read-only contract function (eth_call), and prints the decoded result with clear error handling if the ABI or address is wrong."
-  watchFor={[
-    "Verify read-only calls use readContract / eth_call—never a gas-spending write transaction.",
-    "Check that the ABI file is imported from your latest build artifact so function selectors match."
-  ]}
-  deployChecks={[
-    "Keep paid Alchemy/Infura API keys on the server or in .env.local—never expose private keys in client components.",
-    "Add a fallback RPC URL for production resilience."
-  ]}
+1. The app asks your wallet to send a transaction.
+2. The wallet shows you the details. If you approve, it **signs** the transaction on your device.
+3. The wallet passes the **signed** transaction to a node, using `eth_sendRawTransaction`.
+4. The node checks it and shares it with the network. It waits in the mempool until a validator puts it in a block.
+
+Your private key never travels down the phone line. The node only ever sees the finished signature.
+
+---
+
+### 5. Whose Phone Number Are You Calling?
+
+You can run your own node, but most apps use a company that runs nodes for them. Alchemy and Infura are two well-known ones. You sign up and get your own RPC URL with a secret key inside it. There are also public RPC URLs that anyone can use, with tighter limits.
+
+In code, you rarely write these messages by hand. JavaScript developers use a library to do it. The two most popular are **viem** and **ethers**. This is viem asking for a balance:
+
+```typescript
+import { createPublicClient, http, formatEther } from "viem";
+import { mainnet } from "viem/chains";
+
+// Which network, and which node to call
+const client = createPublicClient({
+  chain: mainnet,
+  transport: http("https://ethereum-rpc.publicnode.com"),
+});
+
+// A free read: this sends eth_getBalance for you
+const balance = await client.getBalance({
+  address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+});
+
+console.log(formatEther(balance)); // wei turned into ETH
+```
+
+You don't need to memorise this. You should be able to read it: pick a network, pick a node, ask a question, print the answer.
+
+When you call a smart contract, one more step is needed. Your app has to turn something like "vote for number 42" into bytes the contract understands. A file that describes the contract makes that possible. You will meet it in Track 1, in [ABI as translator](/learn/track-1/module-3/abi-as-translator).
+
+<LessonImage
+  src="/images/track-0/rpc_abi_evm_1780492899017.png"
+  alt="The path from your app to the blockchain, with RPC carrying the message to a node"
+  caption="RPC is the middle of the path: it carries the message from your app to a node. The steps on either side of it are covered in Track 1."
 />
 
----
-
 <RealityCheck>
-  Free-tier RPC providers (Infura, Alchemy) have rate limits: typically 10-25 requests per second. In production, you need a paid plan or your own dedicated node. Many dApps also use WebSocket connections (wss://) instead of HTTP for real-time event subscriptions, which counts differently against rate limits.
+  Free RPC URLs limit how many questions you can ask. Ask too many and you get the error **"429 Too Many Requests"**. The blockchain is fine. Your phone line is just busy. Wait, use your own RPC URL, or keep a second one as a backup.
 </RealityCheck>
 
----
-
 <MistakeCallout>
-  Called a view function (read-only) using eth_sendTransaction instead of eth_call. Paid gas for a read operation that should have been free. The ethers.js library handles this automatically — contract.balanceOf() uses eth_call, contract.transfer() uses eth_sendTransaction — but when using raw RPC calls or viem, you need to know the difference.
+  I once read a value from a contract by sending a transaction. It worked, but I paid gas for an answer I could have had for free with `eth_call`. Before anything opens your wallet, ask: does this change the ledger, or am I just looking something up?
 </MistakeCallout>
 
----
-
 <KeyConfusion>
-  **"If RPC endpoints are run by companies like Infura, doesn't that make it centralized?"**
+  **"If a company runs the node, isn't that centralized?"**
 
-  Technically, yes — your app's connection point is centralized. If Infura goes down, your app can't reach the blockchain (this actually happened in 2020). Production apps should use multiple RPC providers as fallbacks, or run their own nodes. The blockchain itself remains decentralized; only your access point is centralized.
+  Your connection is, yes. If that company has a problem, your app can't see the blockchain until it is fixed. It happened to Infura in November 2020. But the blockchain itself kept running, and anyone using another healthy node could still reach it. That is why serious apps keep more than one RPC URL.
 </KeyConfusion>
 
----
+<LessonChallenge id="rpc-explained-curl">
+Call a node yourself. Open a terminal (on Windows, use Git Bash) and run this:
 
-<LessonChallenge>
-  Open a terminal and run a raw RPC call using curl: `curl -X POST https://ethereum-rpc.publicnode.com -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}'`. The response is the latest Ethereum block number in hexadecimal. Convert it to decimal. You just talked directly to the Ethereum network without any library.
+`curl -X POST https://ethereum-rpc.publicnode.com -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}'`
+
+Turn the `result` from hexadecimal into a normal number with any online converter. Then compare it with the latest block on etherscan.io. Are they close? Why might they not be exactly the same?
 </LessonChallenge>
 
----
-
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  The Visual Blockchain Simulator includes an RPC Call Visualizer panel that shows the JSON-RPC request/response cycle in real-time as you interact with simulated contracts. The ABI encoding step is animated to show exactly how human-readable function calls transform into hex calldata.
+  The simulator has an RPC panel that shows each question your app sends and each answer the node returns, so you can see what usually stays hidden.
 </HeroProject>
 
 <AIAgentPlaybook
-  title="Wire a Resilient RPC Client with Fallback"
-  prompt="Write a minimal viem or ethers v6 helper that reads RPC_PRIMARY_URL and RPC_FALLBACK_URL from .env.local, calls getBlockNumber() with a 5-second timeout, and automatically falls back to the secondary RPC on 429 rate-limit or network errors."
+  title="Read the Blockchain with Your First Script"
+  prompt="Write a TypeScript script of about 30 lines using viem. Read the RPC URL from an environment variable called RPC_URL, in a file named .env.local. Connect to the Sepolia testnet, check that the chain ID is 11155111, then print the latest block number and the ETH balance of an address I pass in. Only read data: no wallet, no private key, no transactions. Show a clear message if the RPC URL is missing or the node answers 429. Tell me how to run it."
   watchFor={[
-    "Do not hardcode public RPC URLs for production apps—they throttle quickly with 429 Too Many Requests.",
-    "Check that the AI doesn't mix ethers v5 syntax (providers.JsonRpcProvider) with ethers v6 (JsonRpcProvider)."
+    "The script only reads, so it must never ask for a private key.",
+    "If you choose ethers instead, say which version you want. AI tools often mix old version 5 code with version 6."
+  ]}
+  deployChecks={[
+    "Your RPC URL contains a secret key. Keep it in .env.local, and make sure that file is listed in .gitignore.",
+    "Compare the balance it prints with the Sepolia explorer."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-0/module-3/rpc-explained"
-  title="Chapter Check: ABI, RPC & EVM"
-  scope="chapter"
+  quizId="track-0/module-3"
+  title="Module Mastery Check: Networks & Connections"
+  scope="module"
   trackSlug="track-0"
   moduleSlug="module-3"
   lessonSlug="rpc-explained"
   questions={[
     {
-      question: "You see '429 Too Many Requests' when running a deployment or indexing script. Which layer failed?",
+      question: "What does an RPC URL point to?",
       options: [
-        "The Solidity compiler",
-        "The RPC node endpoint (rate-limiting a free/public URL)",
-        "The Ethereum Virtual Machine opcode table"
+        "The head office of Ethereum",
+        "A node that answers questions about the blockchain",
+        "Your wallet's backup"
       ],
       correctIndex: 1,
-      explanation: "Public RPC endpoints heavily rate-limit requests. Use a dedicated Alchemy/Infura/QuickNode URL with a fallback.",
+      explanation: "There is no central server. Your app calls one of many nodes, and each one has its own copy of the ledger.",
       topic: "RPC & Testnets"
     },
     {
-      question: "Which JSON-RPC method reads contract data for free without spending gas?",
+      question: "Which of these is free?",
       options: [
-        "eth_call",
-        "eth_sendTransaction",
-        "eth_burnGas"
+        "Reading an address's balance",
+        "Sending ETH on mainnet",
+        "Changing a value in a smart contract"
       ],
       correctIndex: 0,
-      explanation: "eth_call simulates execution on a single node and returns the result for free; eth_sendTransaction broadcasts a state change and costs gas.",
+      explanation: "A read asks one node to look something up. A write changes the shared ledger, so it needs a signature and gas.",
       topic: "RPC & Testnets"
     },
     {
-      question: "When prompting Cursor/Claude to write RPC code, why should you specify 'ethers v6' or 'viem' explicitly?",
+      question: "You approve a transaction in your wallet. What does the node receive?",
       options: [
-        "Otherwise the AI often mixes ethers v5 and v6 syntax, causing broken imports and runtime errors",
-        "Because ethers v6 only runs on Polygon",
-        "To disable TypeScript checking"
+        "Your private key, so it can sign for you",
+        "Your seed phrase",
+        "The signed transaction, and never your key"
+      ],
+      correctIndex: 2,
+      explanation: "Signing happens on your device. Only the signed transaction is sent to the node.",
+      topic: "Signing & Security"
+    },
+    {
+      question: "Your script stops with '429 Too Many Requests'. What went wrong?",
+      options: [
+        "You asked that node too many questions and reached its limit",
+        "The blockchain has stopped",
+        "Your test ETH has run out"
       ],
       correctIndex: 0,
-      explanation: "Specifying exact library versions in your prompt or .cursorrules stops the AI from hallucinating hybrid v5/v6 code.",
-      topic: "Prompting & AI Setup"
+      explanation: "Slow down, use your own RPC URL, or add a backup.",
+      topic: "RPC & Testnets"
+    },
+    {
+      question: "Esha is building a game where players make many tiny moves. Which is the best first step?",
+      options: [
+        "Put it straight on Ethereum Mainnet",
+        "Try it on a testnet, then launch on a low-fee network such as a rollup",
+        "Ask players for their private keys so that moves are free"
+      ],
+      correctIndex: 1,
+      explanation: "Test for free first, then choose a network whose fees and security fit the app.",
+      topic: "L1 vs L2 Architecture"
     }
   ]}
 />

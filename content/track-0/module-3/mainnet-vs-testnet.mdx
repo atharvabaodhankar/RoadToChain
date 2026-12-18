@@ -1,11 +1,11 @@
 ---
 title: "Mainnet vs testnet — NOT the same thing"
-description: "Why ETH costs $3,000 but Sepolia ETH is free. Chain IDs, faucets, token economics, and why Polygon is cheap. The value mental model every beginner needs."
+description: "Mainnet uses real money. Testnets are free practice copies. Chain IDs, faucets, and how to get your first test ETH."
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 3
-moduleName: "Networks & Storage"
+module: 5
+moduleName: "Networks & Connections"
 lesson: 1
 difficulty: "beginner"
 estimatedMinutes: 12
@@ -19,225 +19,170 @@ heroProjectContribution: "Network selector and gas cost comparison panel for the
 
 # Mainnet vs Testnet — NOT the Same Thing
 
-I'll never forget the moment of confusion: I had just deployed my first smart contract to Sepolia testnet. MetaMask showed "0.1 ETH" in my wallet. For about thirty seconds, I genuinely thought I had real money. I even started calculating what 0.1 ETH was worth in dollars.
+I'll never forget the moment of confusion. I had just put my first smart contract on a practice network called Sepolia. MetaMask showed "0.1 ETH" in my wallet. For about thirty seconds, I genuinely thought I had real money. I even started working out what 0.1 ETH was worth in dollars.
 
-I literally spent an hour searching for cross-chain bridges or looking up if I could sell my testnet Sepolia ETH on Uniswap for real USDT, thinking I had discovered the ultimate cryptographic loophole to get rich quick.
+I then spent an hour looking for a way to sell it for real money, thinking I had found the ultimate loophole to get rich quick.
 
-Then the hard reality hit me: **Sepolia ETH is completely, 100% worthless.** Anyone can get unlimited amounts for free from a faucet. The "0.1 ETH" in my wallet was monopoly money.
+Then reality hit me: **Sepolia ETH is completely worthless.** Anyone can get it for free. The "0.1 ETH" in my wallet was monopoly money.
 
-But this led me to a much deeper question that took weeks to fully understand: **Why does mainnet ETH have value at all? Who decides that 1 ETH is worth $3,000? And why is Polygon so much cheaper than Ethereum?**
-
----
-
-### 1. The Problem: Same Interface, Completely Different Realities
-
-Open MetaMask. Switch between Ethereum Mainnet and Sepolia Testnet. The UI looks identical. The wallet shows "ETH" in both cases. Transaction confirmations look the same. Contract interactions work the same way.
-
-But one costs real money. The other is completely free. Same code. Same tools. Same wallet. **Completely different economic reality.**
-
-This is deeply confusing for beginners. And the confusion leads to real mistakes: deploying production contracts to testnets, confusing chain IDs, sending real tokens to testnet addresses, or — worst of all — deploying untested contracts directly to mainnet.
+That raised a better question: **why is one ETH worth real money, and another ETH worth nothing?**
 
 ---
 
-### 2. Layman Explanation: Monopoly Money vs Real Cash
+### 1. Same Screen, Different Reality
 
-Imagine two poker games running in the same casino:
+Ethereum is software, and anyone can run a separate copy of it. So there is more than one Ethereum network:
 
-**Table 1 (Mainnet):** Everyone bought in with real cash. The chips represent actual dollars. Security guards watch every hand. Cheating means losing your $50,000 deposit. Every player is invested, attentive, and serious.
+- **Mainnet** is the main network. Its ETH is bought and sold for real money.
+- A **testnet** is a practice network. It works the same way, but its ETH has no value. **Sepolia** is the testnet most Ethereum developers use.
 
-**Table 2 (Testnet):** Everyone plays with free chips from the house. No money at risk. No security guards. If someone cheats, the worst that happens is the table gets reset. Players experiment with wild strategies they'd never try with real money.
-
-The cards, the rules, the table, and the dealer are identical at both tables. The only difference is **what's at stake.** And that difference in stakes creates entirely different behaviors.
-
-This is exactly the relationship between mainnet and testnet.
+Open MetaMask and switch from Ethereum Mainnet to Sepolia. The screen looks almost the same. Your address is the same too, because [it comes from your key](/learn/track-0/module-4/keys-and-addresses), not from the network. But the balances are separate. They are two different ledgers.
 
 ---
 
-### 3. Technical Explanation: What Creates Value?
+### 2. Monopoly Money vs Real Cash
+
+Imagine two poker games in the same casino:
+
+**Table 1 (Mainnet):** Everyone bought in with real cash. Every player is careful, because every mistake costs money.
+
+**Table 2 (Testnet):** Everyone plays with free chips from the house. Players try wild moves they would never try with real money.
+
+The cards, the rules and the dealer are the same at both tables. The only difference is **what's at stake**.
 
 <MainnetVsTestnetExplorer />
 
 <LessonImage
   src="/images/track-0/mainnet_vs_testnet_1780492857927.png"
   alt="Mainnet vs Testnet — economic reality, chain IDs, and value comparison"
-  caption="Mainnet ETH has value because validators stake real capital, block space is scarce, and EIP-1559 burns tokens. Testnet ETH has zero value: no stakes, unlimited supply, no market, resettable."
-/>
-
-**Why Mainnet ETH Has Value:**
-
-1. **Real Economic Stakes:** Validators on Ethereum lock up 32 ETH (~$96,000) as collateral. If they cheat or go offline, their stake gets "slashed" (destroyed). Over $50 billion in total value is staked across the network.
-
-2. **Scarce Block Space:** Each Ethereum block has limited computational capacity. When demand exceeds supply (during NFT mints, DeFi events), gas prices spike. Users compete for inclusion by paying higher fees.
-
-3. **EIP-1559 Burn Mechanism:** Since the London hardfork, the base fee portion of every transaction fee is permanently burned (removed from circulation). On high-activity days, more ETH is burned than issued — making ETH deflationary.
-
-4. **Market Consensus:** ETH is traded on hundreds of exchanges. The price is set by global supply and demand. Real businesses, protocols, and DeFi platforms require ETH for operations.
-
-5. **Security Budget:** The value of ETH directly funds network security. Higher ETH price → higher staking rewards → more validators → more security.
-
-**Why Testnet ETH Has Zero Value:**
-
-1. **No Stakes:** Anyone can run a testnet validator with no real collateral.
-2. **Unlimited Supply:** Faucets mint testnet tokens on demand, for free.
-3. **No Burns:** No economic mechanism removes testnet tokens from supply.
-4. **No Market:** Testnet tokens aren't listed on any exchange.
-5. **Resettable:** Testnet chains can be reset, wiping all state.
-
-```typescript
-// These look identical in code, but have completely different economic realities:
-
-// Mainnet — real money, real gas costs
-const mainnetProvider = new ethers.JsonRpcProvider(
-  "https://eth-mainnet.g.alchemy.com/v2/YOUR_KEY"
-);
-// chainId: 1
-// 1 ETH ≈ $3,000
-// Gas for a simple transfer: ~$0.50-5.00
-
-// Sepolia Testnet — monopoly money, free gas
-const sepoliaProvider = new ethers.JsonRpcProvider(
-  "https://eth-sepolia.g.alchemy.com/v2/YOUR_KEY"
-);
-// chainId: 11155111
-// 1 Sepolia ETH = $0.00
-// Gas: free (get tokens from faucet)
-```
-
----
-
-### 4. Why Polygon Is Cheap (and Ethereum Is Expensive)
-
-This is another question that confused me for weeks: if Ethereum and Polygon run the same EVM code, why are Polygon transactions 1000x cheaper?
-
-**The answer is block space supply and demand:**
-
-| Factor | Ethereum Mainnet | Polygon PoS |
-|--------|-----------------|-------------|
-| Block time | ~12 seconds | ~2 seconds |
-| Block gas limit | 30M gas | 30M gas |
-| Blocks per minute | ~5 | ~30 |
-| Gas supply per minute | ~150M gas | ~900M gas |
-| Network demand | Very high (DeFi, NFTs) | Lower |
-| Gas price | 20-100+ gwei | 30-50 gwei |
-| Simple transfer cost | $0.50-5.00 | $0.001-0.01 |
-
-Polygon has 6x more block space per unit time, and significantly lower demand. More supply + less demand = cheaper prices. It's basic economics applied to computational resources.
-
-**But there's a tradeoff:** Polygon has fewer validators (~100 vs Ethereum's ~900,000), less economic security, and shorter finality guarantees. You get cheaper transactions, but with less decentralization.
-
-```typescript
-// Same contract, same code, dramatically different costs:
-// Ethereum Mainnet: $2.50 per vote transaction
-// Polygon Mainnet:  $0.003 per vote transaction
-// Sepolia Testnet:  $0.00 per vote transaction (free)
-
-// This is why most consumer dApps deploy on L2s or Polygon
-```
-
----
-
-### 5. Faucets: Where Free Tokens Come From
-
-A faucet is simply a smart contract (or web service) that sends testnet tokens to anyone who requests them:
-
-```solidity
-// Simplified faucet contract
-contract Faucet {
-    function requestTokens() external {
-        require(block.timestamp > lastRequest[msg.sender] + 1 days);
-        lastRequest[msg.sender] = block.timestamp;
-        payable(msg.sender).transfer(0.1 ether); // testnet ETH, costs nothing
-    }
-}
-// This works because testnet validators don't require real stakes
-// and testnet tokens have no market value
-```
-
-Popular faucets: Alchemy Sepolia Faucet, Infura Sepolia Faucet, and Google Cloud Web3 Faucet. All free, all rate-limited so bots don't drain them.
-
-<AIAgentPlaybook
-  title="Set Up Safe Testnet Config with AI"
-  prompt="Create a Hardhat/Foundry or viem network config file that reads SEPOLIA_RPC_URL and PRIVATE_KEY from .env.local, asserts chainId === 11155111 before sending any tx, and fails fast if .env.local is missing."
-  watchFor={[
-    "Confirm the AI never writes a fallback hardcoded private key or real RPC API key in the TypeScript file.",
-    "Make sure .env.local is listed in .gitignore before running any script."
-  ]}
-  deployChecks={[
-    "Run `git status` to verify `.env.local` is untracked.",
-    "Check the target chainId (11155111 for Sepolia, 84532 for Base Sepolia) before broadcasting."
-  ]}
+  caption="Mainnet ETH has a real market and real stakes behind it. Testnet ETH is free practice money with no market."
 />
 
 ---
+
+### 3. Why One Has Value and the Other Doesn't
+
+**Mainnet ETH has value because:**
+
+1. **People need it.** Every transaction on mainnet pays its gas in ETH, and space in each block is limited.
+2. **It is hard to get.** The network creates new ETH slowly, by fixed rules, and burns the base fee of every transaction.
+3. **It protects the network.** Validators lock up real ETH and can lose it if they cheat.
+4. **People trade it.** Buyers and sellers around the world set its price.
+
+**Testnet ETH has no value because** it is given away for free, no one needs to buy it, and a testnet can be shut down or replaced by a new one.
+
+---
+
+### 4. Faucets: Where Free Test ETH Comes From
+
+A transaction on a testnet still needs gas, so you need a little test ETH. You get it from a **faucet**: a website that sends a small amount of test ETH to any address you paste in.
+
+Faucets limit how much you can take per day, so that bots don't drain them. Some ask you to sign in, or to hold a little real ETH, to prove you are a real person. If one faucet says no, try another.
+
+---
+
+### 5. Chain IDs: How Your Wallet Tells Networks Apart
+
+Every network has its own number, called a **chain ID**:
+
+| Network | Chain ID | Is the money real? |
+| :--- | :--- | :--- |
+| Ethereum Mainnet | `1` | Yes |
+| Sepolia (Ethereum testnet) | `11155111` | No |
+
+Your wallet puts the chain ID inside every transaction before signing it. That way, a transaction you signed for Sepolia can't be copied and used on mainnet.
+
+---
+
+### 6. Do It Yourself: Your First Test Transaction
+
+This takes about ten minutes and costs nothing.
+
+1. **Open MetaMask and switch to Sepolia.** If you can't see it in the network list, turn on "Show test networks".
+2. **Copy your address.** It starts with `0x`.
+3. **Get test ETH.** Search for "Sepolia faucet", open one, paste your address and ask for ETH. Google Cloud and Alchemy both run one.
+4. **Wait a minute.** The test ETH appears in MetaMask while Sepolia is selected.
+5. **Create a second account in MetaMask.** Copy its address.
+6. **Send 0.001 ETH** from your first account to the second. Before you confirm, look at the network name and the gas fee.
+7. **Find it on the explorer.** Open [sepolia.etherscan.io](https://sepolia.etherscan.io) and paste in your address. Open your transaction and find the status, the block, the sender, the recipient, the nonce and the fee.
+
+You have now used a wallet, a key, a signature, gas, a block and an explorer, all in one go.
 
 <RealityCheck>
-  In production, always double-check your chain ID before deploying contracts. Deploying to mainnet when you meant testnet wastes real money. Deploying to testnet when you meant mainnet means your users can't find your contract. I've seen teams waste hundreds of dollars deploying test contracts to Ethereum mainnet because of a misconfigured environment variable.
+  A faucet only ever needs your **public address**. If a site asks for your seed phrase or private key, close it. It is a scam, even if it only talks about test ETH.
 </RealityCheck>
 
----
-
 <MistakeCallout>
-  Deployed my first contract to Sepolia and briefly thought I had real money when MetaMask showed "0.1 ETH." The 0.1 Sepolia ETH was free from a faucet. It has zero real-world value. Worse: I then tested everything on Sepolia and assumed mainnet would behave identically. It didn't — gas costs on mainnet were 100x higher, and some transactions that were cheap on testnet exceeded users' gas budgets on mainnet.
+  I tested everything on Sepolia and assumed mainnet would feel the same. The code ran the same way, but the cost didn't. Test ETH is free, so I never looked at how much gas I was using. On mainnet, my users paid for it with real money. Now I check the gas used on the testnet first.
 </MistakeCallout>
 
----
-
 <KeyConfusion>
-  **"If Polygon gas is so cheap, why doesn't everyone just use Polygon?"**
+  **"Can I move my Sepolia ETH to mainnet?"**
 
-  Three reasons: (1) **Liquidity** — most DeFi liquidity lives on Ethereum mainnet. (2) **Security** — Ethereum has 900,000+ validators securing $50B+ in stakes; Polygon has ~100 validators. (3) **Composability** — many protocols only exist on Ethereum mainnet, and cross-chain bridges introduce risk. For consumer apps, Polygon is excellent. For high-value DeFi, Ethereum's security premium is worth the cost.
+  No. They are two separate ledgers with two separate balances. No exchange buys Sepolia ETH. If somebody offers to sell you testnet ETH or "convert" it for a fee, walk away.
 </KeyConfusion>
 
----
-
-<LessonChallenge>
-  Go to the Alchemy Sepolia Faucet (https://sepoliafaucet.com) and request free testnet ETH. Then open Etherscan for Sepolia (sepolia.etherscan.io) and find the faucet contract that sent you the tokens. Look at how many transactions it processes daily. Now ask: why would anyone spend engineering effort maintaining a faucet for tokens that have zero value?
+<LessonChallenge id="mainnet-vs-testnet-first-transaction">
+After you send your test transaction, look at it on the Sepolia explorer. Then search for the same transaction hash on the mainnet explorer, etherscan.io. What do you see, and why?
 </LessonChallenge>
 
----
-
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  The Visual Blockchain Simulator includes a Network Comparator panel showing Ethereum vs Polygon vs Testnet side-by-side: block times, gas costs, validator counts, and economic security. This lesson's value mental model is the conceptual backbone of that comparison widget.
+  The simulator has a network panel that shows a main network and a test network side by side. The rules are the same on both. What changes is the value of the coins.
 </HeroProject>
 
 <AIAgentPlaybook
-  title="Set Up Safe Chain ID & Env Guards with AI"
-  prompt="Create a TypeScript config helper that reads RPC_URL and EXPECTED_CHAIN_ID from process.env, queries eth_chainId via JSON-RPC before any deployment script runs, and throws immediately if the connected network doesn't match Sepolia (11155111)."
+  title="Build a Network Safety Check with AI"
+  prompt="Write one small TypeScript function called checkNetwork(chainId, expectedChainId). It must stop with a clear error message if the two numbers are different. Include a list of known networks: Ethereum Mainnet is 1 and Sepolia is 11155111. Show a loud warning when the network is mainnet. Add two tests: one where the network is right and one where it is wrong. Use no extra packages."
   watchFor={[
-    "Never let your AI agent reuse a wallet holding real mainnet ETH for testnet scripts—generate a dedicated burner key for testnets.",
-    "Make sure RPC keys stay in .env.local and never in NEXT_PUBLIC_* client bundles."
+    "The function must compare the chain ID number. Checking whether a name contains 'test' is not safe.",
+    "When the network is wrong, the code must stop. Printing a message and carrying on is not enough."
+  ]}
+  deployChecks={[
+    "Use a separate wallet for testing, and never keep real money in it.",
+    "Read the network name in your wallet before you confirm anything."
   ]}
 />
 
 <LessonQuiz
   quizId="track-0/module-3/mainnet-vs-testnet"
-  title="Chapter Check: Mainnet vs Testnet Safety"
+  title="Chapter Check: Mainnet vs Testnet"
   scope="chapter"
   trackSlug="track-0"
   moduleSlug="module-3"
   lessonSlug="mainnet-vs-testnet"
   questions={[
     {
-      question: "Tejas gets 0.5 Sepolia ETH from a faucet. Why can't he swap it for real USDT on Uniswap?",
+      question: "Tejas gets 0.5 Sepolia ETH from a faucet. Why can't he sell it for real money?",
       options: [
-        "Sepolia ETH is capped at 10 transactions",
-        "Testnet tokens have zero economic stake, unlimited faucet supply, and no market value",
-        "Uniswap only works on Sundays"
+        "Sepolia ETH can only be used 10 times",
+        "It is free practice money on a separate network, so nobody needs to buy it",
+        "He has to wait 30 days first"
       ],
       correctIndex: 1,
-      explanation: "Testnets are sandboxes with free monopoly money. They mirror mainnet behavior without risking real capital.",
-      topic: "RPC & Testnets"
+      explanation: "A testnet works like the real network, but its coins are given away for free and have no market.",
+      topic: "Networks & Testnets"
     },
     {
-      question: "What is the safest way to prevent accidentally deploying a test script to Ethereum Mainnet?",
+      question: "What does a chain ID do?",
       options: [
-        "Assert the expected chainId (e.g., 11155111 for Sepolia) at startup and use a separate testnet-only burner wallet",
-        "Keep your real mainnet private key in .env so it works everywhere",
-        "Skip checking chainId if the RPC URL has 'test' in the name"
+        "It says which network a transaction is meant for, so it can't be reused on another one",
+        "It is the secret password of your wallet",
+        "It sets how much gas you pay"
       ],
       correctIndex: 0,
-      explanation: "Checking chainId programmatically and isolating testnet keys from real funds stops costly misconfiguration.",
-      topic: "Prompting & AI Setup"
+      explanation: "Mainnet is 1 and Sepolia is 11155111. The chain ID is part of what you sign.",
+      topic: "Networks & Testnets"
+    },
+    {
+      question: "A faucet website asks for your 12-word seed phrase. What should you do?",
+      options: [
+        "Type it in, because test ETH has no value",
+        "Type in only the first six words",
+        "Close the site. A faucet only needs your public address"
+      ],
+      correctIndex: 2,
+      explanation: "The same seed phrase controls your accounts on every network, including the ones with real money.",
+      topic: "Wallet Security"
     }
   ]}
 />

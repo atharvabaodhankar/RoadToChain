@@ -4,9 +4,9 @@ description: "Gas costs, finality, ecosystem, liquidity. How L2s work conceptual
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 3
-moduleName: "Networks & Storage"
-lesson: 3
+module: 5
+moduleName: "Networks & Connections"
+lesson: 2
 difficulty: "beginner"
 estimatedMinutes: 10
 tags: ["networks", "L2"]
@@ -19,24 +19,23 @@ heroProjectContribution: "Prerequisite for choosing contract deployment environm
 
 # Ethereum vs Polygon vs Base: When to Deploy Where
 
-When I deployed my first smart contract on Ethereum Mainnet, a simple ERC-20 token contract cost me $85.00 in gas fees. I made a tiny typo in the contract name, had to re-deploy, and spent another $90.00. I had spent nearly $180.00 just to deploy a basic demo.
+Imagine that Tejas puts his first smart contract on Ethereum Mainnet on a busy day, and pays a painful amount of gas for it. Then he spots a typo in the contract's name. A contract can't be edited, so he has to put a new one up and pay the whole amount again. All that for a basic demo.
 
-That was my introduction to L1 scaling bottlenecks.
-
-In production, you must match your application's user experience with the right chain environment: **Ethereum L1**, **Polygon (Sidechain/L2)**, or **Base/Optimism (L2 Rollups)**.
+That is how many people learn that Ethereum has a scaling problem, and that there are other networks to choose from. My own projects run on test networks, where this mistake costs nothing.
 
 ---
 
-### 1. The Scaling Problem: The Blockchain Trilemma
+### 1. The Problem: Three Goals That Pull Against Each Other
 
-Coined by Vitalik Buterin, the **Blockchain Trilemma** states that a blockchain can only achieve two of these three properties at once:
-1. **Decentralization:** Open to anyone to run a node.
-2. **Security:** Defended against 51% attacks.
-3. **Scalability:** Able to process thousands of transactions per second.
+Vitalik Buterin, one of Ethereum's founders, described the **Blockchain Trilemma**. A blockchain wants three things, and it is very hard to have all three at once:
 
-Ethereum Mainnet (L1) prioritizes **Decentralization** and **Security**. Because it has thousands of validators validating blocks, it is highly secure and decentralized — but it can only process ~15–30 transactions per second. When too many users try to write transactions, gas fees skyrocket.
+1. **Decentralization:** ordinary people can run a node.
+2. **Security:** it is extremely expensive to attack.
+3. **Scalability:** it can handle a lot of transactions.
 
-To scale, we build **Layer 2 (L2) networks** on top of Ethereum.
+Ethereum Mainnet puts the first two ahead of the third. Thousands of computers check every transaction, so it is hard to cheat, but it only handles a few dozen transactions per second. When too many people want to use it at once, gas gets expensive.
+
+So people built other networks around it, to do the busy work more cheaply.
 
 ---
 
@@ -44,117 +43,115 @@ To scale, we build **Layer 2 (L2) networks** on top of Ethereum.
 
 Imagine Atharva, Tejas, Esha, and 47 other builders heading from Pune to Mumbai:
 
-* **Ethereum L1 is like 50 separate cars.** Everyone drives their own car on the highway. Maximum independence, but the highway clogs up and the toll (gas) spikes so high that only high-value trips make sense.
+* **Ethereum is like 50 separate cars.** Everyone drives their own car on the highway and pays their own toll. When the highway is full, the toll (gas) goes up, so only important trips make sense.
 
-* **Layer 2 Rollups (like Base or Arbitrum) are like a chartered bus.** All 50 people ride one bus, pay one highway toll, and split the cost 50 ways. You still settle onto the same Ethereum highway, just for pennies per person.
+* **A rollup like Base is like a chartered bus.** All 50 people ride together, pay one toll, and split it 50 ways. They still use the same highway, for a fraction of the price.
 
-L2s bundle (rollup) hundreds of transactions together, compress them, and settle them on Ethereum L1 in a single transaction, splitting Ethereum's gas fee among all users.
+Here are the names for this:
 
----
-
-### 3. Technical Comparison: Sidechains vs. Rollups
-
-L2s scale Ethereum using different architectural approaches:
-
-#### Sidechains (like Polygon PoS)
-Polygon PoS is a separate, independent blockchain running in parallel to Ethereum. It has its own consensus mechanism (validators) and bridge contract to Ethereum.
-* **Pros:** Extremely cheap gas (often < $0.01), very fast.
-* **Cons:** Does not inherit Ethereum's security directly. If Polygon's validators collude, they can freeze or steal bridged funds.
-
-#### Optimistic Rollups (like Base, Optimism, Arbitrum)
-Rollups execute transactions off-chain but post the compressed transaction data directly onto Ethereum L1.
-* **Optimistic Rollups:** They assume transactions are valid by default. However, there is a **7-day challenge window** where anyone can submit a cryptographic proof (fraud proof) showing a transaction was fraudulent. Bridging funds back to L1 takes 7 days to finalize.
-
-#### zkRollups (like Polygon zkEVM, Linea)
-* Use Zero-Knowledge proofs (Validity Proofs) to mathematically prove transactions are valid *before* posting them to L1.
-* **Pros:** Near-instant finality, inherits L1 security 100%.
-* **Cons:** High computational cost to generate ZK proofs.
-
----
-
-### 4. Selection Guide: Where to Deploy?
-
-When starting a project, select your network based on use case:
-
-| Use Case | Recommended Chain | Rationale |
-|:---|:---|:---|
-| **High-value DeFi, Institutional Assets** | Ethereum L1 | Maximum security, deep liquidity, zero bridge risk. |
-| **Micro-transactions, Social Media dApps** | Base / Polygon PoS | Gas must be fractions of a cent; high transaction volume. |
-| **Enterprise Supply Chain, Game NFTs** | Polygon zkEVM / Base | Combines low costs with cryptographic validity proof safety. |
+- Ethereum itself is called **Layer 1**, or **L1**. It is the base network.
+- A network that runs on top of it and relies on it for safety is called a **Layer 2**, or **L2**.
+- A **rollup** is the main kind of L2. It runs many transactions, "rolls them up" into one compressed bundle, and posts that bundle to Ethereum.
 
 <LessonImage
   src="/images/track-0/l1_vs_l2_architecture_1780492870095.png"
   alt="L1 vs L2 architecture — how rollups bundle transactions and settle on Ethereum"
-  caption="Optimistic and ZK Rollups batch hundreds of transactions off-chain, compress them, and post a single settlement proof to Ethereum L1 — splitting the gas cost across all users."
+  caption="A rollup runs many transactions on its own network, then posts one compressed bundle to Ethereum. Everyone in the bundle shares the cost."
 />
 
 ---
 
+### 3. Rollups vs. Sidechains
+
+Cheaper networks are not all built the same way. The question to ask is: **who keeps this network honest?**
+
+**Rollups (Base, Optimism, Arbitrum)** post their data to Ethereum, so anyone can check their work.
+* Base, Optimism and Arbitrum are **optimistic** rollups. They assume transactions are honest, and leave a window of time in which anyone can prove a cheat. That is why moving money straight back to Ethereum can take days. The classic wait is about 7 days, and some networks have started to shorten it, so check the current number before you move anything.
+* Another kind sends Ethereum [a mathematical proof](/learn/track-5/module-1/what-zk-means) that the bundle is correct. Those networks don't need the long wait. Linea and Scroll work this way.
+
+**A sidechain (Polygon PoS)** is a separate blockchain that runs next to Ethereum. It has its own validators and its own rules.
+* **Good:** very cheap and fast.
+* **The catch:** it does not get its safety from Ethereum. You are trusting Polygon's own validators.
+
+Many people call Polygon PoS an L2. It isn't a rollup, so it is more accurate to call it a sidechain.
+
+To move coins between networks, you use a **bridge**: a contract that locks your coins on one side and releases matching coins on the other. Bridges hold a lot of money, so they are a favourite target for hackers.
+
+---
+
+### 4. Where Should You Deploy?
+
+**Deploying** means putting your contract on a network. Choose the network by what your app needs:
+
+| What you are building | A good place to start | Why |
+|:---|:---|:---|
+| **Something that holds very large sums** | Ethereum | The strongest security. People accept a higher fee. |
+| **Social apps, games, small payments** | Base or another rollup | Fees of a few cents or less, with Ethereum behind it. |
+| **Many tiny actions, low value each** | Base or Polygon PoS | Very low fees matter most. |
+| **Anything you are still learning or testing** | A testnet such as Sepolia | Mistakes cost nothing. |
+
+All of these networks can run the same Solidity contracts, so you can start on one and add another later.
+
 <RealityCheck>
-  Many developers deploy on L2 and think their app is 100% secure. But L2 networks are still early and run by coordinators called **Sequencers**. Currently, most sequencers are run by a single entity (like Coinbase running Base), representing a temporary centralization point.
+  Being an L2 does not make an app 100% safe. Most rollups today have one company that puts the transactions in order. That role is called the **sequencer**. For Base, it is Coinbase. If it goes down, the network can pause.
 </RealityCheck>
 
----
+<KeyConfusion>
+  **"Is my address the same on every network?"**
 
-<LessonChallenge>
-  Visit L2Fees (l2fees.info) and compare the cost of sending ETH and swapping tokens on Ethereum L1 vs Base, Arbitrum, and Loopring. Note down the percentage savings.
+  For a normal wallet, yes. Your address comes from your key, so it is the same on Ethereum, Base and Polygon. Your **balance** is different on each one. If your coins seem to be missing, your wallet may just be showing the wrong network.
+</KeyConfusion>
+
+<LessonChallenge id="ethereum-vs-polygon-l2beat">
+Open l2beat.com, a site that tracks Ethereum's scaling networks. Find Base and read its risk summary. Which parts of Base still depend on trusting a company or a small group?
 </LessonChallenge>
 
----
-
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  In the Visual Blockchain Simulator, we build the chain selector config. Testing transactions across simulated L1 and L2 endpoints will show you how gas parameters shift dynamically, reinforcing your deployment architecture decisions.
+  The simulator includes a chain selector. Send the same transaction on a simulated L1 and a simulated L2, and compare the cost.
 </HeroProject>
 
 <AIAgentPlaybook
-  title="Add Multi-Chain Network Config (Sepolia vs Base Sepolia)"
-  prompt="Create a clean chains.ts config using viem/chains for Ethereum Sepolia and Base Sepolia. Export a getClient(chainKey) helper that reads separate RPC URLs from .env.local and throws a clear error if the env var is missing."
+  title="Ask AI to Help You Choose a Network"
+  prompt="I want to build [describe your app]. Help me choose between Ethereum Mainnet, a rollup such as Base, and a sidechain such as Polygon PoS. Ask me up to five questions first: how much money each user risks, how many transactions they make, and how fast it must feel. Then recommend one network, explain who keeps it honest, and name the biggest risk of your choice. Tell me which facts I should check today because they change often."
   watchFor={[
-    "Never reuse the same contract address across different chains unless you deployed deterministically with CREATE2.",
-    "Confirm your AI agent checks chainId before signing or sending transactions."
+    "If the AI calls Polygon PoS a rollup, it is wrong. It is a sidechain with its own validators.",
+    "Be careful with exact fees in the answer. They change all the time, so check them yourself."
+  ]}
+  deployChecks={[
+    "Try your app on that network's testnet first.",
+    "Check that the apps and tokens you need really exist on the network you choose."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-0/module-3"
-  title="Module 3 Mastery Check: Networks, RPCs & L2s"
-  scope="module"
+  quizId="track-0/module-3/ethereum-vs-polygon"
+  title="Chapter Check: L1, L2 & Sidechains"
+  scope="chapter"
   trackSlug="track-0"
   moduleSlug="module-3"
   lessonSlug="ethereum-vs-polygon"
   questions={[
     {
-      question: "How do Optimistic Rollups (like Base or Arbitrum) make transactions dramatically cheaper than Ethereum L1?",
+      question: "How does a rollup like Base make transactions so much cheaper than Ethereum?",
       options: [
-        "They delete transaction history every 24 hours",
-        "They batch hundreds of transactions off-chain and post compressed data to Ethereum L1, splitting the L1 cost",
-        "They run without any validators or sequencers"
+        "It deletes old transactions every 24 hours",
+        "It asks Ethereum's validators to work for free",
+        "It bundles many transactions and posts them to Ethereum together, so users share the cost"
       ],
-      correctIndex: 1,
-      explanation: "Rollups amortize one L1 settlement cost across hundreds of bundled user transactions.",
+      correctIndex: 2,
+      explanation: "It is the chartered bus: one toll, split between everyone on board.",
       topic: "L1 vs L2 Architecture"
     },
     {
-      question: "Esha's dApp throws 'Invalid function' when calling a deployed contract. Which layer is most likely mismatched?",
+      question: "What is the main difference between a rollup and the Polygon PoS sidechain?",
       options: [
-        "The ABI JSON doesn't match the deployed contract",
-        "Her MetaMask theme is in dark mode",
-        "Ethereum L1 block time changed"
+        "A rollup posts its data to Ethereum and relies on it. Polygon PoS relies on its own validators",
+        "Polygon PoS can't run Solidity contracts",
+        "Rollups have no fees at all"
       ],
       correctIndex: 0,
-      explanation: "The ABI is the menu/translator. If it's stale or from the wrong contract version, the encoded 4-byte selector won't match.",
-      topic: "RPC & Testnets"
-    },
-    {
-      question: "Why should you never paste a production Alchemy/Infura API key directly into client-side React code?",
-      options: [
-        "Anyone inspecting the browser bundle can steal your key and exhaust your rate limits",
-        "React doesn't support HTTPS URLs",
-        "It makes Sepolia ETH cost real money"
-      ],
-      correctIndex: 0,
-      explanation: "Keep sensitive RPC keys on the server (Next.js Route Handlers / API proxy) or restrict origins.",
-      topic: "Prompting & AI Setup"
+      explanation: "Always ask who keeps the network honest. For a sidechain, the answer is the sidechain itself.",
+      topic: "L1 vs L2 Architecture"
     }
   ]}
 />
