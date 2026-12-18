@@ -1,12 +1,12 @@
 ---
-title: "Anatomy of a transaction [Optional Deep Dive]"
-description: "EVM transaction payload, fields, signatures, gas fees, and network propagation."
+title: "Anatomy of a transaction"
+description: "Put it all together: nonce, recipient, value, gas limit, data and signature in one real transaction."
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
 module: 4
-moduleName: "Wallets & Identity"
-lesson: 7
+moduleName: "Smart Contracts & Gas"
+lesson: 6
 difficulty: "beginner"
 estimatedMinutes: 12
 tags: ["gas", "transactions", "interactive"]
@@ -17,164 +17,191 @@ realProjectSource: ""
 heroProjectContribution: "Anatomy rules for the Visual Transaction Simulator block templates."
 ---
 
-# Anatomy of a Transaction [Optional Deep Dive]
+# Anatomy of a Transaction
 
-When I wrote my first React app that interacted with a smart contract, I used to call `contract.methods.transfer().send()` and treat it like a magical API request. I had no idea what was actually going inside that payload, how MetaMask signed it, or why the blockchain knew it was mine.
+When I wrote my first app that used a smart contract, I pressed the button, the transaction went through, and I treated it like magic. I had no idea what was inside it, what MetaMask was signing, or how the blockchain knew it was mine.
 
-To truly understand how to build resilient systems, we need to peel back the magic and look at the raw binary payload of a transaction.
-
----
-
-### 1. The Problem: How Do We Securely Request State Changes?
-
-In a database like Postgres, when you want to change data, you send a SQL query over a secured SSL connection to the server. The server verifies your session cookie or API token and executes the update.
-
-But on a public blockchain, there are no session cookies. The nodes processing your requests are run by strangers. Anyone can intercept your network requests. 
-
-We need a way to request state changes (like "transfer 5 tokens from Atharva to Tejas") such that:
-1. The sender is verified beyond doubt (Identity).
-2. The transaction cannot be modified en route (Integrity).
-3. The sender cannot deny sending it (Non-repudiation).
-4. Nodes get paid for the work they do (Metering).
+You already know almost every piece: nonces, addresses, ETH, signatures, contracts and gas. In this lesson we put them together and open one transaction.
 
 ---
 
-### 2. Layman Explanation: The Sealed Wax Letter
+### 1. The Problem: Giving an Order to Strangers
 
-Imagine living in medieval times and needing to send a royal decree to a remote castle saying "Give Tejas 100 gold coins from Atharva's vault."
+When you use a normal website, you log in. The server remembers you and does what you ask.
 
-You can't just write it on a piece of paper and hand it to a random messenger; the messenger could alter the number to "1000," or Manas could write the letter himself and fake Atharva's name.
+On a public blockchain, nobody logs in. Your request passes through computers run by strangers. So the request itself must prove four things:
 
-To solve this, Atharva writes the letter and seals it with his **personal signet ring** pressed into hot red wax. 
-* Anyone who receives the letter can look at the wax seal and confirm it was pressed by Atharva's unique ring.
-* If anyone tries to open the envelope or change the text en route, the wax seal breaks.
-* The letter also includes a **sequence number** (e.g. "Decree #42"). If Tejas receives another copy of the same letter next week, he'll see it has the same sequence number, realize it's a duplicate, and refuse to pay twice.
-
-A blockchain transaction is that sealed wax letter.
+1. **Who sent it.** Nobody can pretend to be you.
+2. **It was not changed on the way.** "Send 5" cannot become "send 500".
+3. **It can only be used once.** A copy must not work a second time.
+4. **The work will be paid for.** Nodes don't run code for free.
 
 ---
 
-### 3. Technical Explanation: The Fields inside a Transaction
+### 2. The Sealed Wax Letter
 
-When you look at a raw transaction on Ethereum or Polygon, it's encoded using a format called **RLP (Recursive Length Prefix)**. When decoded, it is a simple key-value structure containing these exact fields:
+Imagine living in medieval times and sending an order to a far castle: "Give Tejas 100 gold coins from Atharva's vault."
+
+You can't just hand a note to a random messenger. The messenger could change the number to 1,000. Or Manas could write the letter himself and use Atharva's name.
+
+So Atharva seals the letter with his **personal ring**, pressed into hot wax.
+* Anyone can look at the seal and see that it came from Atharva's ring.
+* If someone changes the text, the seal breaks.
+* The letter also has a **number**, such as "Order #42". If a copy of the same letter arrives next week, the castle sees that #42 is already done and refuses to pay twice.
+
+A blockchain transaction is that sealed letter.
+
+---
+
+### 3. The Fields Inside
+
+Here is a transaction that sends 0.1 ETH to Tejas:
 
 ```typescript
-type Transaction = {
-  nonce: number;           // The sequence number to prevent replay attacks
-  gasLimit: bigint;        // Maximum gas computational units allowed for this tx
-  to: string | null;       // Destination address (or null if creating a contract)
-  value: bigint;           // Amount of native currency (Wei) to transfer
-  data: string;            // The execution payload (calls functions or deploys code)
-  v: number;               // Cryptographic signature recovery identifier
-  r: string;               // Cryptographic signature coordinate R
-  s: string;               // Cryptographic signature coordinate S
-  chainId: number;         // Network identifier (e.g. 137 for Polygon Mainnet)
+const transaction = {
+  chainId: 1,                         // Which network this is for (1 = Ethereum)
+  nonce: 42,                          // Order number (counting starts at 0)
+  to: "0xTejas...",                   // Who receives it, or which contract to use
+  value: 100000000000000000n,         // 0.1 ETH, written in wei
+  gasLimit: 21000n,                   // The most gas this may use
+  maxFeePerGas: 30000000000n,         // Price ceiling: 30 gwei
+  maxPriorityFeePerGas: 2000000000n,  // Tip: 2 gwei
+  data: "0x",                         // Instructions for a contract (empty here)
+  signature: "0x..."                  // The wax seal
 };
 ```
 
-#### The Lifecycle of a Transaction:
-1. **Signing:** Your private key signs the hash of the transaction fields (excluding v, r, s) using the **ECDSA (Elliptic Curve Digital Signature Algorithm)**, outputting the `v`, `r`, and `s` values.
-2. **Propagation:** The transaction is broadcast to an RPC node, which validates the signature and puts it in the **Mempool** (the waiting room).
-3. **Execution:** A validator selects your transaction, charges you for the gas consumed, executes the `data` payload inside the EVM, and writes the state changes into a new block.
+| Field | Question it answers | Where you met it |
+| :--- | :--- | :--- |
+| `chainId` | Which network? | Coming up in [Mainnet vs testnet](/learn/track-0/module-3/mainnet-vs-testnet) |
+| `nonce` | Which order number? | Transactions explained visually |
+| `to` | Who, or which contract? | Private keys, public keys, addresses |
+| `value` | How much ETH? | What is ETH? |
+| `gasLimit` | How much work at most? | Why gas exists |
+| `maxFeePerGas` and `maxPriorityFeePerGas` | What price at most, and what tip? | Base fee + priority fee |
+| `data` | What should the contract do? | This lesson |
+| `signature` | Who approved this? | How signing actually works |
 
-<Diagram type="transaction-lifecycle" caption="A transaction moves from signed to broadcasted, queued in the mempool, processed by a validator, and permanently sealed on-chain." />
+Did you notice that there is no `from` field? It isn't needed. Nodes work out the sender's address from the signature.
+
+#### The Journey
+1. **Sign:** Your wallet signs all the other fields together with your private key.
+2. **Send:** The transaction goes to a node. The node checks it and puts it in the mempool.
+3. **Run:** A validator adds it to a block, runs any contract code, and charges you for the gas used.
+
+<Diagram type="transaction-lifecycle" caption="A transaction is signed, sent, held in the mempool, picked by a validator, and saved in a block." />
 
 <LessonImage
   src="/images/track-0/transaction_fields_anatomy_1780493094746.png"
   alt="Transaction fields anatomy — nonce, gasLimit, to, value, data, chainId, and signature"
-  caption="Every Ethereum transaction is an RLP-encoded struct: nonce (replay protection), gasLimit, recipient, value in Wei, calldata for contract calls, chainId, and the (v, r, s) ECDSA signature."
+  caption="The parts of an Ethereum transaction. The signature covers all the other fields, so none of them can be changed later. In this picture the signature is shown as its three parts: v, r and s."
 />
 
 ---
 
-### 4. Real-World Usage: Understanding the 'data' field
+### 4. The `data` Field: Pressing a Button on a Contract
 
-In production, when you interact with a smart contract, you aren't sending text. You are sending hexadecimal data. The first 4 bytes of the `data` field (e.g., `0xa9059cbb`) are the **Function Selector** (the hash of the function signature like `transfer(address,uint256)`). The remaining bytes contain the arguments padded to 32-byte slots. This is how the EVM knows exactly which function to execute.
+When you send ETH to a person, `data` is usually empty. When you use a contract, `data` says which button to press and what to enter.
+
+Say Atharva sends 5 USDC to Tejas. The transaction looks different from what you might expect:
+
+* `to` is the **USDC contract**, not Tejas.
+* `value` is **0**, because no ETH is being sent.
+* `data` says: "press *transfer*, send to Tejas, amount 5 USDC".
+
+A contract doesn't read English, so this is written as one long code that starts with `0x`. The first few characters name the button, and the rest are the values. You will see how this translation works in [Track 1](/learn/track-1/module-3/abi-as-translator). For now, just recognise it when you see it.
 
 ---
 
 <RealityCheck>
-  The `nonce` is the single biggest cause of stuck transactions for beginners. Nonces must be sequential. If you send Transaction A with nonce 1, and then Transaction B with nonce 3, Transaction B will sit in the mempool forever waiting for a Transaction with nonce 2. Always handle nonces sequentially!
+  Nonces are a very common reason for stuck transactions. They must go in order. If your next nonce is 1 and you send nonces 1 and 3, number 3 waits until number 2 arrives. Wallets count for you, so you normally never set a nonce by hand.
 </RealityCheck>
 
----
-
 <MistakeCallout>
-  Hardcoded a gas limit of 21,000 for a contract call. That's only enough for simple native transfers. Contract calls execute complex opcodes and need more gas. The transaction reverted immediately with an out-of-gas error. Always let the library (like ethers or viem) estimate gas for you — don't hardcode it.
+  Don't copy the `21000` from this example into a contract call. As you saw in [Why gas exists](/learn/track-0/module-5/why-gas-exists), it only covers sending plain ETH. If `data` isn't empty, let your wallet or tool estimate the limit.
 </MistakeCallout>
 
----
-
-<LessonChallenge>
-  Look up a transaction on Etherscan or Polygonscan. View the 'Click to show more' details to see the raw input data. Can you locate the 4-byte function selector at the beginning of the input payload?
+<LessonChallenge id="transaction-anatomy-explorer">
+Open Etherscan and pick two transactions: one that sends plain ETH and one that uses a contract. Open the extra details on both. Compare the value, the gas limit and the input data. Which fields told you that one of them used a contract?
 </LessonChallenge>
 
----
-
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  In the transaction flow simulator, we will render raw transactions as visual envelopes moving from the client wallet to the mempool node. The fields we learned in this lesson will be mapped directly onto the SVG envelope overlays!
+  In the transaction flow simulator, each transaction is an envelope that travels from the wallet to the mempool. The fields from this lesson are what you see written on it.
 </HeroProject>
 
 <AIAgentPlaybook
-  title="Build a Safe Transaction Builder Without Hardcoding Nonces or Gas"
-  prompt="Write a viem script that prepares and simulates an ERC-20 transfer on Sepolia. Let the wallet/RPC fetch the next nonce and estimate gas dynamically—do NOT hardcode gasLimit: 21000 or manual nonces. Read the private key from process.env.PRIVATE_KEY."
+  title="Get Any Transaction Explained, Then Check It"
+  prompt="I am a beginner. I will paste the public details of one Ethereum transaction from a block explorer. Explain every field in plain words: nonce, to, value, gas limit, gas used, fees and input data. Tell me whether it sent ETH or used a contract, and which field shows that. Say 'I can't tell' if the details I pasted are not enough."
   watchFor={[
-    "Never let the AI hardcode gasLimit: 21000 for contract calls—token transfers and mints need 45,000+ gas.",
-    "Verify chainId is explicitly checked (11155111 for Sepolia) so a test script never signs for mainnet."
+    "Check each number in the answer against the explorer page. AI tools sometimes make up details.",
+    "For a token transfer, 'to' should be the token contract, not the person who receives the tokens.",
+    "Only paste public transaction details. Never paste a private key or seed phrase into an AI chat."
   ]}
+  deployChecks={[]}
 />
 
 <LessonQuiz
-  quizId="track-0/module-4"
-  title="Module 4 Mastery Check: Wallets, Keys & Signatures"
+  quizId="track-0/module-5"
+  title="Module Mastery Check: Smart Contracts & Gas"
   scope="module"
   trackSlug="track-0"
-  moduleSlug="module-4"
+  moduleSlug="module-5"
   lessonSlug="transaction-anatomy"
   questions={[
     {
-      question: "Manas hardcodes gasLimit: 21000 for a smart contract call. What happens?",
+      question: "Atharva sends 5 USDC to Tejas on Ethereum. What is in the 'to' field of the transaction?",
       options: [
-        "It succeeds and saves gas",
-        "It reverts immediately with 'intrinsic gas too low' or 'out of gas' because 21,000 only covers a plain ETH transfer",
-        "MetaMask automatically doubles it"
+        "Tejas's address",
+        "The USDC contract's address",
+        "Atharva's own address"
       ],
       correctIndex: 1,
-      explanation: "21,000 gas is only for simple ETH transfers. Contract calls need gas estimation via ethers/viem.",
+      explanation: "Token balances live in the token's contract, so the transaction goes to the contract. Tejas's address is inside the data field.",
+      topic: "Transactions"
+    },
+    {
+      question: "Someone copies your signed transaction and sends it to the network again. Why doesn't it work twice?",
+      options: [
+        "Its nonce has already been used",
+        "The copy has no signature",
+        "Nodes remember the sender's password"
+      ],
+      correctIndex: 0,
+      explanation: "Each nonce works once per account, like an order number that has already been completed.",
+      topic: "Transactions"
+    },
+    {
+      question: "Manas sets a gas limit of 21,000 for a smart contract call. What will most likely happen?",
+      options: [
+        "It works and saves money",
+        "The network raises the limit for him",
+        "It fails, because 21,000 only covers sending plain ETH"
+      ],
+      correctIndex: 2,
+      explanation: "A contract call has extra data and code to run. Let the wallet or tool estimate the limit.",
       topic: "Gas & Fee Estimation"
     },
     {
-      question: "Why is it dangerous to screenshot your 12-word seed phrase?",
+      question: "Your max fee is 30 gwei, the base fee is 12 gwei and your tip is 2 gwei. What do you pay per unit of gas?",
       options: [
-        "Screenshots blur the 12th word",
-        "Cloud photo sync or malware can read your camera roll and drain every account derived from that seed",
-        "MetaMask blocks screenshots"
-      ],
-      correctIndex: 1,
-      explanation: "Anyone with your 12 words controls all derived private keys forever.",
-      topic: "Wallet Security"
-    },
-    {
-      question: "What is the cleanest rule to put in .cursorrules for wallet handling in a new dApp?",
-      options: [
-        "Never hardcode private keys; read signer/RPC from env or wallet provider and always check chainId",
-        "Store a fallback private key in utils/constants.ts",
-        "Disable signature verification during local dev"
+        "14 gwei",
+        "30 gwei",
+        "44 gwei"
       ],
       correctIndex: 0,
-      explanation: "Strict .cursorrules prevent AI agents from casually pasting test or real keys into source files.",
-      topic: "Prompting & AI Setup"
+      explanation: "You pay base fee + tip. The max fee is only a ceiling.",
+      topic: "Gas & Fee Estimation"
     },
     {
-      question: "What is the difference between signing a message and broadcasting a transaction?",
+      question: "A contract call reverts because a check failed. Which statement is true?",
       options: [
-        "Signing is free and offline; broadcasting submits a signed payload to an RPC node to change on-chain state and costs gas",
-        "Broadcasting is free; signing costs gas",
-        "They are identical"
+        "The changes stay, but the gas is returned",
+        "The changes are undone and all the gas is returned",
+        "The changes are undone, but the gas used so far is still paid"
       ],
-      correctIndex: 0,
-      explanation: "Decoupling offline signatures from on-chain execution powers login, EIP-712 permits, and Account Abstraction.",
-      topic: "Signing & Security"
+      correctIndex: 2,
+      explanation: "A revert undoes the changes, not the work. Gas you did not use is not charged.",
+      topic: "Gas & Fee Estimation"
     }
   ]}
 />

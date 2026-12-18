@@ -1,15 +1,15 @@
 ---
 title: "Why Web3 needs wallets — identity without a server"
-description: "Why a faucet asks for an address, why an address requires a wallet, and why a wallet is not a bank account."
+description: "Nobody creates your account for you on a blockchain. Meet the wallet, the address, and MetaMask."
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 4
+module: 3
 moduleName: "Wallets & Identity"
 lesson: 1
 difficulty: "beginner"
 estimatedMinutes: 10
-tags: ["wallets", "identity", "faucets", "beginner"]
+tags: ["wallets", "identity", "beginner"]
 hasDiagram: true
 hasMistake: false
 hasProject: false
@@ -19,120 +19,110 @@ heroProjectContribution: "The fundamental mental model required to understand wa
 
 # Why Web3 Needs Wallets: Identity Without a Server
 
-Here is the exact thought process every new Web3 developer has in their first 10 minutes:
+Think about the last app you joined. You typed an email, chose a password, and pressed **Create Account**.
 
-*"Okay, I want to deploy a contract. I need some Sepolia ETH first. Let me go to the faucet."*
+Now try to do the same on a blockchain. Where is the sign-up page?
 
-I visited the faucet website. It asked me for my **wallet address**.
+There isn't one. When I started, I had been a Web2 developer for two years, and I still opened tab after tab looking for it. A website had asked me for my "wallet address" and I had no idea what that was. *Do I pick a username? Do I register somewhere?*
 
-I stared at the screen.
-
-*"What is a wallet address? Do I make a username? Do I create an account? Where do I sign up?"*
-
-I had no idea what this meant. I assumed there was a "Create Account" button somewhere. There wasn't. The faucet was just waiting. Blank text field. Blinking cursor. No instructions.
+The answer turned out to be simple, and very different from what I knew: **on a blockchain, nobody creates your account for you. You make it yourself.** The tool you use to do that is called a **wallet**.
 
 ---
 
-### 1. The Story: The Blank Text Field
+### 1. Why There Is No Sign-Up Page
 
-I had been a full-stack Web2 developer for two years. I knew how authentication worked: you give a server your email and password, the server stores a record, issues you a session token, and from that point on it "remembers" you.
+When you join a normal website, a server saves a row about you: your email, your password, your data. You exist there because that company remembers you.
 
-So when the faucet asked for my "wallet address", I assumed I had to register somewhere first. I opened three more tabs looking for the sign-up page. I tried Googling "how to create Ethereum wallet address". I found MetaMask.
+A blockchain has no company and no main server. You already know it is run by thousands of [nodes](/learn/track-0/module-1/what-is-a-node) owned by strangers. So who would keep the password list? Nobody. And you would not want strangers to have it.
 
-Then MetaMask asked me to write down 12 random words on paper and store them safely.
-
-*"Why is this app asking me to store random words on physical paper? Is this a scam?"*
-
-I almost closed the tab. I'm glad I didn't. Because what was happening was something fundamentally different from anything Web2 had prepared me for.
+So the blockchain needs a way for you to prove "this is me" without any login server.
 
 ---
 
-### 2. The Metaphor: The Rubber Stamp vs The Library Card
+### 2. Three Words to Learn
 
-In Web2, your identity is like a **library card**. You go to the library (the server), register in person, the librarian creates a record for you, prints you a card, and remembers your name in their system. Your identity is *granted by the institution*.
+Here are the three words this whole module is built on.
 
-In Web3, your identity is like a **rubber stamp with a unique pattern**. You carve the stamp yourself, in your own house, with no librarian involved. The stamp itself *is* your identity. No institution issued it. No server remembers it. Anyone you stamp a document with can verify the stamp is genuine — but only you own the actual rubber block.
+| Word | What it is | Who can see it |
+| :--- | :--- | :--- |
+| **Address** | Your public account number. Others use it to send you ETH. | Everyone |
+| **Private key** | A secret number that proves the account is yours. | Only you |
+| **Wallet** | An app that creates your private key, keeps it safe, and uses it for you. | It runs on your device |
 
-That rubber stamp is your **private key**. The ink pattern it leaves is your **public address**.
-
----
-
-### 3. The Visual Diagram: Identity Without a Server
+An **address** starts with `0x` and looks like this:
 
 ```
-WEB2 IDENTITY MODEL
-User ──────────────► Server (Google / Auth0)
-                          │
-                    Creates record
-                    Assigns session token
-                          │
-                     ◄────┘
-              User "exists" because server remembers them
-
-
-WEB3 IDENTITY MODEL
-User generates keypair locally ──────────────► Nobody
-Private Key (secret, stored in MetaMask)
-Public Address (0x71C...397) broadcast globally
-                          │
-              No server involved.
-              Address is mathematically derived
-              from the private key.
-              It just exists.
+0x71C7656EC7ab88b098defB751B7401B5f6d8976F
 ```
+
+People often shorten it to `0x71C...976F`. You can share it freely, like the account number you give someone who wants to pay you.
+
+A **private key** is also a long number, but it must stay secret. Anyone who has it can spend everything in that account. There is no second check.
+
+---
+
+### 3. The Rubber Stamp vs. the Library Card
+
+**A normal account is like a library card.** You go to the library, the librarian writes your name in their records, and prints you a card. The library gave you that identity. The library can also take it away.
+
+**A blockchain account is like a rubber stamp with a pattern only you have.** You carve it yourself, at home. Nobody registers it. When you stamp a document, anyone can check that the pattern is yours, but only you own the stamp.
+
+- The stamp is your **private key**.
+- The name people know the stamp by is your **address**.
+- The locked box where you keep the stamp is your **wallet**.
 
 <LessonImage
   src="/images/track-0/why_web3_needs_wallets.png"
   alt="Why Web3 needs wallets — identity without a server, Web2 vs Web3 identity model"
-  caption="Web2 identity is granted by a server that creates a record. Web3 identity is generated locally from a keypair — your address exists mathematically before any server ever sees it."
+  caption="On a normal website, a server creates your account. On a blockchain, your own device creates it. No server is involved."
 />
 
 ---
 
-### 4. Technical Explanation: What an Address Actually Is
+### 4. Meet MetaMask
 
-A wallet address like `0x71C7656EC7ab88b098defB751B7401B5f6d8976F` is not a username you chose. It is not assigned by a server. It is the mathematical output of a cryptographic process:
+**MetaMask** is one of the most popular wallet apps for Ethereum. It is a browser extension and a phone app, and its logo is an orange fox. You will see its name in almost every Web3 tutorial, so here is what it does when you create a new wallet:
 
-1. **Generate a private key:** A random 256-bit number. Example: `0xf8f8a2f43c8376ccb0871305060d7b27b0554d2cc72bccf41b2705608452f315`
-2. **Derive a public key:** Apply ECDSA (Elliptic Curve Digital Signature Algorithm) to the private key to generate a public key.
-3. **Hash the public key:** Apply Keccak-256 to the public key and take the last 20 bytes.
-4. **That output IS your address:** `0x71C7656EC7ab88b098defB751B7401B5f6d8976F`
+1. It creates a secret random number on your device. Your private key comes from it.
+2. It works out your address from your private key.
+3. It shows you the address and locks the secret behind a password.
 
-This entire process happens **locally on your device**. No internet connection required. No API call. No server registration. You mathematically prove ownership of an address by demonstrating that you control the private key that was used to derive it.
+Your device can do the maths for this with **no internet connection**. Nobody approves it, and nobody has to be told. Your new account simply works.
+
+MetaMask is only one choice. Rabby, Rainbow and many others do the same job. In this track I say MetaMask because it is the one you are most likely to meet.
 
 ---
 
-### 5. Why the Faucet Needs Your Address (Not Your Email)
+### 5. What Happens When Someone Pays You
 
-Now the faucet makes complete sense:
+Suppose Tejas wants to send you some ETH.
 
-* The faucet cannot send Sepolia ETH to "your Google account" — Google accounts don't exist on the blockchain.
-* The faucet cannot send it to "your username" — there are no usernames on the blockchain.
-* The blockchain only understands **addresses** — 20-byte hexadecimal coordinates derived from cryptographic keys.
+1. You give Tejas your **address**. It is safe to share.
+2. Tejas's wallet creates a transaction that says "send 0.1 ETH to `0x71C...976F`".
+3. The network checks it, and 0.1 ETH is now recorded next to your address.
 
-When you paste your address `0x71C...397` into the faucet, you're telling it: *"Send test funds to this coordinate on the Sepolia ledger."* The faucet broadcasts a transaction, the validators process it, and `0.5 Sepolia ETH` appears at that coordinate.
-
-You prove you own that coordinate by having the private key that generated it — stored safely inside MetaMask.
+Notice that you did nothing except share an address. You only need your private key when you want to **spend**.
 
 ---
 
 <RealityCheck>
-  In Web2, if you forget your password, the server resets it. The institution *owns* your identity.
-  In Web3, if you lose your private key (or your 12-word seed phrase), your identity — and everything associated with it — is permanently inaccessible. No recovery email. No support ticket. No override. This is why the 12 random words MetaMask asks you to write down are not a scam. They are the only backup of your entire cryptographic identity.
+  If you forget a website password, the company resets it. If you lose your private key, nobody can reset it. There is no support team for a blockchain. This is why MetaMask gives you a backup called a [seed phrase](/learn/track-0/module-4/seed-phrases-ux), a list of words to write on paper. You will learn how it works soon. For now, remember one rule: **never share it with anyone, for any reason.**
 </RealityCheck>
 
----
-
-<LessonChallenge>
-  Open MetaMask (or use the Remix in-browser wallet). Look at your wallet address — the 42-character hex string starting with `0x`. Now look at your private key (Settings → Security → Reveal Private Key). Notice that the address is publicly shareable, while the private key must never leave your control. Can you articulate why these two strings are mathematically related but one is safe to share and the other is not?
+<LessonChallenge id="why-web3-needs-wallets-explain">
+  Explain to a friend who has never used crypto: what is the difference between an address and a private key? Which one would you print on a business card, and why?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Generate an Isolated Testnet Keypair Locally"
-  prompt="Write a 15-line Node script using viem/accounts (generatePrivateKey + privateKeyToAccount) that prints a fresh testnet-only address. Remind me never to use this key on mainnet or commit it to git."
+  title="Compare the Two Kinds of Account with AI"
+  prompt="Build one HTML file with two panels. Left panel, 'Website account': I type an email and password, and it is saved in an array called serverDatabase that I can see on the page. Right panel, 'Blockchain account': a button creates a random 256-bit number in my browser and shows it as a pretend private key. Show clearly that the right panel saves nothing in serverDatabase. Use no libraries and make no network requests. Add a label saying this is a demo and the key must never be used."
   watchFor={[
-    "Generate test keys locally—never paste a real wallet's seed phrase into an AI chat or browser tool.",
-    "Never save generated private keys inside src/ or public/."
+    "The random number must come from crypto.getRandomValues(). AI often uses Math.random(), which can be guessed and is never safe for secrets.",
+    "The page must not ask you to type in a real private key."
+  ]}
+  deployChecks={[
+    "Read the code and find the line that creates the random number.",
+    "Click the button twice. You should get two completely different numbers."
   ]}
 />
 
@@ -145,25 +135,36 @@ You prove you own that coordinate by having the private key that generated it �
   lessonSlug="why-web3-needs-wallets"
   questions={[
     {
-      question: "Why does a testnet faucet ask for a 0x wallet address instead of your email?",
+      question: "Esha wants to send you ETH. What should you give her?",
       options: [
-        "Blockchains don't have user email tables—they only track balances at cryptographic addresses",
-        "Faucets send emails to MetaMask's servers",
-        "Addresses are chosen like Instagram usernames"
+        "Your private key",
+        "Your address",
+        "Your MetaMask password"
       ],
-      correctIndex: 0,
-      explanation: "Your address is a 20-byte coordinate derived locally from your keypair. No server registration exists on-chain.",
+      correctIndex: 1,
+      explanation: "An address is like an account number. It is safe to share. A private key gives full control of the account, so it stays with you.",
       topic: "Wallets & Keys"
     },
     {
-      question: "When setting up a local Web3 dev environment with an AI agent, what should you NEVER paste into the chat?",
+      question: "Who creates your account on a blockchain?",
       options: [
-        "Your public 0x address",
-        "Your real 12-word seed phrase or mainnet private key",
-        "A Sepolia chain ID"
+        "The company that runs the blockchain",
+        "A validator, after checking your email",
+        "Your own device, using your wallet app"
       ],
-      correctIndex: 1,
-      explanation: "Your public address is safe to share; your seed phrase or private key gives full control of your funds.",
+      correctIndex: 2,
+      explanation: "Your wallet creates a private key on your device and works out your address from it. Nobody has to approve it.",
+      topic: "Wallets & Keys"
+    },
+    {
+      question: "You are asking an AI assistant for help with a wallet problem. What must you never paste into the chat?",
+      options: [
+        "Your private key or the backup words from your wallet",
+        "Your public address",
+        "The name of your wallet app"
+      ],
+      correctIndex: 0,
+      explanation: "Anyone who gets your private key or backup words can take everything in the account. No real helper, human or AI, needs them.",
       topic: "Wallet Security"
     }
   ]}

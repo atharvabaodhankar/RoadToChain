@@ -4,9 +4,9 @@ description: "Coins live on the global ledger. Your wallet is just a bundle of s
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 4
+module: 3
 moduleName: "Wallets & Identity"
-lesson: 3
+lesson: 4
 difficulty: "beginner"
 estimatedMinutes: 12
 tags: ["wallets", "security", "interactive"]
@@ -21,146 +21,139 @@ heroProjectContribution: "Correct architectural mental model of identity-based s
 
 Let's start with a simple experiment.
 
-Imagine you wake up tomorrow morning, open your browser, and **your MetaMask extension is completely gone.** Deleted. Vanished. 
+Imagine you wake up tomorrow morning, open your browser, and **your MetaMask extension is completely gone.** Deleted. Vanished.
 
-Your heart stops. You had $1,000 worth of ETH in that account. 
+Your heart stops. You had $1,000 worth of ETH in that account.
 
-Panic-stricken, you open Chrome, download MetaMask again, click "Import Wallet," and carefully type in your 12-word seed phrase. 
+You install MetaMask again, choose the option to restore a wallet, and carefully type in your 12-word seed phrase.
 
 You press enter. A loading spinner spins for three seconds. And then—
 
-**BOOM.** 
+**Your full balance is sitting right there, safe and sound.**
 
-Your full balance of $1,000 is sitting right there, safe and sound. 
-
-How did that happen? If MetaMask was deleted from your hard drive, why didn't your money vanish with it? 
+How did that happen? If MetaMask was deleted from your computer, why didn't your money vanish with it?
 
 Because **your coins never lived inside MetaMask in the first place.**
 
 ---
 
-### 1. The Core Realization: Coins Never Move
+### 1. The Core Idea: Coins Are Just Numbers in a Shared Record
 
-In the physical world, your leather wallet holds cash. If you lose your wallet, the cash is gone. If someone steals your wallet, they have your physical money.
+A leather wallet holds cash. If you lose it, the cash is gone.
 
-But in the blockchain world, a wallet contains **exactly zero coins**.
+A blockchain wallet contains **exactly zero coins**.
 
-Ethereum, Bitcoin, and all other public blockchains are simply **shared global databases**. There is a massive spreadsheet running across thousands of validator nodes globally. This spreadsheet maps public addresses (accounts) to balances:
+Think of Ethereum as one giant shared spreadsheet, copied across thousands of nodes. It lists addresses and their balances:
 
-| Account (Public Address) | Balance |
+| Address | Balance |
 | :--- | :--- |
-| `0x71C...397` | 1.42 ETH |
+| `0x71C...76F` | 1.42 ETH |
 | `0x3b8...a6c` | 25.00 ETH |
 | `0x14b...f5a` | 0.00 ETH |
 
-When someone sends you 1 ETH, absolutely nothing is downloaded to your browser or phone. Instead, validators update the global spreadsheet: they subtract 1 ETH from the sender's row and add 1 to your row. 
+When someone sends you 1 ETH, nothing is downloaded to your phone. The network subtracts 1 from their row and adds 1 to yours.
 
-Your wallet is not a vault holding coins. **Your wallet is a key manager holding the cryptographic signing credentials (private keys) that authorize updates to your row in the database.**
-
----
-
-### 2. The Metaphor: The Glass Mailbox
-
-To understand how this operates, imagine a giant wall of glass mailboxes in a public square:
-* **The Mailbox Slot (Public Address):** Anyone can walk up and drop a letter in. Everyone can look through the glass box and see exactly how many letters are inside. You can share this slot with anyone globally.
-* **The Mailbox Door (Private Key):** The box has a unique mechanical lock. Only you hold the physical metal key (the Private Key) that opens the box. 
-
-Your "wallet" is simply **the physical metal key you hold in your hand.**
-* If you lose your key, the letters do not disappear from the glass box. They are still sitting in the public square. But *you can never open the door again.*
-* If someone steals your key, they don't have to steal the physical mailbox. They just walk up, open the door, and take your letters.
+So your wallet is not a safe full of coins. **It is a key ring.** It holds the private keys that let you change your own row.
 
 ---
 
-<RealityCheck>
-  Many beginners believe that hardware wallets (like Ledger or Trezor) "store" their crypto offline. In reality, Ledger contains zero coins. It is simply a highly secure, isolated metal key designed to keep your private key offline, signing transaction payloads inside the hardware so that malware on your computer can never swipe the key during execution.
-</RealityCheck>
+### 2. The Glass Mailbox
 
----
+Imagine a giant wall of glass mailboxes in a public square.
 
-### 3. Technical Breakdown: Verification vs. Storage
+* **The slot is your address.** Anyone can drop a letter in. Everyone can look through the glass and count what's inside.
+* **The lock needs your private key.** Only your key opens the door and takes letters out.
 
-From a system design perspective, a wallet is a wrapper around an **Asymmetric Cryptographic Keypair**. 
+Your "wallet" is simply **the key in your hand.**
 
-```
-+--------------------------------------------------------+
-|                      YOUR WALLET                       |
-|                                                        |
-|  [ Private Key ] (Keep Secret!)                        |
-|        │                                               |
-|        ▼ (One-way Elliptic Curve Math)                 |
-|  [ Public Key ]                                        |
-|        │                                               |
-|        ▼ (Hash Function)                               |
-|  [ Public Address ] -> Shared on the Blockchain        |
-+--------------------------------------------------------+
-```
-
-When you click "Send" in a wallet app:
-1. The wallet creates a transaction payload specifying: `FROM: my_address, TO: recipient_address, VALUE: 1 ETH`.
-2. The wallet signs this payload using your **Private Key** (opening the mailbox door) to generate a signature hex string.
-3. The signed transaction is broadcasted to the P2P network.
-4. Validators receive the raw payload and signature, run the verification math against your public key to prove you authorized it, and update the global state database.
-
-At no point did any coins enter or leave your browser's memory.
-
-<WalletRealityCheck />
+* If you lose the key, the letters do not disappear. Everyone can still see them. But nobody can open the door again.
+* If someone copies your key, they don't need to steal the mailbox. They just walk up, open the door, and take your letters.
 
 <LessonImage
   src="/images/track-0/wallet_vs_blockchain_1780492941847.png"
   alt="Wallet vs Blockchain — where coins actually live"
-  caption="Your wallet holds zero coins. Coins exist as entries in the global blockchain state database. Your wallet holds only the private key that authorizes updates to your entry in that database."
+  caption="Your wallet holds keys. Your balance is a number on the blockchain, next to your address."
 />
 
 ---
 
-<MistakeCallout>
-  I once deleted MetaMask in a panic because I thought it was buggy, thinking I had lost all my testnet tokens forever. It wasn't until I imported my seed phrase on a different browser that I realized the state is on the chain, not the application memory. Always keep your seed phrase backed up offline!
-</MistakeCallout>
+### 3. What Happens When You Press Send
+
+1. Your wallet writes the instruction: from my address, to Sakshi's address, 1 ETH.
+2. Your wallet signs it with your **private key**.
+3. The signed transaction goes out to the network.
+4. Validators check the signature and update the two rows in the shared record.
+
+At no point did a coin enter or leave your computer. Try it below.
+
+<WalletRealityCheck />
 
 ---
 
-<LessonChallenge>
-  Explain the mailbox analogy to a non-technical friend. Make sure to emphasize the difference between their public address (what they share) and their seed phrase (what they must protect).
+<RealityCheck>
+  A **hardware wallet** (such as a Ledger or Trezor) is a small separate device. People say it "stores crypto offline", but it holds no coins either. It keeps your private key inside the device and signs there, so a virus on your computer cannot copy the key.
+</RealityCheck>
+
+<MistakeCallout>
+  I once deleted MetaMask in a panic because I thought it was broken, and believed I had lost all my practice coins. Then I typed my seed phrase into MetaMask on a different browser and everything came back. The record is on the blockchain, not in the app. But that only worked because I had my seed phrase. Back yours up before you remove anything.
+</MistakeCallout>
+
+<LessonChallenge id="wallets-dont-store-coins-mailbox">
+  Explain the glass mailbox to a friend who has never used crypto. Make sure they understand what they can share (the address) and what they must protect (the private key and the seed phrase).
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Check On-Chain Balances Without Holding User Private Keys"
-  prompt="Build a Next.js / viem helper that reads a user's ETH balance and transaction count from a public RPC given only their 0x public address. Never ask for or store a private key or seed phrase in backend code."
+  title="Delete the Wallet, Keep the Coins"
+  prompt="Build one HTML file with no libraries that shows two boxes. Box 1, 'Shared record', lists three pretend addresses with balances that I can edit. Box 2, 'My wallet app', holds only a pretend key for the first address and shows the balance by looking it up in Box 1. Add a 'Delete app' button that empties Box 2, and a 'Restore' button that puts the key back. Show that deleting the app never changes Box 1."
   watchFor={[
-    "A dApp only needs the user's public address to read balances—if an AI agent asks for a private key in a frontend form, reject that immediately.",
-    "Make sure all read calls go through a configured RPC URL in .env.local so public endpoints don't rate-limit your UI."
+    "The balance must be stored only in the shared record. If the AI also saves it inside the wallet object, it has made the exact mistake this lesson is about.",
+    "Use pretend keys such as 'demo-key-1', never a real one."
+  ]}
+  deployChecks={[
+    "Press Delete, change the first balance in the shared record, then press Restore. The wallet must show the new balance."
   ]}
 />
 
 <LessonQuiz
   quizId="track-0/module-4/wallets-dont-store-coins"
-  title="Chapter Check: Keychains vs Vaults"
+  title="Chapter Check: Key Rings, Not Safes"
   scope="chapter"
   trackSlug="track-0"
   moduleSlug="module-4"
   lessonSlug="wallets-dont-store-coins"
   questions={[
     {
-      question: "Radhika accidentally uninstalls MetaMask from her browser. What happened to her ETH?",
+      question: "Radhika uninstalls MetaMask by accident. What happened to her ETH?",
       options: [
-        "It was deleted with the browser extension",
-        "It is still on-chain; importing her 12-word seed phrase restores full access",
-        "It moved to Coinbase custody"
+        "It was deleted with the extension",
+        "It is still on the blockchain, and her seed phrase brings back access",
+        "MetaMask's company is now holding it"
       ],
       correctIndex: 1,
-      explanation: "Wallets store keys, not coins. Re-importing the seed phrase regenerates the exact same private key and address.",
+      explanation: "Wallets store keys, not coins. The seed phrase rebuilds the same private key, which controls the same address.",
       topic: "Wallets & Keys"
     },
     {
-      question: "Does a hardware wallet (like Ledger) store coins offline inside the USB device?",
+      question: "What does a hardware wallet keep inside the device?",
       options: [
-        "No—it keeps your private key isolated offline and signs transactions inside the chip",
-        "Yes—it downloads the Ethereum blockchain onto the USB drive",
-        "Yes—it stores ERC-20 tokens as local JSON files"
+        "Your private key",
+        "Your coins",
+        "A full copy of the blockchain"
       ],
       correctIndex: 0,
-      explanation: "Even hardware wallets only guard your private key; balances always remain on the public ledger.",
+      explanation: "It protects your private key and signs inside the device. Your balance stays on the blockchain.",
       topic: "Wallet Security"
+    },
+    {
+      question: "Tejas sends you 1 ETH while your laptop is switched off. What happens?",
+      options: [
+        "The payment fails because your wallet is offline",
+        "The coins wait in a queue until you open MetaMask",
+        "Your balance on the blockchain goes up as normal"
+      ],
+      correctIndex: 2,
+      explanation: "The network updates the shared record. Your wallet only shows you the new number when you open it.",
+      topic: "Wallets & Keys"
     }
   ]}
 />

@@ -4,7 +4,7 @@ description: "ECDSA signatures. Private keys sign, public keys verify. Why signi
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 4
+module: 3
 moduleName: "Wallets & Identity"
 lesson: 6
 difficulty: "beginner"
@@ -19,125 +19,123 @@ heroProjectContribution: "Core cryptography understanding needed for multisigs a
 
 # How Signing Actually Works: Cryptographic Verification
 
-Let's address the classic **MetaMask Popup Fear.**
+Let's talk about the classic **MetaMask pop-up fear.**
 
-You open a new decentralized application. You click "Sign In," and MetaMask slides in with a prompt: *"Sign this message."*
+You open a new website. You click "Sign In," and MetaMask slides in with a prompt: *"Sign this message."*
 
-Your stomach drops slightly. 
+Your stomach drops slightly.
 
-*Is this safe? If I click 'Sign', am I authorizing a transaction? Will this drain all my ETH? Why doesn't it show a gas estimate? How does my browser prove it's me without executing a transaction?*
+*Is this safe? Will this send my ETH somewhere? Why doesn't it show a fee? How does this prove it's me?*
 
-I made this exact mistake early on. 
-
-I used to treat every single MetaMask prompt as a high-risk security hazard, completely unable to distinguish between a **gasless signature** and a **mainnet state update transaction.**
-
-Let’s dismantle the mathematics and clear the confusion about what actually happens physically when you press "Sign."
+I used to treat every single MetaMask prompt as equally scary. I couldn't tell a harmless login from a real payment. Let's fix that.
 
 ---
 
-### 1. The Core Concept: The Signing Formula
+### 1. Two Pop-Ups That Look Alike
 
-Digital signatures rely on **Asymmetric Cryptography**, specifically the Elliptic Curve Digital Signature Algorithm (ECDSA) on the `secp256k1` curve in Ethereum.
+| | **Sign a message** | **Send a transaction** |
+| :--- | :--- | :--- |
+| Example | Logging in to a website | Sending 0.1 ETH to Tejas |
+| Goes into a block? | No | Yes |
+| Costs a fee? | No | Yes, called [gas](/learn/track-0/module-5/why-gas-exists) |
+| Uses your private key? | Yes | Yes |
 
-There are three key mathematical functions in this system:
-1. **Key Generation:** You generate a random 256-bit number. This is your **Private Key (d)**. Through elliptic curve multiplication (which is a one-way street), we derive your **Public Key (Q)**:
-   ```
-   Q = d * G
-   ```
-   *(where G is a constant starting point on the curve).*
-2. **Signing:** You take the hash of a message (m) and your Private Key (d), and feed them into the signing algorithm to produce a two-part signature consisting of two numbers, (r, s):
-   ```
-   Signature(r, s) = sign(Hash(m), d)
-   ```
-3. **Verification:** Anyone can take the signature (r, s), the original message (m), and your Public Key (Q), and verify if they match:
-   ```
-   isValid = verify(Hash(m), (r, s), Q)
-   ```
-
-If the verification returns `true`, it is mathematically certain that the holder of the private key associated with Q signed that exact message m, and that m has not been altered by a single bit since signing.
+Both use your private key in the same way. The difference is what you are signing, and what happens to it afterwards.
 
 ---
 
-### 2. Layman Explanation: The Sealed Box
+### 2. What a Digital Signature Is
 
-Imagine you want to send a lockbox containing a contract to a friend. 
-* You have a special stamp (your **Private Key**).
-* Everyone has a duplicate copy of your signature catalog (your **Public Key**).
+Think of a letter closed with a wax seal. The seal tells the reader two things: who sent it, and that nobody changed it on the way.
 
-When you sign a transaction, it is like sealing the contract in a glass box and melting your unique seal on top using your private stamp. 
+A **digital signature** does the same job with maths. There are two steps.
 
-Your friend receives the box. They don't need your private stamp to prove it came from you. They just look at the catalog page for your name, compare the wax seal, and verify it matches. If anyone tried to slip a different contract inside the box, the seal would break, and the verification would fail instantly.
-
----
-
-<RealityCheck>
-  Many phishers exploit gasless signatures via **EIP-712 Permit prompts**. They show you a prompt that looks like a harmless signature ("Sign in to this website") but is actually a permit signature authorizing their smart contract to transfer all your ERC-20 tokens later without your permission. Always read the payload parameters carefully! If MetaMask displays a warning or a raw hex starting with `0x` instead of readable data, reject it immediately.
-</RealityCheck>
-
----
-
-### 3. Technical Breakdown: The Transaction Flow
-
-Here is the exact journey of a transaction from your click to validator confirmation:
+**Signing.** Your wallet takes a hash of the message, mixes it with your private key, and gets a signature:
 
 ```
-[ Your Frontend ] ──1. Raw Transaction Payload──> [ Wallet Extension (MetaMask/Privy) ]
-                                                              │
-                                                        2. Hash payload & Sign
-                                                           using Private Key
-                                                              │
-                                                              ▼
-[ Node Provider ] <──4. Broadcast rawTx + Sig hex── [ Signed Tx Hex generated ]
-       │
- 5. Validate math:
-    Verify(sig, txHash, senderPubKey) === true?
-       │
-       ▼
- 6. Update global ledger state slot!
+signature = sign( hash(message), private key )
 ```
 
-1. **Transaction Formulation:** The app generates a raw JSON: `to: 0x99..., value: 1.5 ETH, nonce: 4, gasLimit: 21000`.
-2. **Hashing:** The wallet serializes this JSON (using RLP encoding) and hashes it to create a unique 32-byte hash.
-3. **Signing:** The wallet prompts you. When you click "Approve," the private key signs the hash, producing `(r, s, v)` values (represented as a long hex string).
-4. **Broadcasting:** The raw transaction bytes and signature are sent to an RPC node.
-5. **Verification on Nodes:** Before executing, the nodes run a cryptographic recovery function `ecrecover(hash, r, s, v)` to extract the sender's public address and verify it matches the `from` field. If verified, it executes.
+**Checking.** Anyone can test that signature with your public key:
+
+```
+verify( hash(message), signature, public key )  →  true or false
+```
+
+If the answer is `true`, you know two things:
+1. Whoever signed had the matching private key.
+2. The message has not changed. Edit one letter and its hash changes, so the check fails.
+
+And the person checking **never sees your private key**. That is the clever part.
+
+The method Ethereum uses for this is called **ECDSA**. You will see that name in tools and error messages. A signature is stored as three values named `r`, `s` and `v`.
+
+<KeyConfusion>
+  **"How does Ethereum know which public key to check?"**
+
+  It doesn't need to be told. From the message hash and the signature, a node can work out the address of whoever signed. Ethereum's function for this is called **ecrecover**, short for "recover". The node then treats that address as the sender.
+</KeyConfusion>
+
+---
+
+### 3. From Click to Block
+
+Here is the full trip when you send ETH:
+
+```
+[ Website ] ── 1. "Please send 1 ETH" ──► [ Your wallet ]
+                                               │
+                                     2. You read it and approve
+                                     3. Wallet hashes and signs it
+                                               │
+[ A node ] ◄── 4. Transaction + signature ─────┘
+     │
+     ├── 5. Checks the signature and your balance
+     ▼
+[ Mempool ] ── 6. A validator adds it to a block
+```
+
+Steps 2 and 3 happen on your device. Step 4 is called **broadcasting**: sending the signed transaction out to the network.
 
 <LessonImage
   src="/images/track-0/signing_vs_broadcasting_1780492968221.png"
-  alt="Signing vs Broadcasting — offline signature generation vs on-chain state change"
-  caption="Signing is a local, offline operation — no gas, no internet required. Broadcasting is when the signed transaction travels to an RPC node, enters the mempool, and gets executed by validators."
+  alt="Signing vs Broadcasting — signing on your device vs sending to the network"
+  caption="Signing happens on your device and is free. Broadcasting sends the signed transaction to the network, where it can go into a block and cost a fee."
 />
 
 ---
 
-### 4. Important Realization: Signing does not equal Broadcasting
+### 4. Signing Is Not Broadcasting
 
-A signature is an offline operation. **Signing a transaction does not require internet access, does not write to the blockchain, and does not cost gas.**
+**Signing on its own needs no internet, changes nothing on the blockchain, and costs nothing.** You pay only when a signed transaction is broadcast and goes into a block.
 
-It is only when the signed transaction is **broadcasted** to the network and processed by validators that gas is consumed and state is updated.
-
-This decouple is incredibly powerful. It is the foundation of:
-* **Gasless Signatures (EIP-712):** Signing a permit message to let another contract move your tokens later without you paying gas now.
-* **Account Abstraction (ERC-4337):** Signing a user operation off-chain that a bundler executes for you on-chain, sponsoring your gas.
+This is why a website can use a signature as a login. It sends you a message, you sign it, and the site checks the signature. You proved you own the address, and nothing was written to the blockchain.
 
 ---
+
+<RealityCheck>
+  **Free does not mean safe.** Some signed messages are permission slips. Scam sites show a prompt that looks like a login, but the text says "this address may take my coins later". You sign for free, and they use your permission afterwards.
+
+  Before you sign, check three things: Is this the right website? Can I read and understand the message? Does it mention spending, permission or an amount? If it is a wall of random characters or you are not sure, **reject it**.
+</RealityCheck>
 
 <MistakeCallout>
-  I once signed a raw transaction hex generated by a local script, thinking it was just a local test handshake. The script had been hardcoded to broadcast it to public mempools, and I spent hours debugging why my test funds had migrated to an unknown address on-chain. Always distinguish between local signing environments and production node providers!
+  I once signed a transaction made by a local script, thinking it was just a test on my own machine. The script also broadcast it to a public network. I spent hours working out why my test funds had moved to an address I didn't know. Before you run any script that signs, check whether it also sends.
 </MistakeCallout>
 
----
-
-<LessonChallenge>
-  Use your browser dev tools next time you log into a Web3 app via a signature prompt. Look at the network tab to see the signed payload (`(r, s, v)` or a long hex string starting with `0x`) and notice that no transaction was sent to a blockchain explorer like Etherscan.
+<LessonChallenge id="how-signing-works-login">
+  Sakshi signs a login message on a website. Ten minutes later she worries that she has paid for something. Explain to her what she signed, whether it cost anything, and what she should have checked in the message.
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Sign & Verify a Message Off-Chain with Viem"
-  prompt="Write a 20-line TypeScript script using viem that signs 'Atharva logs into RoadToChain' with a test account and verifies the signature with verifyMessage(), proving zero gas and zero RPC calls are needed for login signatures."
+  title="Sign a Message and Try to Cheat"
+  prompt="Write a short Node.js script using only the built-in node:crypto module. Create a throwaway secp256k1 key pair. Sign the message 'Atharva logs into RoadToChain' and verify it with the public key. Then run two attacks: change one letter of the message, and verify with a different person's public key. Print a clear true or false for all three checks. Add a comment explaining that real Ethereum wallets use a different hash and message format, so this is only a demo."
   watchFor={[
-    "Verify that signing happens offline—never broadcast a login signature as a transaction.",
-    "For token approvals (EIP-712 Permit), always display human-readable spender and amount fields, never blind hex."
+    "The first check must be true and both attacks must be false. If an attack passes, the script is wrong.",
+    "verify must be given the public key, never the private key."
+  ]}
+  deployChecks={[
+    "Turn off your internet and run it again. It should still work, because signing happens on your device."
   ]}
 />
 
@@ -150,25 +148,36 @@ This decouple is incredibly powerful. It is the foundation of:
   lessonSlug="how-signing-actually-works"
   questions={[
     {
-      question: "Does signing a 'Sign In with Ethereum' message in MetaMask cost gas?",
+      question: "You sign a login message in MetaMask. What does it cost?",
       options: [
-        "Yes, it always costs 21,000 gas",
-        "No—signing is an offline cryptographic operation; only broadcasting a transaction on-chain costs gas",
-        "Only on Mondays"
+        "Nothing. Signing happens on your device",
+        "The same as sending ETH",
+        "A small fee to MetaMask"
       ],
-      correctIndex: 1,
-      explanation: "Signing happens locally in your wallet. Gas is only spent when a signed transaction is broadcast and executed by validators.",
+      correctIndex: 0,
+      explanation: "You only pay when a transaction is broadcast and added to a block. A login message is not added to the blockchain.",
       topic: "Signing & Security"
     },
     {
-      question: "When should you immediately reject a MetaMask signature popup?",
+      question: "Someone changes one letter in a message after you signed it. What happens when the signature is checked?",
       options: [
-        "When a random site asks you to sign raw unreadable hex or an unexpected EIP-712 Permit token approval",
-        "Whenever the popup shows your own 0x address",
-        "When there is no gas fee shown for a login message"
+        "It still passes, because the signature is real",
+        "It fails, because the message hash is now different",
+        "Your private key is revealed"
       ],
-      correctIndex: 0,
-      explanation: "Phishers disguise EIP-712 token approvals as harmless login signatures. Never blind-sign raw hex or unknown spender approvals.",
+      correctIndex: 1,
+      explanation: "The signature is tied to the hash of the exact message. Any change gives a different hash, so the check fails.",
+      topic: "Signing & Security"
+    },
+    {
+      question: "A site you don't know asks you to sign a long block of unreadable characters. What should you do?",
+      options: [
+        "Sign it, because signing is free",
+        "Sign it, then disconnect your wallet",
+        "Reject it"
+      ],
+      correctIndex: 2,
+      explanation: "A free signature can still give someone permission to take your coins. If you can't read it, don't sign it.",
       topic: "Wallet Security"
     }
   ]}

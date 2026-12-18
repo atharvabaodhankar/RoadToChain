@@ -1,10 +1,10 @@
 ---
 title: "Private keys, public keys, addresses"
-description: "Asymmetric cryptography for humans. Your private key IS your identity. Coins live on-chain, not inside your wallet app."
+description: "Asymmetric cryptography for humans. Your private key IS your identity."
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 4
+module: 3
 moduleName: "Wallets & Identity"
 lesson: 2
 difficulty: "beginner"
@@ -21,152 +21,115 @@ heroProjectContribution: "Key derivation visualization panel and signing animati
 
 Here's the single biggest misconception I had for months: **I thought my ETH was inside MetaMask.** Like coins in a digital piggy bank, sitting on my hard drive. I even avoided uninstalling MetaMask because I was afraid I'd "lose my money."
 
-I was completely wrong. My ETH was never in MetaMask. It was never on my computer. It existed — and still exists — as a number in a massive global spreadsheet running on thousands of machines around the world.
+I was completely wrong. My ETH was never in MetaMask. It was never on my computer. It was a number in a shared record, kept by thousands of computers around the world.
 
-MetaMask just holds **the key** that lets me write to that spreadsheet.
-
----
-
-### 1. The Problem: Identity Without a Server
-
-In Web2, identity is simple: you create an account (email + password), the server stores it in a database, and when you log in, the server checks your credentials. Your identity exists because the server says it does.
-
-On a public blockchain, **there is no server.** There's no account creation form. There's no "forgot my password" flow. Nobody runs a user database.
-
-So how does the blockchain know who you are?
-
-**Answer: Mathematics.** Your identity on the blockchain is a mathematical relationship between three things: a private key, a public key, and an address.
+MetaMask just holds **the key** that lets me change my line in that record. So let's look at the key.
 
 ---
 
-### 2. Layman Explanation: The Signature That Can't Be Forged
+### 1. The Problem: Proving It's You, Without a Server
 
-Imagine you're a medieval king, and you need to send sealed orders to distant generals. You have a personal signet ring — carved with a completely unique pattern that no one else can replicate.
+In the last lesson you met the **private key** (secret) and the **address** (public). But how can strangers check that a payment really came from you, if you never show them your secret?
 
-- Your **private key** is the ring itself — the physical object you guard with your life
-- Your **public key** is the wax impression the ring leaves — anyone can examine it to verify it came from your ring
-- Your **address** is your name plate outside the castle — a short label that identifies you publicly
+**The answer is maths.** Your identity is three linked values:
 
-When you seal a document:
-1. You press your ring (private key) into hot wax on the letter
-2. Anyone who receives the letter can compare the wax pattern (public key) against your known seal
-3. If it matches, they know: "This order genuinely came from the king"
+**private key → public key → address**
 
-**The crucial property:** Someone can verify your seal without ever seeing your ring. They cannot forge new seals from the wax impression. The ring → impression direction is one-way.
-
-This is exactly how blockchain cryptography works.
+The new one is the **public key**. It sits in the middle. Others can use it to check your signature, but they cannot use it to sign.
 
 ---
 
-### 3. Technical Explanation: The Derivation Chain
+### 2. The King's Ring
 
-<Diagram type="key-derivation" caption="Private key → public key → address. Each arrow is a one-way mathematical function. You can never reverse the direction." />
+Imagine you're a medieval king, and you need to send sealed orders to distant generals. You have a signet ring, carved with a pattern that no one else has.
+
+- Your **private key** is the ring itself. You guard it with your life.
+- Your **public key** is the pattern the ring leaves in wax. Anyone can look at it.
+- Your **address** is the short name on your castle gate. People use it to find you.
+
+When you seal a letter:
+1. You press your ring into hot wax.
+2. The general compares the wax with your known pattern.
+3. If it matches, they know the order came from you.
+
+**The important part:** the general can check the seal without ever seeing your ring. With real keys, nobody can work out the ring from the wax either. It only works in one direction.
+
+---
+
+### 3. How Each Value Is Made
+
+<Diagram type="key-derivation" caption="Private key → public key → address. Each arrow only goes one way. You can never go back." />
+
+**Step 1: The private key is a huge random number.**
+
+That's really all it is. It has 256 bits, which is usually written as 64 characters:
+
+```
+0x4c0883a69102937d6231471b5dbb6204fe51296170827936ea5e0b39a6d47f7c
+```
+
+That is only an example. Never use a key you found on a web page.
+
+There are so many possible keys that nobody will ever guess yours, and no two people will pick the same one, as long as the number is truly random.
+
+**Step 2: The public key is calculated from the private key.**
+
+This uses a kind of maths called an elliptic curve. Ethereum uses one named `secp256k1`, the same one as Bitcoin. You don't need to know how it works. You only need this: going forward is easy, and going backward is not practical for any computer we have.
+
+**Step 3: The address is a short form of the public key.**
+
+You already know what a [hash](/learn/track-0/module-2/what-is-a-block) is: a fingerprint of some data. Ethereum hashes the public key with a function called **Keccak-256**, keeps the last 20 bytes, and puts `0x` in front. That is your address.
 
 <LessonImage
   src="/images/track-0/key_derivation_chain_1780492952633.png"
   alt="Key derivation chain — private key to public key to Ethereum address"
-  caption="Your Ethereum identity is a chain of one-way mathematical operations: random entropy → private key → secp256k1 elliptic curve → public key → Keccak-256 hash → address."
+  caption="A random number becomes a private key, the private key becomes a public key, and a hash of the public key becomes your address."
 />
 
-Here's the exact pipeline that creates your blockchain identity:
-
-**Step 1: Generate a Private Key**
-
-Your private key is just a random 256-bit number. That's it. A very large random number.
-
-```typescript
-// A private key is literally a random 256-bit integer
-// Example (DO NOT USE — this is for illustration only):
-const privateKey = "0x4c0883a69102937d6231471b5dbb6204fe51296170827936ea5e0b39a6d47f7c";
-// This is 64 hex characters = 256 bits of entropy
-// There are more possible private keys than atoms in the observable universe
-```
-
-**Step 2: Derive the Public Key (secp256k1)**
-
-The private key is multiplied by a special point on an elliptic curve (secp256k1 — the same curve Bitcoin uses). This produces a 512-bit public key. This operation is mathematically one-way: you cannot compute the private key from the public key.
-
-**Step 3: Derive the Address (Keccak-256)**
-
-Take the public key, hash it with Keccak-256, and take the last 20 bytes. Prefix with `0x`. That's your Ethereum address.
-
-```typescript
-// The full derivation in ethers.js:
-import { Wallet } from "ethers";
-
-const wallet = Wallet.createRandom();
-console.log("Private key:", wallet.privateKey);   // 0x4c0883a6...
-console.log("Public key:",  wallet.publicKey);     // 0x04ab83c9...
-console.log("Address:",     wallet.address);       // 0x71C7656E...
-
-// The address IS your identity on the blockchain
-// It's derived deterministically from your private key
-// Same private key → always same address
-```
+The same private key **always** gives the same address. That is why you can move to a new phone and still have the same account.
 
 ---
 
-### 4. The Key Insight: Where Your Coins Actually Live
+### 4. What You Really Do When You Send ETH
 
-<Diagram type="signing-flow" caption="When you sign a transaction, your private key never leaves your device. Only the mathematical signature is broadcast." />
+<Diagram type="signing-flow" caption="When you sign a transaction, your private key stays on your device. Only the signature is sent." />
 
-Your coins are **not inside any wallet app.** They exist as entries in the Ethereum global state — a mapping of addresses to balances:
+When you send 0.1 ETH to Tejas, no coin leaves your computer. Your wallet uses your private key to make a **signature**, which says: "I own this address, and I agree to move 0.1 ETH to Tejas."
 
-```typescript
-// Conceptual representation of Ethereum state
-// This "database" runs on ~7,000+ nodes worldwide
-const ethereumState = {
-  "0x71C7656E...": { balance: 1500000000000000000n }, // 1.5 ETH (Atharva)
-  "0xTejasAddr...": { balance: 800000000000000000n }, // 0.8 ETH (Tejas)
-  // ... millions of entries
-};
-
-// MetaMask doesn't store this. It READS it via an RPC call:
-// eth_getBalance("0x71C7656E...") → "0x14D1120D7B160000"
-```
-
-When you "send ETH," you're not moving a file from your computer. You're signing a mathematical proof that says "I own the private key for address 0x71C7..., and I authorize subtracting 0.1 ETH from Atharva's entry and adding it to Tejas's entry." Validators verify your signature, update the global state, and seal it into a block.
-
-MetaMask just holds the key. The money was never there.
+Validators check the signature, lower your balance, raise Tejas's balance, and save the change in a block. Your private key was never sent to anyone.
 
 ---
 
 <RealityCheck>
-  If you lose your private key (or seed phrase), no one can help you. There is no "forgot password" email. There is no customer support phone number. There is no central authority that stores a backup. The private key IS the identity. If it's gone, the ETH at that address is permanently inaccessible — it still exists on the blockchain, but no one can ever sign transactions for it again. This is the fundamental tradeoff of self-custody.
+  If you lose your private key and its backup, no one can help you. There is no "forgot password" email. The ETH is still on the blockchain, and everyone can see it, but nobody can ever move it again. This is the price of having no bank in the middle.
 </RealityCheck>
-
----
-
-<MistakeCallout>
-  Thought my ETH was "in" MetaMask. Considered uninstalling MetaMask to "move" my crypto to a different wallet. Eventually learned that reinstalling MetaMask with the same seed phrase restores full access — because the coins were never in MetaMask. They were always on-chain. The seed phrase just regenerates the same private key, which derives the same address, which points to the same on-chain balance.
-</MistakeCallout>
-
----
 
 <KeyConfusion>
   **"If my address is public, can someone steal my ETH by knowing it?"**
 
-  No. Your address is derived from your public key, which is derived from your private key. Each derivation is a one-way function. Knowing your address tells someone nothing about your private key. They can see your balance (it's public), but they cannot sign transactions for your account. Only the private key holder can do that.
+  No. The steps only go one way, so your address does not reveal your private key. People can see your balance and send you ETH. They cannot spend what you have. Only the private key can do that.
 </KeyConfusion>
 
----
-
-<LessonChallenge>
-  Open etherscan.io and look up Vitalik Buterin's public address (0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045). You can see his entire balance and transaction history — it's all public. Now think: why can't anyone just take his ETH, if the balance is visible to everyone?
+<LessonChallenge id="keys-and-addresses-one-way">
+  Everyone can see the balance of every address on Ethereum, including very rich ones. Using the words private key, public key and address, explain why nobody can simply take that money.
 </LessonChallenge>
 
 ---
 
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  The Visual Blockchain Simulator includes an animated key derivation panel that steps through: entropy → private key → elliptic curve multiplication → public key → Keccak hash → address. This lesson's mental model drives the entire signing animation component.
+  The Visual Blockchain Simulator includes an animated key panel that steps through: random number → private key → public key → hash → address. This lesson's mental model drives the whole animation.
 </HeroProject>
 
 <AIAgentPlaybook
-  title="Derive a Public Address from a Test Key with Viem"
-  prompt="Write a 15-line TypeScript script using viem/accounts that generates a random private key, derives the public key and Ethereum address, and verifies a signed message from Atharva."
+  title="See One-Way Keys for Yourself"
+  prompt="Write a short Node.js script using only the built-in node:crypto module. Create a throwaway key pair on the secp256k1 curve and print the private key and public key as hex. Then load the same private key again and show that it gives the same public key. Finally, explain in comments why we cannot calculate the private key from the public key. Do not save anything to a file."
   watchFor={[
-    "Never log or commit real private keys—keep this strictly for ephemeral local tests.",
-    "Make sure the AI uses viem/accounts or ethers v6 Wallet.createRandom(), not deprecated web3.js v1."
+    "It should use only node:crypto, with nothing to install.",
+    "If the AI also prints an 'Ethereum address' using sha3-256, it is wrong. Ethereum uses Keccak-256, which gives a different result."
+  ]}
+  deployChecks={[
+    "Run it twice. The keys must be different each time, because they start from a new random number.",
+    "Never send real money to a key made by a practice script."
   ]}
 />
 
@@ -179,26 +142,37 @@ MetaMask just holds the key. The money was never there.
   lessonSlug="keys-and-addresses"
   questions={[
     {
-      question: "If Esha knows your public 0x address, what can she do?",
+      question: "Esha knows your address. What can she do?",
       options: [
-        "View your public balance and send you tokens—but she cannot spend your funds",
-        "Reverse-engineer your private key using Keccak-256",
-        "Log into your MetaMask extension"
+        "See your balance and send you ETH, but not spend your ETH",
+        "Work out your private key with enough patience",
+        "Log into your MetaMask"
       ],
       correctIndex: 0,
-      explanation: "Key derivation (private key → public key → address) is strictly one-way.",
+      explanation: "The steps from private key to public key to address only go one way.",
       topic: "Wallets & Keys"
     },
     {
-      question: "Where do your ETH balances actually live?",
+      question: "What is a private key?",
       options: [
-        "Inside Chrome's localStorage",
-        "In the global blockchain state across validator nodes, mapped to your 0x address",
-        "On MetaMask's AWS servers"
+        "A password that MetaMask's servers check",
+        "A short version of your address",
+        "A very large random number that must stay secret"
+      ],
+      correctIndex: 2,
+      explanation: "It is a 256-bit random number. Your public key and address are both calculated from it.",
+      topic: "Wallets & Keys"
+    },
+    {
+      question: "What gets sent to the network when you send ETH?",
+      options: [
+        "Your private key, so validators can check it",
+        "The transaction and your signature",
+        "A file containing the coins"
       ],
       correctIndex: 1,
-      explanation: "MetaMask only holds your private key and queries your balance from an RPC node.",
-      topic: "Wallets & Keys"
+      explanation: "The private key makes the signature on your device and stays there. Validators only need the signature to check that it was you.",
+      topic: "Signing & Security"
     }
   ]}
 />

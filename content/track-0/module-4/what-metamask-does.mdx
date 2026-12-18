@@ -1,12 +1,12 @@
 ---
 title: "What MetaMask actually does — and doesn't do"
-description: "It's a key manager, not a wallet. Coins live on-chain, not in MetaMask. Why browser extensions create poor production UX."
+description: "It's a key manager, not a vault. Coins live on-chain, not in MetaMask. UX challenges."
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 4
+module: 3
 moduleName: "Wallets & Identity"
-lesson: 4
+lesson: 5
 difficulty: "beginner"
 estimatedMinutes: 12
 tags: ["wallets", "ux", "mistake"]
@@ -19,118 +19,115 @@ heroProjectContribution: "Wallet UX comparison panel for Socio3 Classic vs Socio
 
 # What MetaMask Actually Does — And Doesn't Do
 
-Here's a confession: I genuinely believed for the first three months of learning Web3 that "my ETH was inside MetaMask." I thought the orange fox was some kind of digital safe. When a transaction failed, I once asked a friend "is MetaMask down?"
+When one of my transactions failed, I once asked a friend, "Is MetaMask down?"
 
-I was completely wrong. MetaMask is not a wallet. It is a **key manager.** Your coins have never touched MetaMask's servers.
+That question shows how confused I was. I thought the orange fox **was** the blockchain. It isn't. MetaMask is an app that sits between you and the blockchain, and it has only a few jobs.
 
----
-
-### 1. The Problem: Digital Identity Without a Central Authority
-
-In traditional banking, your identity is managed by the bank. You log in with a password, the bank verifies it against their database, and they grant access to your balance.
-
-On a public blockchain, there is no bank. There is no login server. There are no passwords. The blockchain accepts transactions from anyone — but only if those transactions include a valid cryptographic signature that mathematically proves the sender owns the private key corresponding to the account address.
-
-**The problem is: How do you securely sign transactions without a server?**
+Let's go through them, so you always know what you are agreeing to when it pops up.
 
 ---
 
-### 2. Layman Explanation: The Rubber Stamp That Only You Own
+### 1. The Secure Box for Your Stamp
 
-Your private key is like a one-of-a-kind rubber stamp carved in a way that is impossible to duplicate. Anyone in the world can *verify* the stamp's imprint matches your stamp, but only *you* can make the imprint.
+Remember the rubber stamp from the start of this module? Your private key is the stamp, and only you can use it.
 
-When Atharva wants to authorize a blockchain transaction — like sending 0.1 ETH to Tejas — he presses his private key rubber stamp onto the transaction document. Every node in the world can then verify "yes, this stamp matches the expected stamp for Atharva's address."
-
-MetaMask is the **secure box you keep your rubber stamp in**. It:
-- Stores your private key (encrypted, with a password)
-- Shows you transactions that websites want you to sign
-- Applies the cryptographic stamp (signature) on your behalf
-- Sends the signed transaction to the blockchain
-
-That's it. MetaMask does not hold your ETH. It does not communicate with Ethereum directly (it talks to an RPC provider like Infura). Your ETH balance is stored as a number in the Ethereum global state — a distributed database running on thousands of computers worldwide.
+MetaMask is the **locked box you keep the stamp in**. When a website wants you to approve something, it has to ask the box. The box shows you the request. Only if you say yes does it use the stamp, and the stamp never leaves the box.
 
 ---
 
-### 3. Technical Explanation: The Key Manager Architecture
+### 2. The Four Jobs
 
-<Diagram type="metamask-keys" caption="MetaMask manages private keys locally in the browser. Your assets exist entirely on the public blockchain state — MetaMask never holds them." />
+| Job | What it means |
+| :--- | :--- |
+| **Keeps your keys** | Your keys are encrypted on your device and locked with your password. |
+| **Asks before acting** | A website cannot use your key. It can only ask. MetaMask shows you a pop-up. |
+| **Signs** | If you approve, it signs with your private key on your device. |
+| **Talks to a node** | It sends your signed transaction to a node, and asks a node for your balance. |
+
+<Diagram type="metamask-keys" caption="MetaMask keeps your keys on your device. Your balance stays on the blockchain." />
 
 <LessonImage
   src="/images/track-0/what_metamask_does.png"
-  alt="What MetaMask actually does — key storage, signing, and RPC relay"
-  caption="MetaMask: stores your encrypted private key in localStorage, generates ECDSA signatures locally when you confirm, then relays the signed transaction hex to Infura's RPC endpoint. It never holds your ETH."
+  alt="What MetaMask actually does — key storage, signing, and sending to a node"
+  caption="MetaMask keeps your encrypted keys, signs when you approve, and passes the signed transaction to a node. It never holds your ETH."
 />
-
-Inside MetaMask's architecture:
-1. **Key Storage:** Your private key is stored in the browser's `localStorage`, AES-256 encrypted with the password you chose. It never leaves your device.
-2. **Signature Generation:** When a dApp calls `window.ethereum.request({ method: 'eth_sendTransaction' })`, MetaMask intercepts, shows you the transaction details, and if you confirm, it uses the Web Crypto API to generate an ECDSA signature locally.
-3. **RPC Relay:** The signed transaction (raw hexadecimal bytes) is sent to Infura's RPC endpoint, which then broadcasts it to the Ethereum P2P network.
-
-**MetaMask never knows your balance.** It reads it from Infura's RPC response to `eth_getBalance`. Infura never holds your funds either — it just reads the public blockchain state.
-
-```typescript
-// What MetaMask does when a dApp calls connect()
-const accounts = await window.ethereum.request({ 
-  method: 'eth_requestAccounts' 
-});
-// This triggers MetaMask popup → user confirms → returns the public address
-// Private key NEVER leaves the extension.
-
-// When sending a transaction:
-const tx = await window.ethereum.request({
-  method: 'eth_sendTransaction',
-  params: [{ from: accounts[0], to: '0xTejas...', value: '0x38D7EA4C68000' }]
-});
-// MetaMask: signs with private key → sends signed bytes to Infura → propagates to network
-```
 
 ---
 
-### 4. Real-World Usage: The MetaMask UX Failure Mode
+### 3. What It Does Not Do
 
-MetaMask is powerful for developers and early adopters. But for real consumer apps, it falls apart:
-- **Mobile UX:** MetaMask only exists as a browser extension. On iOS Safari, there is no extension support. Mobile users need to use a separate MetaMask mobile app with a clunky deep-link flow.
-- **Seed Phrase Onboarding:** Asking a normal user to write down 12 random words in the correct order — and never lose them — is an insurmountable UX barrier.
-- **Network Switching:** Your users shouldn't need to know the difference between Polygon Mainnet and Ethereum Mainnet. Yet MetaMask forces them to manually switch.
+- **It does not hold your ETH.** It asks a node "what is the balance of this address?" and shows you the answer.
+- **It does not run the blockchain.** If MetaMask shut down tomorrow, Ethereum would keep going, and your seed phrase would work in another wallet.
+- **It cannot undo a transaction.** Once a transaction is settled in a block, it is permanent.
 
-This is exactly why Track 4 of this curriculum covers **Account Abstraction and Embedded Wallets** — where users log in with Google and never see a seed phrase or MetaMask popup.
+By default, MetaMask sends its Ethereum questions to nodes run by **Infura**, a company with the same owner as MetaMask. You can choose a different one.
 
-<AIAgentPlaybook
-  title="Build a Safe Connect-Wallet Button with AI"
-  prompt="Build a minimal React ConnectWallet button using window.ethereum (eth_requestAccounts) and viem/ethers that displays the connected 0x address, checks the current chainId against Sepolia (11155111), and prompts wallet_switchEthereumChain if the user is on the wrong network."
-  watchFor={[
-    "Make sure the component never asks for a private key or seed phrase.",
-    "Verify it handles missing window.ethereum gracefully for mobile Safari users."
-  ]}
-  deployChecks={[
-    "Test both 'wrong network' and 'MetaMask locked' states before shipping.",
-    "Never auto-trigger eth_sendTransaction on page load."
-  ]}
-/>
+---
+
+### 4. What a Website Asks For
+
+Two requests cover most of what you will see. The code is short, and you only need to read it, not write it:
+
+```javascript
+// 1. "Can I see your address?"
+const accounts = await window.ethereum.request({
+  method: "eth_requestAccounts",
+});
+
+// 2. "Will you send 0.001 ETH to this address?"
+await window.ethereum.request({
+  method: "eth_sendTransaction",
+  params: [{ from: accounts[0], to: "0xTejas...", value: "0x38D7EA4C68000" }],
+});
+```
+
+`window.ethereum` is the doorbell that MetaMask adds to web pages. A website rings it, and you decide whether to open the door.
+
+- **The first request is called connecting.** The site sees your address, so it can also look up your balance. It cannot move your money.
+- **The second request can move your money.** Read it carefully before you approve.
+
+The odd-looking `value` is 0.001 ETH, written in wei and in hexadecimal, a number format computers like.
+
+---
+
+### 5. Where MetaMask Is Hard to Use
+
+MetaMask works well for developers, but new users struggle with it. They have to install something, protect a seed phrase, and read pop-ups full of unfamiliar words. Most phone browsers cannot run the extension, so people need the separate MetaMask app.
+
+Track 4 is about fixing this, for example with [wallets that hide inside an app](/learn/track-4/module-2/why-privy-exists).
 
 ---
 
 <RealityCheck>
-  On production dApps built for real (non-crypto-native) consumers, MetaMask-first UX yields terrible conversion rates. Privy and similar embedded wallet providers report 60-80% higher onboarding completion rates than traditional wallet-connect flows. The future of Web3 UX is invisible wallets — users shouldn't know they have one.
+  Connecting your wallet to a site does not let it take your money. **Approving without reading can.** Many people lose money without being hacked at all. They pressed Confirm on something they did not understand. If a pop-up is unclear, reject it. Rejecting costs nothing.
 </RealityCheck>
 
----
-
 <MistakeCallout>
-  I thought MetaMask was the blockchain. Asked a friend "is MetaMask down?" when a transaction failed. MetaMask is just a key manager. The blockchain runs completely independently. If a transaction fails, check the network, your nonce, your gas limit — not MetaMask's status page.
+  I asked "is MetaMask down?" when a transaction failed. The blockchain runs without MetaMask. When something fails, look at the transaction itself: was the nonce right, and was there enough ETH to pay the fee? You will learn to look that up at the end of this module.
 </MistakeCallout>
 
----
-
-<LessonChallenge>
-  Open MetaMask and look at the "Account Details" screen. You'll see an option to export your private key. Now think: if your private key can be exported as a string of hex characters, what's actually preventing someone with physical access to your computer (and your password) from stealing all your funds?
+<LessonChallenge id="what-metamask-does-popup">
+  A new website shows you a MetaMask pop-up as soon as the page opens, before you have clicked anything. List two things you would check before approving it. When would you simply reject it?
 </LessonChallenge>
 
----
-
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  The simulator includes a "Key Manager" panel showing how a private key signs a transaction locally, and how a different address receives it. This lesson's mental model — keys live in browser, funds live on-chain — is visualized directly in this interactive panel.
+  The simulator includes a "Key Manager" panel. It shows a private key signing a transaction on your device while the balance changes on the blockchain.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Build a Connect Wallet Button with AI"
+  prompt="Build one HTML file with a 'Connect MetaMask' button and no libraries. When I click it, call window.ethereum.request with eth_requestAccounts and show my address in short form, like 0x71C...976F. If MetaMask is not installed, show a friendly message. If I reject the request, show 'You said no, and that is fine' instead of an error. Do not include any code that sends a transaction. Also tell me how to open the page through a simple local web server."
+  watchFor={[
+    "The page must never ask for a private key or seed phrase. A website only needs your address.",
+    "The request must run when you click the button, not when the page loads.",
+    "Search the code for eth_sendTransaction. It should not be there."
+  ]}
+  deployChecks={[
+    "Use an empty practice wallet, not one that holds real money.",
+    "Open the page from a local web server. MetaMask may not appear if you double-click the file.",
+    "Test all three cases: approve, reject, and a browser without MetaMask."
+  ]}
+/>
 
 <LessonQuiz
   quizId="track-0/module-4/what-metamask-does"
@@ -143,24 +140,35 @@ This is exactly why Track 4 of this curriculum covers **Account Abstraction and 
     {
       question: "How does MetaMask know your ETH balance?",
       options: [
-        "It reads a local balance file saved on your laptop",
-        "It sends an eth_getBalance JSON-RPC request to an RPC node like Infura or Alchemy",
-        "It asks Google OAuth"
+        "It keeps a balance file on your laptop",
+        "It stores your ETH, so it can count it",
+        "It asks a node for the balance of your address"
       ],
-      correctIndex: 1,
-      explanation: "MetaMask is a local key manager + RPC client; it queries public chain state via RPC.",
+      correctIndex: 2,
+      explanation: "Your balance is on the blockchain. MetaMask asks a node and shows you the answer.",
       topic: "Wallets & Keys"
     },
     {
-      question: "Why do many consumer apps pair embedded wallets (like Privy) instead of requiring MetaMask?",
+      question: "You connect MetaMask to a website. What can the site do now?",
       options: [
-        "MetaMask extensions don't work in mobile Safari/Chrome, causing huge user drop-off",
-        "MetaMask doesn't support Ethereum",
-        "Embedded wallets eliminate cryptography"
+        "See your address and ask you to approve things",
+        "Spend your ETH without asking",
+        "Read your private key"
       ],
       correctIndex: 0,
-      explanation: "Mobile browsers lack extension support, so seed-phrase + in-app-browser onboarding loses most non-crypto users.",
-      topic: "Wallet UX & Embedded Wallets"
+      explanation: "Connecting only shares your address. To move money, the site has to ask, and you have to approve.",
+      topic: "Wallet Security"
+    },
+    {
+      question: "The company behind MetaMask closes down. What happens to your ETH?",
+      options: [
+        "It is lost",
+        "It is still on the blockchain, and your seed phrase works in another wallet",
+        "It is sent back to the people who paid you"
+      ],
+      correctIndex: 1,
+      explanation: "MetaMask is only an app that holds your keys. Your seed phrase can rebuild those keys in another wallet that follows the same standard.",
+      topic: "Wallets & Keys"
     }
   ]}
 />

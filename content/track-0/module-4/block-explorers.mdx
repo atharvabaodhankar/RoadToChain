@@ -1,0 +1,193 @@
+---
+title: "Block explorers — see the blockchain yourself"
+description: "Use Etherscan to look up any address, transaction or block, and check what really happened."
+track: 0
+trackName: "Blockchain Foundations"
+trackColor: "#7c3aed"
+module: 3
+moduleName: "Wallets & Identity"
+lesson: 7
+difficulty: "beginner"
+estimatedMinutes: 8
+tags: ["explorer", "tools", "beginner"]
+hasDiagram: false
+hasMistake: false
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "Address, transaction and block detail views for the Visual Blockchain Simulator."
+---
+
+# Block Explorers: See the Blockchain Yourself
+
+You send a parcel to a friend. The shop gives you a tracking number. You type it into a website and see where the parcel is, when it moved, and whether it arrived.
+
+You don't have to trust the shop. You can look.
+
+A blockchain has the same thing. Every address, transaction and block is public, and a website called a **block explorer** lets you search them. You have been reading about these ideas for two modules. Now you get to see them.
+
+---
+
+### 1. What a Block Explorer Is
+
+A **block explorer** is a search engine for a blockchain. It reads data from nodes and shows it as normal web pages.
+
+For Ethereum, the best known one is [Etherscan](https://etherscan.io). It is free. You don't need an account, and **you don't need to connect your wallet** to look things up.
+
+You can paste three things into its search box:
+
+| Paste this | You see |
+| :--- | :--- |
+| An **address** | Its balance and its history |
+| A **transaction hash** (the "tracking number") | What was sent, by whom, and whether it worked |
+| A **block number** | Every transaction in that block |
+
+A transaction hash is the fingerprint of one transaction. Your wallet shows it after you send something.
+
+---
+
+### 2. Look Up an Address
+
+Open this page in a new tab. It is the well-known public address of Vitalik Buterin, one of Ethereum's founders:
+
+[View the address on Etherscan](https://etherscan.io/address/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045)
+
+Find these two things:
+
+- **ETH Balance.** This is the number stored next to the address on the blockchain. You can see it, and so can everyone else.
+- **Transactions.** A list of this address's transactions. Each row has a hash, a block, a time, a "from" and a "to".
+
+You can see everything and change nothing. To move that ETH, you would need the private key.
+
+---
+
+### 3. Read a Transaction
+
+Now open a very old one. It is widely known as the first transaction anyone sent on Ethereum, in August 2015:
+
+[View the transaction on Etherscan](https://etherscan.io/tx/0x5c504ed432cb51138bcf09aa5e8a410dd4a1e204ef84bfed1be16dfba1b22060)
+
+Match each line to something you already know:
+
+| Line on the page | What it tells you |
+| :--- | :--- |
+| **Status** | Did it work? *Success*, *Failed* or *Pending*. Very old transactions like this one may not show it clearly. |
+| **Block** | Which block it is stored in. This one is in block 46147. |
+| **From** and **To** | The sender's address and the receiver's address. |
+| **Value** | How much ETH was sent. This one is tiny: 31,337 wei. |
+| **Transaction Fee** | What the sender paid to have it processed. |
+| **Nonce** | The sender's counter. You may need to click *show more* to see it. |
+
+The nonce here is **0**, because it was the first transaction that account ever sent.
+
+The fee is measured in something called [gas](/learn/track-0/module-5/why-gas-exists). That is part of the next module, so for now just notice that the line exists.
+
+---
+
+### 4. Follow the Link to the Block
+
+Click the block number. You are now looking at the block itself, with its **timestamp**, its **hash**, and its **parent hash**. You may need to click *show more* again.
+
+The parent hash is the hash of the block before it. Click it and you land on the previous block. That is the chain, and you are walking along it one link at a time.
+
+---
+
+### 5. "My Transaction Isn't Working"
+
+This is one of the most useful habits in Web3. When something goes wrong, don't guess. Copy the transaction hash from your wallet and look it up.
+
+- **Pending** means it is waiting in the mempool. Nothing has moved yet.
+- **Success** means it is in a block. If the money isn't where you expected, check the **To** address.
+- **Failed** means it is in a block, but what it tried to do did not happen.
+- **Not found** means this explorer has not seen it. It may not have been sent, or you may be looking at the wrong blockchain's explorer.
+
+<RealityCheck>
+  An address is public, but it has no name on it. That gives you some privacy, not a lot. If you post your address next to your real name, anyone can connect you to everything that address has ever done.
+</RealityCheck>
+
+<KeyConfusion>
+  **"Is Etherscan the blockchain?"**
+
+  No. It is a website run by a company that reads the blockchain for you. If Etherscan went offline, Ethereum would carry on, and you could use another explorer. Think of a weather app: closing it doesn't stop the rain.
+</KeyConfusion>
+
+<LessonChallenge id="block-explorers-first-transaction">
+  On the 2015 transaction page, open the block and count how many transactions it holds. Then open the newest block from the Etherscan home page and compare. Why do you think the two numbers are so different?
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Have AI Explain a Real Transaction"
+  prompt="I am new to Ethereum. I will paste the text from an Etherscan transaction page. Explain each line in one simple sentence, in this order: status, block, from, to, value, fee, nonce. If you are not sure about a line, say so instead of guessing. Do not tell me anything that is not in the text I paste. Here is the text: [paste it here]"
+  watchFor={[
+    "Compare every number in the answer with the page. AI can misread long numbers or mix up the From and To addresses.",
+    "If the AI tells you who owns an address, ask how it knows. Most addresses have no name attached."
+  ]}
+  deployChecks={[
+    "Paste only public page text. An explorer page never contains your private key or seed phrase, and no helper needs them."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-4"
+  title="Module Mastery Check: Wallets & Identity"
+  scope="module"
+  trackSlug="track-0"
+  moduleSlug="module-4"
+  lessonSlug="block-explorers"
+  questions={[
+    {
+      question: "Esha says she sent you ETH, but your wallet shows nothing. What is the best first step?",
+      options: [
+        "Reinstall MetaMask",
+        "Ask her for the transaction hash and look it up on a block explorer",
+        "Send her your seed phrase so she can check"
+      ],
+      correctIndex: 1,
+      explanation: "The explorer shows whether it is pending, successful or failed, and which address it went to.",
+      topic: "Block Explorers"
+    },
+    {
+      question: "What do you need in order to view someone's balance on Etherscan?",
+      options: [
+        "Their permission",
+        "A connected wallet",
+        "Only their address"
+      ],
+      correctIndex: 2,
+      explanation: "Balances are public. Seeing a balance does not let you spend it.",
+      topic: "Block Explorers"
+    },
+    {
+      question: "Your laptop breaks. MetaMask was only installed there. What brings your accounts back?",
+      options: [
+        "Your seed phrase, typed into a wallet app on a new device",
+        "Your address, typed into Etherscan",
+        "An email to MetaMask support"
+      ],
+      correctIndex: 0,
+      explanation: "The seed phrase rebuilds your private keys. The balances were on the blockchain the whole time.",
+      topic: "Wallets & Keys"
+    },
+    {
+      question: "Which of these is safe to share?",
+      options: [
+        "Your private key",
+        "Your seed phrase",
+        "Your address"
+      ],
+      correctIndex: 2,
+      explanation: "Your address is public. The other two give full control of your money.",
+      topic: "Wallet Security"
+    },
+    {
+      question: "What is the difference between signing a message and broadcasting a transaction?",
+      options: [
+        "Signing costs a fee and broadcasting is free",
+        "Signing happens on your device and is free. Broadcasting sends a transaction to the network, where it can cost a fee",
+        "There is no difference"
+      ],
+      correctIndex: 1,
+      explanation: "A signature proves it was you. Only a broadcast transaction can go into a block and change balances.",
+      topic: "Signing & Security"
+    }
+  ]}
+/>
