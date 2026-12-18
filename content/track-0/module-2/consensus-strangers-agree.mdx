@@ -8,7 +8,7 @@ module: 2
 moduleName: "How Blockchain Actually Works"
 lesson: 3
 difficulty: "beginner"
-estimatedMinutes: 12
+estimatedMinutes: 15
 tags: ["consensus", "economics"]
 hasDiagram: true
 hasMistake: false
@@ -21,7 +21,7 @@ heroProjectContribution: "Network consensus model for node synchronization insid
 
 How do thousands of computers run by complete strangers—people who don't know or trust each other—agree on the exact same balance sheet?
 
-In computer science, this is the **Byzantine Generals Problem**: how do honest participants coordinate when some participants might be lying or offline?
+You already know the goal: **consensus**, where every honest node ends up with the same ledger. Computer scientists call the hard part the **Byzantine Generals Problem**: how do honest people coordinate when some of the others may be lying or offline?
 
 ---
 
@@ -29,63 +29,98 @@ In computer science, this is the **Byzantine Generals Problem**: how do honest p
 
 Every consensus round has two jobs:
 1. **Pick one next block** so everyone's ledger stays identical.
-2. **Stop double-spends:** If Atharva tries to send the same 10 ETH to Tejas and Radhika at the exact same moment, only *one* of those transactions can make it into the official history.
+2. **Stop double-spends:** If Atharva tries to send the same 10 coins to Tejas and Radhika at the exact same moment, only *one* of those transactions can make it into the official history.
 
-Instead of trusting IP addresses, blockchains use **Sybil Resistance** (PoW hardware work or PoS staked capital) plus **Independent Verification**:
-1. A leader proposes a block.
-2. Every validator independently checks every signature and balance.
-3. If even one transaction is invalid, honest nodes ignore the whole block.
+---
 
-<Diagram type="byzantine-consensus" caption="Every node independently verifies blocks and converges on the canonical chain without a central coordinator." />
+### 2. One Proposes, Everyone Checks
+
+Think of a classroom where one student writes the answer on the board and everyone else checks it in their own notebook. The student at the board changes each round, so no one is in charge for long.
+
+A blockchain works the same way:
+
+1. **One participant proposes a block.** They are chosen in a way that costs something real, so fake identities don't help.
+2. **Everyone checks it.** Each node checks every signature and every balance for itself.
+3. **A bad block is thrown away.** If even one transaction breaks the rules, honest nodes ignore the whole block.
+
+<Diagram type="byzantine-consensus" caption="Every node checks blocks for itself, and they all end up on the same chain without a boss." />
 
 <LessonImage
   src="/images/track-0/consensus_flow_1780492800119.png"
   alt="Consensus flow — leader election, block proposal, independent verification, finalization"
-  caption="Each round: a proposer bundles valid transactions, every validator checks the math independently, and the network finalizes the new state."
+  caption="Each round, one participant proposes a block, the others check it, and the network agrees on the new ledger."
 />
 
+---
+
+### 3. Who Does This, and Why?
+
+In Bitcoin, blocks are proposed by **miners**, who you have already met. In Ethereum, they are proposed by **validators**: people who lock up their own money as a promise to behave. Validators take turns proposing blocks and vote on each other's blocks. The last lesson of this module compares the two systems.
+
+They do the work because they are paid for it. Whoever proposes a good block earns new coins and fees. Whoever proposes a bad one earns nothing, and can even lose money. Being honest is simply the better deal.
+
+<KeyConfusion>
+  **"Is a validator the same as a node?"**
+
+  Not quite. Every validator relies on a node, but most nodes don't have to be validators. An ordinary node checks blocks and keeps a copy. A validator also proposes blocks and votes on them.
+</KeyConfusion>
+
 <AIAgentPlaybook
-  title="Simulate Validator Block Verification with AI"
-  prompt="Write a concise TypeScript function verifyBlock(block, balances) that checks every transaction signature/balance before accepting a proposed block. Include a test where Manas proposes a block with an overdraft transaction and honest validators reject the entire block."
+  title="Build a Block Checker with AI"
+  prompt="Write one small JavaScript file with no packages. Keep balances for Manas, Esha and Tejas. Write a checkBlock function that takes a list of payments and accepts the block only if every payment is affordable, in order. Show one good block being accepted and one bad block being rejected, with balances printed before and after. Explain it in simple words."
   watchFor={[
-    "Ensure balances are cloned or rolled back if any single transaction in the block is invalid—never partially apply a bad block.",
-    "Keep the simulation pure and deterministic."
+    "If one payment is bad, none of the payments in that block may change the balances.",
+    "Payments must be checked in order, because an earlier one changes what the sender can afford next."
+  ]}
+  deployChecks={[
+    "Put the bad payment last in the list. The balances should still be completely unchanged."
   ]}
 />
 
 <LessonChallenge id="consensus-strangers-bft">
-If 30 out of 100 validators go offline during an internet outage, can the remaining 70 keep finalizing blocks? What fraction of honest stake does classic BFT consensus require?
+On Ethereum, at least two thirds of the validators must agree before a block is treated as final. (This assumes each one has locked up the same amount.) If 30 out of 100 validators go offline, can the other 70 still finalize blocks? What if 40 go offline?
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-0/module-2/consensus-strangers-agree"
-  title="Chapter Check: Consensus & Verification"
+  title="Chapter Check: Consensus"
   scope="chapter"
   trackSlug="track-0"
   moduleSlug="module-2"
   lessonSlug="consensus-strangers-agree"
   questions={[
     {
-      question: "What happens if a block proposer includes one invalid transaction inside an otherwise valid block?",
+      question: "A proposed block has 99 good transactions and 1 bad one. What do honest nodes do?",
       options: [
-        "Honest nodes accept the valid transactions and ignore the bad one",
-        "Honest nodes reject the entire block",
-        "The proposer gets double rewards"
+        "Accept the 99 and skip the bad one",
+        "Reject the whole block",
+        "Ask the proposer to explain"
       ],
       correctIndex: 1,
-      explanation: "Block validation is all-or-nothing. Every node verifies every transaction; one invalid tx invalidates the whole block.",
-      topic: "Consensus & BFT"
+      explanation: "A block is accepted or rejected as a whole. One broken rule is enough.",
+      topic: "Consensus"
     },
     {
-      question: "When simulating block execution in code, why must you clone or snapshot state before applying transactions?",
+      question: "What is a validator on Ethereum?",
       options: [
-        "So a failed transaction or bad block rolls back cleanly without corrupting balances",
-        "Because TypeScript arrays are read-only",
-        "To make gas fees cheaper"
+        "Someone who locks up money, proposes blocks and votes on them",
+        "A company that owns Ethereum",
+        "An app for sending payments"
       ],
       correctIndex: 0,
-      explanation: "Atomic state transitions ensure partial/invalid executions never leak into committed state.",
-      topic: "Prompting & AI Setup"
+      explanation: "Validators take turns proposing blocks, and their locked money gives them a reason to behave.",
+      topic: "Consensus"
+    },
+    {
+      question: "Why do people do this work honestly?",
+      options: [
+        "The law forces them to",
+        "They cannot see the transactions",
+        "Honest work is rewarded, and cheating earns nothing or costs money"
+      ],
+      correctIndex: 2,
+      explanation: "The system is designed so that following the rules pays better than breaking them.",
+      topic: "Consensus"
     }
   ]}
 />

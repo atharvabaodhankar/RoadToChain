@@ -8,7 +8,7 @@ module: 2
 moduleName: "How Blockchain Actually Works"
 lesson: 2
 difficulty: "beginner"
-estimatedMinutes: 10
+estimatedMinutes: 12
 tags: ["transactions", "mempool"]
 hasDiagram: true
 hasMistake: false
@@ -19,27 +19,36 @@ heroProjectContribution: "Transaction mempool and broadcast panel for the Visual
 
 # Transactions Explained Visually
 
-When I clicked "Send" in MetaMask for the first time, it felt like sending a UPI payment or an email. Click confirm, wait a few seconds, done.
+When I clicked "Send" on my first blockchain payment, it felt like sending a UPI payment or an email. Click confirm, wait a few seconds, done.
 
-Under the hood, nothing is pushed to a central server. My wallet builds a signed JSON-like instruction and drops it into a public waiting room called the **mempool**.
+Behind the button, something different was going on. There was no central server to send it to. My app wrote a small, signed instruction and dropped it into a public waiting room called the **mempool**.
+
+That instruction is a **transaction**.
 
 ---
 
 ### 1. What's Inside the Package
 
-```typescript
-const transaction = {
-  nonce: 4,                 // Sequential counter for Atharva's account
-  to: "0xTejasAddress...",  // Recipient (or null when deploying a contract)
-  value: "1000000000",      // Amount in Wei (1 ETH = 10^18 Wei)
-  gasLimit: 21000,          // Max gas units allowed
-  maxFeePerGas: "20gwei",   // Max price per gas unit
-  data: "0x",               // Contract call bytes (empty for plain ETH transfer)
-  signature: { r, s, v }    // Proof that Atharva signed it
-};
-```
+A simple payment answers six questions:
 
-The **`nonce`** is where beginners get stuck most often: if my account is at nonce `3`, the network will **never** process `nonce: 5` until `nonce: 4` settles.
+| Field | Question it answers | Example |
+| :--- | :--- | :--- |
+| **From** | Who is paying? | Atharva |
+| **To** | Who gets it? | Tejas |
+| **Value** | How much? | 5 coins |
+| **Nonce** | Which payment from me is this? | 4 |
+| **Fee** | What will I pay to have it processed? | A small amount |
+| **Signature** | How do we know it's really me? | A proof only Atharva can make |
+
+The **signature** works like a seal that only you can stamp. You will see exactly how in [How signing actually works](/learn/track-0/module-4/how-signing-actually-works).
+
+The **nonce** is where beginners get stuck most often. On Ethereum it is a simple counter that starts at 0 and goes up by one with each transaction you send. If the network is waiting for my number `4`, it will not process number `5` first. The counter also stops anyone from replaying the same payment twice.
+
+<KeyConfusion>
+  **"Didn't nonce mean something else in the last lesson?"**
+
+  Yes, the same word is used for two things. In a mined block, the nonce is the puzzle number that miners search for. In a transaction, the nonce is a counter for the sender. When someone says "nonce" about a payment, they mean the counter.
+</KeyConfusion>
 
 ---
 
@@ -47,72 +56,88 @@ The **`nonce`** is where beginners get stuck most often: if my account is at non
 
 Imagine I want to send 5 coins to Sakshi.
 - I write the instruction (`From: Atharva, To: Sakshi, Nonce: 4`), seal it with my private stamp, and drop it in the **Mempool** (the public postbox).
-- Validators stand around the postbox. Because block space is limited, they pick letters with higher tips (priority fees) first.
-- A validator checks my seal, verifies my balance, executes the transfer, and writes it into the next block.
+- The computers that build new blocks look through the postbox. A block only has room for so many letters, so they usually pick the ones with higher fees first.
+- The block builder checks my seal, checks my balance, makes the transfer, and writes it into the next block.
 
 ```
- [ Wallet (Sign Locally) ]
+ [ You write and sign it ]
             │
             ▼
-   [ RPC Node Gateway ]
+ [ A node receives and checks it ]
             │
             ▼
-      [ Mempool ]  <── Pending queue sorted by priority fee
+ [ Mempool ]  <── Waiting room, higher fees usually go first
             │
             ▼
-   [ Block Execution ] ──► Permanent on-chain state
+ [ Added to a block ] ──► Part of the permanent ledger
 ```
+
+Click through the journey below. Each step has a plain explanation, a common mix-up and an everyday comparison.
 
 <TransactionJourneyVisualizer />
 
 <LessonImage
   src="/images/track-0/transaction_lifecycle_1780492758434.png"
-  alt="Transaction lifecycle — from wallet signing to block settlement"
-  caption="A transaction moves from local signing → RPC node → mempool (sorted by gas tip) → block assembly → permanent settlement."
+  alt="Transaction lifecycle, from signing to being saved in a block"
+  caption="A transaction is signed, sent to a node, waits in the mempool, and is then added to a block."
 />
 
 <AIAgentPlaybook
-  title="Build a Nonce-Ordered Mempool Queue with AI"
-  prompt="Create a small TypeScript mempool simulator where Atharva and Esha submit pending transactions with nonce and priorityFeeGwei. Sort ready transactions by highest priorityFeeGwei, but block any transaction whose nonce is ahead of the sender's current nonce."
+  title="Build a Waiting Room with AI"
+  prompt="Write one small JavaScript file with no packages that acts like a mempool. Atharva and Esha each add a few waiting transactions with a nonce and a fee. Pick transactions for a block that has room for 3: highest fee first, but never pick a transaction before the same sender's earlier nonce. Print the order and explain it in simple words."
   watchFor={[
-    "Ensure out-of-order nonces stay queued rather than being dropped or executed early.",
-    "Use BigInt or integer wei/gwei values—never floating-point numbers for token math."
+    "A transaction with a later nonce must wait, not be thrown away.",
+    "A high fee must not let someone skip their own earlier nonce."
+  ]}
+  deployChecks={[
+    "Give Atharva's second transaction the highest fee. His first one should still go before it."
   ]}
 />
 
 <LessonChallenge id="transactions-visually-mempool">
-If you submit a transaction with a very low priority fee during a busy NFT mint, does it fail immediately or sit pending in the mempool?
+If you submit a transaction with a very low fee on a very busy day, does it fail immediately or sit waiting in the mempool?
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-0/module-2/transactions-visually"
-  title="Chapter Check: Nonces & Mempool Behavior"
+  title="Chapter Check: Transactions and the Mempool"
   scope="chapter"
   trackSlug="track-0"
   moduleSlug="module-2"
   lessonSlug="transactions-visually"
   questions={[
     {
-      question: "Atharva's wallet has nonce 3 confirmed. He accidentally sends a transaction with nonce 5. What happens?",
+      question: "Atharva's next nonce is 4, but he sends a transaction with nonce 5. What happens?",
       options: [
-        "It executes immediately and skips nonce 4",
-        "It sits stuck in the mempool waiting for nonce 4 to be mined first",
-        "The wallet automatically deletes nonce 4"
+        "It is processed straight away",
+        "It waits until a transaction with nonce 4 is processed",
+        "Nonce 4 is deleted"
       ],
       correctIndex: 1,
-      explanation: "Nonces must execute strictly in order (0, 1, 2, 3, 4, 5). A gap leaves the higher-nonce transaction stuck pending.",
+      explanation: "Transactions from one sender are processed in order. A missing number holds up the ones after it.",
       topic: "Transactions & Mempool"
     },
     {
-      question: "Why should you tell your AI agent to use BigInt (wei) instead of JavaScript floats when handling transaction values?",
+      question: "What is the mempool?",
       options: [
-        "JavaScript numbers lose precision on 18-decimal wei amounts",
-        "BigInt makes RPC calls free",
-        "Solidity only accepts strings"
+        "The place where old blocks are stored",
+        "A company that approves payments",
+        "A waiting room for transactions that are not in a block yet"
+      ],
+      correctIndex: 2,
+      explanation: "Transactions wait there until someone building a block picks them up.",
+      topic: "Transactions & Mempool"
+    },
+    {
+      question: "Why does a transaction need a signature?",
+      options: [
+        "To prove that the real owner asked for the payment",
+        "To make it arrive faster",
+        "To hide the amount"
       ],
       correctIndex: 0,
-      explanation: "1 ETH = 10^18 wei, which exceeds JS Number.MAX_SAFE_INTEGER. Floating-point math silently corrupts balances.",
-      topic: "Prompting & AI Setup"
+      explanation: "Without a signature, anyone could write a payment in your name.",
+      topic: "Transactions & Mempool"
     }
   ]}
 />

@@ -1,6 +1,6 @@
 ---
 title: "What is a block — data structure deep dive"
-description: "Previous hash, merkle root, timestamp, nonce, transactions. Why the previous hash chains blocks together."
+description: "What a hash is, what a block contains, and why changing an old block breaks every block after it."
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
@@ -8,7 +8,7 @@ module: 2
 moduleName: "How Blockchain Actually Works"
 lesson: 1
 difficulty: "beginner"
-estimatedMinutes: 12
+estimatedMinutes: 14
 tags: ["blocks", "hashing", "interactive"]
 hasDiagram: true
 hasMistake: false
@@ -21,15 +21,29 @@ heroProjectContribution: "Block data visualization panel for the Visual Blockcha
 
 When I first heard "blockchain," I pictured glowing cubes floating in cyberspace.
 
-The actual data structure is way simpler: **a blockchain is just a linked list of records where every block stores the cryptographic fingerprint (hash) of the block before it.**
+The real thing is much simpler. **A block is a page of transactions, and every page carries the fingerprint of the page before it.**
 
-<WhereIsBlockchainStored />
+That fingerprint is called a **hash**, so let's start there.
 
 ---
 
-### 1. Inside a Block: Header vs. Body
+### 1. A Hash Is a Fingerprint for Data
 
-Every block has two parts: a **Header** (metadata) and a **Body** (the ordered list of transactions).
+A **hash function** takes any data (a word, a photo, a whole book) and turns it into a short code of fixed length. With a popular one called SHA-256, the hash of `hello` starts with `2cf24dba`. Change it to `Hello` and it starts with `185f8db3`, which looks completely different.
+
+A good hash has three useful properties:
+
+- **Same input, same hash.** Every time, on every computer.
+- **Any change gives a new hash.** Even one letter.
+- **It only works one way.** You can't turn the hash back into the data.
+
+So if two people get the same hash, they can be confident they have the same data, without comparing it line by line.
+
+---
+
+### 2. Inside a Block: Header and Body
+
+Every block has two parts: a **Header** (a short summary) and a **Body** (the ordered list of transactions). A **transaction** is one change to the ledger, such as a payment. Here is a simplified block from a mined blockchain like Bitcoin:
 
 ```
  ┌─────────────────────────────────────────────────────────┐
@@ -42,14 +56,15 @@ Every block has two parts: a **Header** (metadata) and a **Body** (the ordered l
  ┌─────────────────────────────────────────────────────────┐
  │                       BLOCK BODY                        │
  ├─────────────────────────────────────────────────────────┤
- │  [Tx 0: Atharva -> Tejas 5 ETH]                         │
- │  [Tx 1: Esha -> Manas 2 ETH]                            │
+ │  [Tx 0: Atharva -> Tejas 5 coins]                       │
+ │  [Tx 1: Esha -> Manas 2 coins]                          │
  └─────────────────────────────────────────────────────────┘
 ```
 
-- **Previous Hash:** The 32-byte hash of the previous block's header. Change one byte in Block 3, and Block 4's `previousHash` no longer matches—breaking the chain instantly.
+- **Previous Hash:** The hash of the block before it. Change anything in Block 3 and its hash changes, so the copy stored in Block 4 no longer matches. The chain is visibly broken.
 - **Merkle Root:** One single hash summarizing *every* transaction in the block body.
-- **Timestamp & Nonce:** When the block was produced, plus the puzzle number (`nonce`).
+- **Timestamp:** When the block was made.
+- **Difficulty and Nonce:** Used for the Proof of Work puzzle. Difficulty says how hard the puzzle is. The **nonce** is the number miners keep changing until the block's hash fits the rule.
 
 <LessonImage
   src="/images/track-0/anatomy_of_a_block_1780492744872.png"
@@ -59,26 +74,35 @@ Every block has two parts: a **Header** (metadata) and a **Body** (the ordered l
 
 ---
 
-### 2. Why Merkle Trees Matter
+### 3. One Hash for All the Transactions
 
-Instead of hashing megabytes of raw transactions every time a light client wants to verify one payment, blocks organize transactions into a **Merkle Tree**. Pairs of transaction hashes are hashed together until one **Merkle Root** sits at the top.
+A block can hold hundreds of transactions. How do you fingerprint them all at once?
 
-<Diagram type="merkle-tree" caption="A Merkle Tree recursively hashes transaction pairs into one 32-byte Merkle Root inside the Block Header." />
+Think of a knockout tournament. Hash each transaction. Pair up the hashes and hash each pair. Keep pairing until only one hash is left. The whole structure is a **Merkle Tree**, and the last hash is the **Merkle Root**.
+
+This has a handy benefit: you can prove that one payment is in the block by showing just a few hashes, without downloading all the others.
+
+<Diagram type="merkle-tree" caption="Pairs of hashes are hashed together, round after round, until one Merkle Root is left for the block header." />
 
 ---
 
-### 3. Break It Yourself: Visual Blockchain Simulator
+### 4. Break It Yourself: Visual Blockchain Simulator
 
-Try mining a block below, then edit one transaction in an older block. Watch how every block after it turns invalid because the hashes cascade.
+Try mining a block below, then edit one transaction in an older block. Watch how every block after it turns invalid.
+
+(**Mining** a block here means searching for a nonce that solves the puzzle.)
 
 <VisualBlockchainSimulator />
 
 <AIAgentPlaybook
-  title="Build a Minimal Block-Chain Verifier in TypeScript"
-  prompt="Write a 50-line TypeScript script using node:crypto with a Block type (index, previousHash, timestamp, data, hash) and an isChainValid(blocks) function. Show Atharva's chain passing validation, then mutate Block 1's data and prove isChainValid returns false."
+  title="Build a Tiny Blockchain with AI"
+  prompt="Write one small JavaScript file using only the built-in crypto module. Make a chain of 4 blocks. Each block has a number, some text, the previous block's hash and its own hash. Add an isChainValid function. Show that the chain is valid, change the text in block 2, and show that the check now fails. Explain each step in simple words."
   watchFor={[
-    "Make sure hash calculation includes previousHash—otherwise mutating an old block won't invalidate later blocks.",
-    "Use JSON.stringify deterministically or fixed field order so hashes don't drift."
+    "The block's hash must include the previous hash. If it does not, changing an old block will not affect the later ones.",
+    "isChainValid must calculate each hash again. Comparing only the saved values would miss the change."
+  ]}
+  deployChecks={[
+    "Change a different block and run it again. The check should still fail."
   ]}
 />
 
@@ -88,32 +112,43 @@ If a block contains 8 transactions, how many levels of pairs does the Merkle Tre
 
 <LessonQuiz
   quizId="track-0/module-2/what-is-a-block"
-  title="Chapter Check: Block Structure & Tamper Resistance"
+  title="Chapter Check: Blocks and Hashes"
   scope="chapter"
   trackSlug="track-0"
   moduleSlug="module-2"
   lessonSlug="what-is-a-block"
   questions={[
     {
-      question: "What happens if someone alters a single transaction inside Block 2 of a 10-block chain?",
+      question: "Someone changes one transaction in Block 2 of a 10-block chain. What happens?",
       options: [
-        "Only Block 2 changes; Blocks 3–10 stay valid",
-        "Block 2's hash changes, breaking the previousHash link in Block 3 and every block after it",
-        "The Merkle Root stays identical"
+        "Only Block 2 changes; Blocks 3 to 10 stay valid",
+        "Block 2's hash changes, so Block 3 no longer points to it and the chain is broken",
+        "Nothing, because old blocks are never checked"
       ],
       correctIndex: 1,
-      explanation: "Because each block header embeds the previous block's hash, any edit cascades forward and breaks the entire chain.",
+      explanation: "Each block stores the hash of the one before it. One edit breaks the link to everything that follows.",
       topic: "Blocks & Hashing"
     },
     {
-      question: "Why do block headers store a Merkle Root instead of every raw transaction?",
+      question: "You hash the same file on two different computers with the same hash function. What do you get?",
       options: [
-        "So clients can verify a single transaction is in the block using a tiny proof without downloading the whole block",
-        "Because Solidity cannot read strings",
-        "To hide transaction amounts from validators"
+        "The same hash both times",
+        "Two different hashes",
+        "An error on the second computer"
       ],
       correctIndex: 0,
-      explanation: "A Merkle proof lets a light client verify inclusion in O(log N) steps using just sibling hashes.",
+      explanation: "The same input always gives the same hash. That is what makes hashes useful for checking data.",
+      topic: "Blocks & Hashing"
+    },
+    {
+      question: "What is the Merkle Root?",
+      options: [
+        "The first transaction in the block",
+        "The name of the miner",
+        "One hash that represents every transaction in the block"
+      ],
+      correctIndex: 2,
+      explanation: "Transaction hashes are combined in pairs until one is left. Change any transaction and the root changes.",
       topic: "Blocks & Hashing"
     }
   ]}

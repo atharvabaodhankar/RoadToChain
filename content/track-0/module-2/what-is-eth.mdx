@@ -1,0 +1,143 @@
+---
+title: "What is ETH? Ethereum's own money"
+description: "Why a blockchain needs its own coin, what ETH is used for, and how wei and gwei relate to it."
+track: 0
+trackName: "Blockchain Foundations"
+trackColor: "#7c3aed"
+module: 2
+moduleName: "How Blockchain Actually Works"
+lesson: 4
+difficulty: "beginner"
+estimatedMinutes: 7
+tags: ["eth", "economics", "beginner"]
+hasDiagram: false
+hasMistake: false
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: ""
+---
+
+# What Is ETH? Ethereum's Own Money
+
+In the last lesson, validators were paid for honest work. Paid in what?
+
+Not in rupees or dollars. Those live in banks, and a blockchain is meant to work without one. So a blockchain creates its own money and keeps track of it in its own ledger.
+
+On Ethereum, that money is called **ether**, or **ETH** for short.
+
+---
+
+### 1. The Arcade Token
+
+Picture a games arcade that doesn't take cash. You swap your cash for arcade tokens at the door, and every machine inside runs on those tokens.
+
+- The machines don't need to know about rupees, dollars or cards.
+- The staff can be paid in tokens too.
+- The tokens are useful because the machines need them.
+
+Ethereum is the arcade. ETH is what runs the machines. The difference is that nobody owns this arcade, and people buy and sell ETH freely outside it.
+
+---
+
+### 2. What ETH Is Used For
+
+1. **Paying fees.** Every transaction on Ethereum costs a small fee, paid in ETH. These fees are measured in [gas](/learn/track-0/module-5/why-gas-exists), which has its own lesson later.
+2. **Rewarding validators.** People who propose and check blocks honestly earn ETH.
+3. **Locking up as a promise.** Validators put their own ETH at risk, so cheating costs them.
+4. **Sending value.** You can send ETH to anyone, anywhere, like digital cash.
+
+A coin that is built into a blockchain is called its **native coin**. Bitcoin has BTC. Ethereum has ETH.
+
+<KeyConfusion>
+  **"Are Ethereum and ETH the same thing?"**
+
+  No. **Ethereum** is the network: the nodes and the ledger they share. **ETH** is the money recorded on that ledger. People often mix up the two names.
+</KeyConfusion>
+
+---
+
+### 3. Small Change: Wei and Gwei
+
+A rupee has 100 paise. ETH can be divided much further, because fees are often tiny.
+
+| Unit | How many make 1 ETH | Used for |
+| :--- | :--- | :--- |
+| **ETH** | 1 | Talking about amounts |
+| **Gwei** | 1,000,000,000 (a billion) | Talking about fees |
+| **Wei** | 1,000,000,000,000,000,000 (a billion billion) | What the ledger really stores |
+
+Ethereum stores every balance as a whole number of **wei**. There are no decimals inside. When an app shows you `0.5 ETH`, it has converted the number to make it easier to read.
+
+You don't need to memorise the zeros. Just remember: **wei is the smallest piece, gwei is for fees, ETH is for people.**
+
+---
+
+### 4. Where Does Its Value Come From?
+
+ETH is not backed by gold or by a government. Its price is whatever people will pay for it. Some want it to pay fees, some want to earn rewards, and some are hoping the price goes up. That price can rise or fall a lot in a single day.
+
+There is no coin file either. The ledger simply says how much each account has. Sending 1 ETH means one number goes down and another goes up.
+
+<RealityCheck>
+  You can learn everything in this track without buying any ETH. Later you will use free practice coins. If anyone tells you to buy crypto before you can learn, be careful.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Build an ETH Converter with AI"
+  prompt="Write one small JavaScript file with no packages that converts between ETH, gwei and wei. Use BigInt for wei and take ETH amounts as text, such as '0.5'. Show the conversions for 1 ETH, 0.5 ETH and 1 gwei, then convert them back. Explain why normal JavaScript numbers are not safe for this."
+  watchFor={[
+    "The AI should use BigInt, which handles very large whole numbers exactly. Normal JavaScript numbers lose accuracy at this size.",
+    "Converting to wei and back should give exactly the number you started with."
+  ]}
+  deployChecks={[
+    "Check by hand that 1 ETH is a 1 followed by 18 zeros in wei."
+  ]}
+/>
+
+<LessonChallenge id="what-is-eth-why-own-coin">
+Why can't Ethereum simply pay its validators in rupees or dollars? Think about who would hold the money and who would send the payments.
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-0/module-2/what-is-eth"
+  title="Chapter Check: ETH"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-2"
+  lessonSlug="what-is-eth"
+  questions={[
+    {
+      question: "What is the difference between Ethereum and ETH?",
+      options: [
+        "Ethereum is the network, and ETH is the money used on it",
+        "They are two names for the same thing",
+        "ETH is the company that runs Ethereum"
+      ],
+      correctIndex: 0,
+      explanation: "Ethereum is the shared ledger and its nodes. ETH is the coin recorded on that ledger.",
+      topic: "ETH"
+    },
+    {
+      question: "Which unit is normally used to talk about fees?",
+      options: [
+        "Paise",
+        "Wei",
+        "Gwei"
+      ],
+      correctIndex: 2,
+      explanation: "One gwei is a billionth of an ETH, which makes fee prices easier to read.",
+      topic: "ETH"
+    },
+    {
+      question: "Your AI stores ETH balances as normal decimal numbers. Why is that a problem?",
+      options: [
+        "Decimals cost more in fees",
+        "Large amounts can lose accuracy, so balances may be slightly wrong",
+        "Ethereum only accepts text"
+      ],
+      correctIndex: 1,
+      explanation: "Ethereum counts in whole wei, and the numbers are huge. Use BigInt so that no digits are lost.",
+      topic: "Checking AI Code"
+    }
+  ]}
+/>

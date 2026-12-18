@@ -6,7 +6,7 @@ trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
 module: 2
 moduleName: "How Blockchain Actually Works"
-lesson: 4
+lesson: 5
 difficulty: "beginner"
 estimatedMinutes: 10
 tags: ["consensus", "ethereum"]
@@ -19,7 +19,9 @@ heroProjectContribution: "Prerequisite for understanding network upgrades and va
 
 # PoW vs PoS: Why Ethereum Switched
 
-In September 2022, Ethereum pulled off **The Merge**—swapping its consensus engine from Proof of Work (PoW) to Proof of Stake (PoS) live in production with zero downtime.
+You have now met two kinds of block makers: **miners**, who solve puzzles, and **validators**, who lock up money. Ethereum has used both.
+
+It started with miners and **Proof of Work (PoW)**. In September 2022 it switched to validators and **Proof of Stake (PoS)**, without stopping the network. That switch is called **The Merge**.
 
 Here is the real difference between the two models, without the buzzwords.
 
@@ -27,90 +29,95 @@ Here is the real difference between the two models, without the buzzwords.
 
 ### 1. Proof of Work vs. Proof of Stake
 
-- **Proof of Work (PoW):** Security comes from **electricity and mining hardware**. Miners race to solve hashing puzzles. If a miner cheats and builds an invalid block, they waste electricity—but they still keep their hardware.
-- **Proof of Stake (PoS):** Security comes from **locked capital**. On Ethereum, validators stake **32 ETH** into a smart contract. If they behave honestly, they earn yield. If they try to cheat (like signing two conflicting blocks at the same height), the protocol **slashes** them—burning part of their 32 ETH and kicking them out.
+- **Proof of Work (PoW):** Security comes from **electricity and mining hardware**. Miners race to solve hashing puzzles. If a miner cheats, they waste the electricity, but they still keep their machines.
+- **Proof of Stake (PoS):** Security comes from **locked money**. To become a validator on Ethereum, you lock up at least **32 ETH**. This is called **staking**. Honest validators earn rewards. If one cheats, for example by signing two different blocks for the same turn, the network destroys part of their ETH and removes them. This is called **slashing**.
 
-| Metric | Proof of Work (Pre-Merge) | Proof of Stake (Post-Merge) |
+Think of the deposit on a rented flat. Look after the place and you get it back. Wreck it and you lose some or all of it.
+
+| | Proof of Work (before) | Proof of Stake (now) |
 | :--- | :--- | :--- |
-| **Energy Use** | ~112 TWh/year | ~0.0026 TWh/year (99.95% drop) |
-| **Hardware** | Specialized ASICs / GPU rigs | Standard consumer server / NUC |
+| **Energy Use** | Very high, similar to a whole country | Roughly 99.95% lower |
+| **Hardware** | Many powerful machines | One good ordinary computer |
 | **Cheating Penalty** | Wasted electricity | **Slashing** (loss of staked ETH) |
-| **Block Rhythm** | ~13–15s average | Fixed 12-second slots |
+| **Time Between Blocks** | About 13 seconds on average | A fixed turn every 12 seconds |
 
 <LessonImage
   src="/images/track-0/pow_vs_pos_1780492814369.png"
   alt="Proof of Work vs Proof of Stake — security model, energy use, and economics comparison"
-  caption="PoW secures the chain with physical energy. PoS secures it with staked ETH and slashing penalties—cutting Ethereum's energy use by 99.95%."
+  caption="PoW secures the chain with physical energy. PoS secures it with staked ETH and slashing, which cut Ethereum's energy use by roughly 99.95%."
 />
 
 <RealityCheck>
-  Being offline for an hour because your home Wi-Fi dropped does NOT get you slashed. Slashing is reserved for provable malicious behavior (like double-signing). Going offline only triggers a small inactivity penalty.
+  Being offline for an hour because your home Wi-Fi dropped does NOT get you slashed. Slashing is for provable cheating, such as signing two different blocks for the same turn. Going offline normally costs only a small penalty.
 </RealityCheck>
 
 <AIAgentPlaybook
-  title="Model Validator Staking & Slashing Rules"
-  prompt="Write a minimal TypeScript staking simulator for Esha and Manas (32 ETH stake each). Implement proposeBlock() and slash(validator, reason) where double-signing burns 50% of stake and removes them from the active validator set."
+  title="Build a Staking Simulator with AI"
+  prompt="Write one small JavaScript file with no packages. Esha and Manas each stake 32 ETH. Add a reward for each honest block, a small penalty for being offline, and a slash function that takes away part of the stake and removes the validator for signing two different blocks for the same turn. Run 10 rounds, print the stakes, and explain the rules in simple words."
   watchFor={[
-    "Separate 'offline penalty' (small leak) from 'slashing' (provable equivocation/double-signing).",
-    "Use BigInt for ETH/wei amounts."
+    "Being offline and cheating must be treated differently. One is a small penalty, the other is slashing.",
+    "A slashed validator must not be chosen again."
+  ]}
+  deployChecks={[
+    "Make Manas cheat in round 5. He should earn nothing from round 6 on."
   ]}
 />
 
 <LessonChallenge id="pow-vs-pos-slashing">
-What is the difference between a validator getting slashed vs. experiencing an inactivity leak?
+Two validators have a bad day. One loses their internet connection for an hour. The other signs two different blocks for the same turn. What happens to each of them, and why is the treatment different?
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-0/module-2"
-  title="Module 2 Mastery Check: How Blockchain Works"
+  title="Module Mastery Check: How Blockchain Works"
   scope="module"
   trackSlug="track-0"
   moduleSlug="module-2"
   lessonSlug="pow-vs-pos"
   questions={[
     {
-      question: "Why does Ethereum PoS slash a validator's 32 ETH?",
+      question: "When does Ethereum slash a validator?",
       options: [
-        "Whenever their home internet disconnects for 5 minutes",
-        "When they commit provable cheating, such as signing two conflicting blocks",
-        "When gas prices drop below 10 gwei"
+        "When their internet drops for 5 minutes",
+        "When they provably cheat, such as signing two different blocks for the same turn",
+        "When the price of ETH falls"
       ],
       correctIndex: 1,
-      explanation: "Slashing punishes provable malicious behavior (double-signing). Brief downtime only causes minor missed rewards / inactivity leak.",
+      explanation: "Slashing is for cheating. Being offline for a short time costs only a small penalty.",
       topic: "PoW vs PoS"
     },
     {
-      question: "Which field inside a block header physically chains blocks together against tampering?",
+      question: "What links each block to the one before it?",
       options: [
-        "Timestamp",
-        "Previous Block Hash",
-        "Gas Limit"
+        "The timestamp",
+        "The size of the block",
+        "The previous block's hash"
       ],
-      correctIndex: 1,
-      explanation: "Embedding the previous block's hash means altering any historical block breaks every subsequent block.",
+      correctIndex: 2,
+      explanation: "Each block stores the hash of the one before. Change an old block and the link to the next one breaks.",
       topic: "Blocks & Hashing"
     },
     {
-      question: "Why do transactions with higher priority fees get picked from the mempool faster?",
+      question: "Why do transactions with higher fees usually get into a block sooner?",
       options: [
-        "Validators keep the priority fee tip and sort pending transactions to maximize revenue",
-        "Higher tips bypass signature verification",
-        "MetaMask only sends high-tip transactions to mainnet"
+        "Block space is limited, and block builders earn more from them",
+        "They skip the signature check",
+        "They are sent to a faster blockchain"
       ],
       correctIndex: 0,
-      explanation: "Block space is limited, so validators prioritize transactions that pay a higher tip.",
+      explanation: "Room in each block is limited, so transactions compete for it.",
       topic: "Transactions & Mempool"
     },
     {
-      question: "If you're prompting an AI agent to simulate PoS rewards and slashing in TypeScript, what should you enforce?",
+      question: "What is ETH?",
       options: [
-        "Use regular JS floats for 32 ETH balances",
-        "Use BigInt (wei) and keep slashing strictly for double-signing",
-        "Store validator private keys in a public JSON file"
+        "The company behind Ethereum",
+        "Ethereum's native coin, used for fees, rewards and staking",
+        "Another word for a block"
       ],
       correctIndex: 1,
-      explanation: "BigInt avoids precision bugs on 18-decimal ETH values, and accurate slashing rules keep your mental model clean.",
-      topic: "Prompting & AI Setup"
+      explanation: "Ethereum is the network. ETH is the money recorded on its ledger.",
+      topic: "ETH"
     }
   ]}
 />
