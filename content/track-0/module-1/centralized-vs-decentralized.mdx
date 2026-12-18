@@ -21,9 +21,9 @@ heroProjectContribution: "Conceptual foundation for peer-to-peer network nodes a
 
 Once I understood why banks exist, my next question was obvious: *if a bank's database is so fast, why bother replacing it?*
 
-Because every centralized system has a **Single Point of Failure (SPOF)**. If AWS US-East-1 goes down, half the internet stops working. If a payment processor freezes Sakshi's account by mistake, she has zero recourse until support replies.
+Because every centralized system has a **Single Point of Failure (SPOF)**. If one big cloud data centre goes down, thousands of websites stop working with it. If a payment processor freezes Sakshi's account by mistake, she has zero recourse until support replies.
 
-Decentralization removes that center. Instead of one server owning the truth, thousands of independent nodes hold the same state and talk peer-to-peer.
+Decentralization removes that center. Instead of one server owning the truth, thousands of independent computers each hold the same records and talk directly to each other. That direct style is called **peer-to-peer (P2P)**.
 
 ---
 
@@ -40,19 +40,19 @@ Now replace the Crier with a **Public Town Board**. Every citizen keeps a copy o
 
 ---
 
-### 2. How P2P Nodes Stay in Sync
+### 2. How the Copies Stay in Sync
 
 In a decentralized network like Ethereum:
-1. **Gossip Protocol:** When I submit a transaction, my wallet sends it to a few nearby nodes. Those nodes verify it and gossip it to their peers—within seconds, thousands of nodes have it.
-2. **Full Replication:** Every full node stores an independent copy of the state. There is no "master" server.
-3. **Sybil Resistance:** Anyone can spin up 10,000 fake laptops, so networks don't count IP addresses as votes. They require Proof of Work or staked capital (Proof of Stake) so faking influence is expensive.
+1. **They pass news along.** When I send a payment, it goes to a few computers. Each one checks it and passes it to its neighbours. Within seconds, the whole network has heard. This is called **gossip**.
+2. **They all keep a copy.** There is no "master" server that the others obey.
+3. **They make cheating expensive.** Anyone can pretend to be 10,000 people online, so the network can't simply count votes. Taking part has to cost something real. You will see how in [What blockchain actually invented](/learn/track-0/module-1/what-blockchain-invented).
 
 <TrustProblemDiagram />
 
 <LessonImage
   src="/images/track-0/centralized_vs_decentralized_1780492655254.png"
-  alt="Centralized vs Decentralized vs Distributed network topologies"
-  caption="Centralized systems route everything through one hub. Distributed P2P networks let every node validate and relay state—eliminating single points of failure."
+  alt="Centralized, decentralized and distributed networks side by side"
+  caption="Centralized systems route everything through one hub. In a P2P network, every computer checks and shares the records, so no single failure stops it."
 />
 
 ---
@@ -61,20 +61,23 @@ In a decentralized network like Ethereum:
 
 | Benefit | How Blockchain Delivers It | The Engineering Trade-off |
 | :--- | :--- | :--- |
-| **Censorship Resistance** | Any valid signed transaction that pays gas gets included. | **Slower Settlement:** Seconds to minutes instead of under 10ms. |
-| **100% Uptime** | As long as honest nodes are online, the ledger runs. | **Redundancy Cost:** Storing data on 10,000+ disks is expensive. |
-| **Immutable History** | Confirmed transactions cannot be silently edited. | **No Undo Button:** Lose your keys or send to the wrong address, and support cannot reverse it. |
+| **Censorship Resistance** | No single company can block a valid payment that follows the rules and pays its fee. | **Slower Settlement:** Seconds to minutes instead of under 10ms. |
+| **Very High Uptime** | The ledger keeps running even when many computers go offline. | **Repeated Work:** Storing the same data thousands of times is expensive. |
+| **Immutable History** | Confirmed transactions cannot be silently edited. | **No Undo Button:** Send money to the wrong person, and there is no support team to reverse it. |
 
 <RealityCheck>
-  I never use decentralization for video streaming, chat feeds, or high-frequency analytics. You only pay the speed and cost penalty when **censorship resistance** or **shared trustless state** is the actual requirement.
+  I never use decentralization for video streaming, chat feeds, or high-frequency analytics. You only pay the speed and cost penalty when **censorship resistance** or **a shared record between people who don't trust each other** is the actual requirement.
 </RealityCheck>
 
 <AIAgentPlaybook
-  title="Build a P2P Gossip Simulator with AI"
-  prompt="Write a small TypeScript script simulating 6 peer nodes connected in a mesh. When Atharva broadcasts a transaction to Node 1, gossip it to neighbors without infinite loops (track seen tx hashes) and print how many hops it takes for all 6 nodes to see it."
+  title="Build a Gossip Simulator with AI"
+  prompt="Write one small JavaScript file with no packages. Create 6 pretend computers, each connected to 2 or 3 others. When computer 1 hears about a payment, it tells its neighbours, and they tell theirs. Each computer must ignore news it has already heard. Print who hears the news in each round, then explain the code in simple words."
   watchFor={[
-    "Ensure each node keeps a Set of seen transaction hashes so gossip doesn't loop forever.",
-    "Check that the AI models nodes as independent objects with their own local state, not one global array."
+    "Each computer must remember what it has already heard. Without that, the news goes round forever.",
+    "Each computer should have its own memory. One shared list for everyone is a centralized system in disguise."
+  ]}
+  deployChecks={[
+    "Switch off one computer in the code and run it again. The news should still reach the others."
   ]}
 />
 
@@ -91,25 +94,25 @@ Suppose you are building a ridesharing app. Which parts (live GPS matching, surg
   lessonSlug="centralized-vs-decentralized"
   questions={[
     {
-      question: "What is the biggest engineering cost of running a decentralized P2P ledger?",
+      question: "What is the biggest cost of running a decentralized ledger?",
       options: [
-        "Users need a bank account to read public balances",
-        "Every node validates and stores the same state, making writes slower and more expensive",
-        "The network goes completely offline if one node crashes"
+        "Users need a bank account to read it",
+        "Thousands of computers repeat the same checking and storing, so it is slower and more expensive",
+        "The whole network stops if one computer crashes"
       ],
       correctIndex: 1,
-      explanation: "Redundant validation across thousands of nodes gives you uptime and censorship resistance, but you pay for it in latency and storage cost.",
+      explanation: "Repeating the work everywhere is what keeps the ledger running without a boss. You pay for that in speed and cost.",
       topic: "Decentralization Trade-offs"
     },
     {
-      question: "Why can't a blockchain use 'one IP address = one vote' for consensus?",
+      question: "Why can't the network simply give every computer one vote?",
       options: [
-        "IPv4 addresses are too short",
-        "One attacker could spin up 10,000 cheap cloud VMs to outvote everyone (Sybil attack)",
-        "Nodes don't have internet access"
+        "One attacker could pretend to be thousands of computers and outvote everyone",
+        "Computers cannot count votes",
+        "Voting is only allowed for banks"
       ],
-      correctIndex: 1,
-      explanation: "Creating fake identities is free, so blockchains tie voting power to scarce resources like computational work or staked ETH.",
+      correctIndex: 0,
+      explanation: "Fake identities are free to create online. This is called a Sybil attack, so taking part must cost something real.",
       topic: "Decentralization Trade-offs"
     }
   ]}

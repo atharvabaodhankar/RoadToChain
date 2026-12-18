@@ -6,9 +6,9 @@ trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
 module: 1
 moduleName: "Why Blockchain Exists"
-lesson: 3
+lesson: 4
 difficulty: "beginner"
-estimatedMinutes: 10
+estimatedMinutes: 12
 tags: ["consensus", "cryptography"]
 hasDiagram: false
 hasMistake: false
@@ -19,21 +19,23 @@ heroProjectContribution: "Conceptual model of consensus block validation."
 
 # What Blockchain Actually Invented
 
-Here is something that surprised me when I dug into Bitcoin's whitepaper: Satoshi Nakamoto didn't invent hashing, Merkle trees, digital signatures, or peer-to-peer networks. Every single one of those existed in the 1970s–1990s.
+Here is something that surprised me when I dug into Bitcoin's whitepaper: Satoshi Nakamoto didn't invent most of the parts. Digital signatures, hard computer puzzles and networks of equal computers had all existed for years.
 
 What Satoshi invented in 2008 was **how to get strangers who don't trust each other to agree on one shared history**—without a boss in the middle.
+
+The word for that agreement is **consensus**. It means every honest node ends up with the same ledger.
 
 ---
 
 ### 1. The Real Breakthrough: Nakamoto Consensus
 
-Before Bitcoin, distributed databases used algorithms like Paxos or Raft. They worked great inside Google or AWS, where one company owned all the servers. Put a hostile attacker in that cluster, and they broke.
+Before Bitcoin, companies already knew how to keep many computers in agreement. But the methods they used assumed you knew who ran each computer. On the open internet anyone can join, including cheats.
 
-Satoshi solved this for a public, hostile internet by wiring together three pieces:
+Satoshi made it work there by joining three ideas:
 
-1. **Proof of Work (Sybil Resistance):** Miners burn real electricity trying to find a `nonce` where `SHA256(BlockHeader + Nonce) < TargetDifficulty`. You can't fake electricity with 10,000 virtual machines.
-2. **The Longest Chain Rule:** If Manas and Radhika mine valid blocks at the exact same second, the network temporarily splits. Everyone follows the rule: **switch to the chain with the most accumulated work.** One branch wins, and everyone converges.
-3. **Economic Incentives:** Honest miners earn block rewards and fees. If a miner sneaks a fake transaction into a block, other nodes reject it immediately—so the miner wasted electricity for zero reward.
+1. **Proof of Work:** To add a page to the ledger, a computer must first solve a hard puzzle by trying answer after answer. The people who do this are called **miners**. Pretending to be 10,000 people doesn't help, because each fake person still needs real computing power and electricity.
+2. **The Longest Chain Rule:** Sometimes Manas and Radhika both finish a valid page at almost the same moment, and the network briefly has two versions. Everyone follows one rule: **keep the version with the most work behind it.** Soon one version pulls ahead, and everyone agrees again.
+3. **Rewards for honesty:** Miners who play fair earn new coins and fees. If a miner sneaks in a fake payment, the other nodes reject the whole page, so the miner paid for electricity and earned nothing.
 
 ---
 
@@ -46,10 +48,12 @@ Imagine 100 scribes in separate rooms trying to write the official town ledger e
 
 Cheating wastes your own time and effort, because nobody will build on top of an invalid page.
 
+Each page is called a **block**. Every new page follows the one before it, so the pages form a chain of blocks. That is where the name **blockchain** comes from.
+
 <LessonImage
   src="/images/track-0/nakamoto_consensus_1780492696740.png"
   alt="Nakamoto Consensus — combining Proof of Work with the longest chain rule"
-  caption="Satoshi combined P2P networking, cryptographic hashing, and economic incentives so untrusted nodes converge on one canonical chain."
+  caption="Satoshi combined a network of equal computers, a hard puzzle and rewards, so strangers end up agreeing on one chain."
 />
 
 <RealityCheck>
@@ -57,47 +61,61 @@ Cheating wastes your own time and effort, because nobody will build on top of an
 </RealityCheck>
 
 <AIAgentPlaybook
-  title="Prototype a Proof-of-Work Nonce Finder"
-  prompt="Write a 40-line Node/TypeScript script using built-in node:crypto that takes a block string and mines a nonce until SHA-256 starts with '0000'. Print the nonce, hash, and milliseconds taken."
+  title="Build a Guessing Puzzle with AI"
+  prompt="Write one small JavaScript file with no packages that shows how a proof-of-work puzzle feels. Pick a target range, then guess random numbers until one lands inside it, and count the guesses. Run it many times for a wide, a medium and a narrow range and print the average number of guesses for each. Explain why finding an answer is slow but checking it is instant."
   watchFor={[
-    "Make sure the AI uses Node's built-in node:crypto instead of installing an external npm package.",
-    "Keep difficulty low ('0000') so it finishes in <1 second and doesn't hang your terminal."
+    "Checking an answer should take one step. If checking needs as much work as finding, it is not a useful puzzle.",
+    "The number of guesses should go up as the range gets narrower."
+  ]}
+  deployChecks={[
+    "Run it a few times. Single results will vary, but the averages should keep the same order."
   ]}
 />
 
 <LessonChallenge id="what-blockchain-invented-sybil">
-In your own words, why can't an attacker spin up 10,000 cheap cloud servers to outvote honest nodes in a Proof-of-Work network?
+In your own words, why can't an attacker spin up 10,000 cheap cloud servers to outvote honest nodes when a network uses Proof of Work?
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-0/module-1/what-blockchain-invented"
-  title="Chapter Check: Nakamoto Consensus"
+  title="Chapter Check: What Was Invented"
   scope="chapter"
   trackSlug="track-0"
   moduleSlug="module-1"
   lessonSlug="what-blockchain-invented"
   questions={[
     {
-      question: "What was Satoshi Nakamoto's actual 2008 invention?",
+      question: "What was Satoshi Nakamoto's real invention?",
       options: [
-        "Inventing SHA-256 hashing from scratch",
-        "Combining hashing, P2P networks, and economic incentives so untrusted nodes agree on one state",
-        "Creating a faster alternative to PostgreSQL"
+        "The first computer network",
+        "A faster database",
+        "A way for strangers to agree on one ledger without a boss"
       ],
-      correctIndex: 1,
-      explanation: "All the cryptographic building blocks existed before 2008; Nakamoto Consensus combined them with game-theory incentives.",
-      topic: "Nakamoto Consensus"
+      correctIndex: 2,
+      explanation: "The parts already existed. The new idea was combining them with rewards so that strangers could agree.",
+      topic: "Consensus"
     },
     {
-      question: "When asking an AI agent to write a quick PoW hashing demo locally, what should you check?",
+      question: "Why does Proof of Work stop someone with 10,000 fake identities?",
       options: [
-        "That it uses Node's built-in node:crypto and low difficulty like '0000'",
-        "That it sets difficulty to 20 leading zeros so it runs for hours",
-        "That it installs 5 third-party mining libraries"
+        "Each fake identity still needs real computing power to solve the puzzle",
+        "Fake identities are not allowed online",
+        "The network asks for a passport"
       ],
       correctIndex: 0,
-      explanation: "Built-in crypto + low difficulty proves the concept in milliseconds without dependency bloat.",
-      topic: "Prompting & AI Setup"
+      explanation: "What counts is work done, not the number of names. Work costs real electricity.",
+      topic: "Consensus"
+    },
+    {
+      question: "A miner adds a fake payment to their page. What happens?",
+      options: [
+        "The payment goes through if it is small",
+        "The other nodes reject the whole page and the miner earns nothing",
+        "The bank reverses it later"
+      ],
+      correctIndex: 1,
+      explanation: "Every node checks the page for itself. A bad page is thrown away, along with the reward.",
+      topic: "Consensus"
     }
   ]}
 />

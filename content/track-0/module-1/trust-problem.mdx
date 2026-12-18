@@ -1,6 +1,6 @@
 ---
 title: "The trust problem — why do we need banks?"
-description: "Double-spend problem, why digital money needed a shared ledger, and what to check when building with AI."
+description: "Double-spend problem. Why digital money failed before Bitcoin. The human cost of centralized trust."
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
@@ -8,7 +8,7 @@ module: 1
 moduleName: "Why Blockchain Exists"
 lesson: 1
 difficulty: "beginner"
-estimatedMinutes: 5
+estimatedMinutes: 10
 tags: ["trust", "economics", "history"]
 hasDiagram: true
 hasMistake: false
@@ -40,7 +40,7 @@ Try sending the same balance twice in the simulator below. Notice how a single b
 ## What I Keep in Mind Before Writing Any Code
 
 - **A bank is a single admin with a spreadsheet:** Fast and convenient, but that one admin can freeze your account, alter rows, or go offline.
-- **A blockchain is a shared ledger:** Everyone runs the same balance sheet. If I try to cheat and send the same coin twice, Tejas and Esha's nodes reject my copy automatically.
+- **A blockchain is a shared ledger:** Everyone runs the same balance sheet. If I try to cheat and send the same coin twice, Tejas and Esha's computers reject my second payment automatically.
 - **Don't over-engineer it:** I only reach for a blockchain when strangers need to share truth *without* trusting one company in the middle.
 
 <LessonImage
@@ -50,15 +50,14 @@ Try sending the same balance twice in the simulator below. Notice how a single b
 />
 
 <AIAgentPlaybook
-  title="Simulate a Double-Spend Prevention Ledger with AI"
-  prompt="Build a minimal TypeScript simulation of a ledger where Atharva, Tejas, and Esha hold balances. Reject double-spending using sequential nonces and signature checks. Keep it under 80 lines with zero external dependencies and include 2 test cases (valid transfer vs double-spend)."
+  title="Simulate a Shared Ledger with AI"
+  prompt="Write one small JavaScript file with no packages. Keep a ledger where Atharva has 500, Tejas has 0 and Esha has 0. Add a send(from, to, amount) function that refuses a payment if the sender does not have enough left. Then make Atharva try to send the same 500 to Tejas and to Esha, and print the ledger after each try. Explain the code to me in simple words."
   watchFor={[
-    "Make sure the AI tracks a per-sender nonce or spent-output set—not just a naive balance >= amount check.",
-    "Verify the AI doesn't spin up Postgres or Docker when an in-memory Map proves the rule cleanly."
+    "The balance must go down as soon as the first payment is accepted. If it does not, the second payment will also pass.",
+    "The total amount of money should be 500 before and after. If it grows, the code is copying money."
   ]}
   deployChecks={[
-    "Run the simulation tests locally first before wiring any real RPC or wallet.",
-    "Keep any test keys strictly for local scripts—never commit real wallet keys."
+    "Run the file yourself. The first payment should pass and the second should be refused."
   ]}
 />
 
@@ -68,44 +67,44 @@ If you are building an internal company expense tracker where employees already 
 
 <LessonQuiz
   quizId="track-0/module-1/trust-problem"
-  title="Chapter Check: The Trust Problem & AI Setup"
+  title="Chapter Check: The Trust Problem"
   scope="chapter"
   trackSlug="track-0"
   moduleSlug="module-1"
   lessonSlug="trust-problem"
   questions={[
     {
-      question: "What problem did blockchain actually solve for digital money?",
+      question: "What problem did blockchain solve for digital money?",
       options: [
-        "Making SQL databases run 100x faster",
-        "Preventing double-spending without needing a central bank in the middle",
-        "Encrypting private user passwords on a company server"
+        "Making databases run 100x faster",
+        "Stopping people from spending the same money twice, without a bank in the middle",
+        "Hiding passwords on a company server"
       ],
       correctIndex: 1,
-      explanation: "Digital files can be copied endlessly. Blockchain lets strangers agree on who owns what without a single bank controlling the spreadsheet.",
+      explanation: "Digital files can be copied endlessly. A blockchain lets strangers agree on who owns what without one bank controlling the list.",
       topic: "Trust & Double-Spend"
     },
     {
-      question: "When you ask your AI coding agent to prototype a local double-spend check, what is the best prompt constraint?",
+      question: "Why can't you double-spend a ₹500 note?",
       options: [
-        "Ask it to deploy directly to Ethereum Mainnet first",
-        "Tell it to track sequential nonces in an in-memory Map with local unit tests",
-        "Ask it to skip nonce tracking and only check balance >= amount"
-      ],
-      correctIndex: 1,
-      explanation: "Sequential nonces (plus local tests) catch replay and double-spend bugs immediately without spinning up heavy infrastructure or spending real gas.",
-      topic: "Prompting & AI Setup"
-    },
-    {
-      question: "Where should test private keys live when running local ledger scripts?",
-      options: [
-        "In .env.local with .env* listed in .gitignore",
-        "Hardcoded at the top of index.ts so the AI can see them",
-        "Committed to GitHub inside a config.json file"
+        "Because once you hand it over, you no longer have it",
+        "Because the bank watches every note",
+        "Because shops check every serial number online"
       ],
       correctIndex: 0,
-      explanation: "Never hardcode or commit private keys—even test keys build bad habits that leak real funds later.",
-      topic: "Prompting & AI Setup"
+      explanation: "Physical cash leaves your hand. A digital file does not, so digital money needs a shared record of who has already spent what.",
+      topic: "Trust & Double-Spend"
+    },
+    {
+      question: "Your AI writes a ledger that checks the balance but never reduces it after a payment. What goes wrong?",
+      options: [
+        "Nothing, checking is enough",
+        "The program runs slower",
+        "The same money can be sent again and again"
+      ],
+      correctIndex: 2,
+      explanation: "Checking the balance is only half the rule. If the balance does not go down, every repeat payment passes the check.",
+      topic: "Checking AI Code"
     }
   ]}
 />

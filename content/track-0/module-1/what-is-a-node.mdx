@@ -1,0 +1,143 @@
+---
+title: "What is a node? The computers behind the chain"
+description: "A node is an ordinary computer that keeps its own copy of the ledger and checks every change. No node is the boss."
+track: 0
+trackName: "Blockchain Foundations"
+trackColor: "#7c3aed"
+module: 1
+moduleName: "Why Blockchain Exists"
+lesson: 3
+difficulty: "beginner"
+estimatedMinutes: 7
+tags: ["nodes", "network", "beginner"]
+hasDiagram: false
+hasMistake: false
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: ""
+---
+
+# What Is a Node? The Computers Behind the Chain
+
+People often say something is "on the blockchain". But where is that, exactly?
+
+It isn't on one company's server. It is on thousands of ordinary computers around the world, all running the same kind of program. Each of those computers is called a **node**.
+
+---
+
+### 1. The Shared Notebook
+
+Imagine Tejas, Esha, Manas and Radhika share expenses on a trip. Nobody wants one person to control the list, so each of them keeps their own notebook.
+
+- When Tejas pays for lunch, he tells everyone.
+- Each friend checks it: *"Is this fair? Does it match what I already have?"*
+- If it does, all four write the same line in their own notebook.
+
+Now suppose Manas secretly changes his notebook to say Esha owes him ₹5,000. Nothing happens to anyone else. The other three notebooks still agree, and his is the odd one out.
+
+Each friend with a notebook is a **node**. The matching notebooks are the **blockchain**.
+
+---
+
+### 2. What a Node Actually Does
+
+A node is a computer running blockchain software. It has three jobs:
+
+1. **Keep a copy.** It stores the ledger on its own disk.
+2. **Check everything.** When a new payment arrives, it checks the rules for itself. It does not take anyone's word for it.
+3. **Pass it on.** If the payment is valid, it tells the other nodes it is connected to.
+
+If a payment breaks the rules, the node simply ignores it. It doesn't need permission from anyone to say no.
+
+Try it below. Add some blocks (a **block** is just a page of the ledger), then click a node to tamper with its copy. The others are not fooled.
+
+<WhereIsBlockchainStored />
+
+---
+
+### 3. Who Runs Them?
+
+Anyone can. There is no application form.
+
+- **Companies** run nodes because their products need to read the blockchain.
+- **Volunteers** run them at home, often on a small computer with a large disk.
+- **People who add new pages to the ledger** run them too, and they can earn rewards. You will meet them in the next lesson.
+
+Most users never run a node. Their apps just ask someone else's node for information, the same way you use email without owning a mail server.
+
+| Question | One company server | Many nodes |
+| :--- | :--- | :--- |
+| Who has the records? | Only the company | Every node |
+| Who decides what is valid? | The company | Each node checks for itself |
+| What if one machine breaks? | The service can stop | The others carry on |
+| What if one machine lies? | You may never know | The others ignore it |
+
+<KeyConfusion>
+  **"Is a node the same as a blockchain?"**
+
+  No. A node is one computer. The blockchain is the shared record that all the nodes keep. If one node is switched off, the blockchain is still there on all the others.
+</KeyConfusion>
+
+<RealityCheck>
+  More nodes make a network harder to shut down, but they don't make it faster. Every node repeats the same checks. A blockchain is not a supercomputer where the work is shared out.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Build Four Notebooks with AI"
+  prompt="Write one small JavaScript file with no packages. Create 4 nodes, each with its own copy of a list of payments. Add a function that sends a new payment to all nodes, where each node checks that the sender has enough money before saving it. Then change the list on one node by hand, compare all four copies, and print which node is different. Explain the code in simple words."
+  watchFor={[
+    "Each node needs its own separate list. If all four share one list, changing it changes it for everyone and the test proves nothing.",
+    "Each node should do its own check, not trust the first node's answer."
+  ]}
+  deployChecks={[
+    "Tamper with a different node and run it again. The script should name the right one each time."
+  ]}
+/>
+
+<LessonChallenge id="what-is-a-node-offline">
+Half of the nodes in a network lose power for an hour. What happens to the ledger? When those nodes come back, how could they catch up?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-0/module-1/what-is-a-node"
+  title="Chapter Check: Nodes"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-1"
+  lessonSlug="what-is-a-node"
+  questions={[
+    {
+      question: "What is a node?",
+      options: [
+        "A coin you can spend",
+        "A special computer owned by the blockchain company",
+        "A computer that keeps its own copy of the ledger and checks every change"
+      ],
+      correctIndex: 2,
+      explanation: "Any ordinary computer running the right software can be a node. No company owns them all.",
+      topic: "Nodes"
+    },
+    {
+      question: "Manas edits the ledger on his own node to give himself extra money. What do the other nodes do?",
+      options: [
+        "They keep their own copies, and his no longer matches",
+        "They copy his change automatically",
+        "They shut down until he fixes it"
+      ],
+      correctIndex: 0,
+      explanation: "Every node checks for itself. Changing one copy does not change the others.",
+      topic: "Nodes"
+    },
+    {
+      question: "Do you have to run a node to use a blockchain?",
+      options: [
+        "Yes, everyone must",
+        "No, most apps ask a node that someone else runs",
+        "Only if you live near one"
+      ],
+      correctIndex: 1,
+      explanation: "Running your own node is an option, not a requirement. Most people rely on nodes run by others.",
+      topic: "Nodes"
+    }
+  ]}
+/>
