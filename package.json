@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "index:curriculum": "tsx scripts/index-curriculum.ts"
+    "index:curriculum": "tsx scripts/index-curriculum.ts",
+    "check:curriculum": "tsx scripts/check-curriculum.ts",
+    "images:check": "tsx scripts/lesson-images.ts",
+    "images:apply": "tsx scripts/lesson-images.ts --apply"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1126.0",
