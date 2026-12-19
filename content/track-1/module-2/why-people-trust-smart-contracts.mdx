@@ -8,7 +8,7 @@ module: 2
 moduleName: "Ownership & Smart Contract Control"
 lesson: 4
 difficulty: "beginner"
-estimatedMinutes: 8
+estimatedMinutes: 12
 tags: ["immutability", "transparency", "trust"]
 hasDiagram: true
 hasMistake: false
@@ -17,95 +17,161 @@ realProjectSource: ""
 heroProjectContribution: "Core philosophy of blockchain trust-minimization and immutable state guarantees."
 ---
 
-# Why People Trust Smart Contracts: The Vending Machine
+# Why People Trust Smart Contracts: The Glass Vending Machine
 
-When I showed my Web2 friends my first smart contract holding real testnet funds, they asked the obvious question: *"If you wrote the code, what stops you from changing the rules tomorrow and taking everyone's money?"*
+When I showed my Web2 friends my first smart contract, holding some testnet ETH, they asked the obvious question: *"You wrote the code. What stops you from changing the rules tomorrow and taking everyone's money?"*
 
-In Web2, you trust a company's brand and legal terms. In Web3, you trust **public, immutable code**—like a mechanical vending machine behind glass.
+It's a fair question, and "trust me" is a weak answer. With a normal app it's the only answer there is: you trust the company, its name and its lawyers. A contract can do better. It can let people **check**.
 
 ---
 
-### 1. The 3 Pillars of Trust Minimization
+### 1. Three Things They Can Check
 
-- **Code Immutability:** Once deployed, the runtime bytecode at that address cannot be edited—not even by the original author.
-- **Source Verification:** Uploading your Solidity to Etherscan/Blockscout proves the human-readable code compiles to the exact hex bytecode on-chain.
-- **Consensus Execution:** Thousands of independent nodes run the same rules; no single server can fake the result.
+Imagine a vending machine made of glass. You can see every gear inside. The machine is welded shut, so nobody can swap a gear at night. And thousands of identical machines run next to it, so if one gives a different answer, the others notice.
 
-```
-[ Human-Readable Solidity Source ] ──> Compiled by Etherscan ──┐
-                                                              ▼
-                                                        Exact Match?
-                                                              ▲
-                                                              │
-[ Deployed On-Chain Bytecode (Hex) ] ─────────────────────────┘
-```
+1. **The rules can't be edited.** Once a contract is deployed, the code at that address stays as it is. Even the person who wrote it can't change it. The word for this is **immutable**.
+2. **The rules can be read.** The author can publish the Solidity code, and anyone can confirm that it is really the code that is running.
+3. **The rules are really followed.** Nodes all over the world run the same code and check the result, so no single server can invent a different answer.
 
 <LessonImage
   src="/images/track-1/smart_contract_trust_model_1780577284431.png"
-  alt="Why People Trust Smart Contracts"
-  caption="Smart contracts shift trust from centralized intermediaries and brands to immutable, open-source code executed deterministically by a global validator consensus."
+  alt="A traditional service compared with a smart contract"
+  caption="With a service, you trust the company. With a contract, you can check the code. But don't take the last label on the right for granted: some contracts do have an admin who can freeze funds. You have to read the code to know."
 />
+
+---
+
+### 2. How Do You Know the Code Is the Real Code?
+
+Here is the weak spot in "just read the code". What is stored on the blockchain isn't Solidity. It is **bytecode**: the long string of compiled instructions that the EVM runs. Nobody can comfortably read that. So what stops me from *showing* you honest Solidity while a different contract is running?
+
+**Source verification.** The author uploads the Solidity to a block explorer. The explorer compiles it again with the same settings and compares the result with the bytecode on the blockchain:
+
+```
+Solidity the author uploaded  ->  compiled by the explorer  ->  bytecode A
+Contract at this address      ->  read from the blockchain  ->  bytecode B
+
+A matches B?  Then this really is the code that is running.
+```
+
+On Etherscan, a verified contract has a green tick on its **Contract** tab, and the Solidity is there to read. If there is no source, nobody has shown you the rules, and you should treat the contract that way.
+
+<KeyConfusion>
+  **"It's verified, so it's safe, right?"**
+
+  No. Verified means "this is the real code". It says nothing about whether the code is good. A scam can be verified. The tick doesn't replace reading. It makes reading possible.
+</KeyConfusion>
+
+---
+
+### 3. Find the Mistake in the AI's Version
+
+Manas builds a savings pot for a student hostel. The AI tool also writes the web page, which promises: **"Fully trustless. Only you can withdraw your money."** The contract is deployed and verified. Here is part of it. Is the promise true?
+
+```solidity
+function withdraw() external {
+    uint256 amount = balances[msg.sender];
+    balances[msg.sender] = 0;
+    (bool ok, ) = msg.sender.call{value: amount}("");
+    require(ok, "Transfer failed");
+}
+
+// Safety feature in case funds get stuck
+function emergencyWithdraw() external onlyOwner {
+    (bool ok, ) = owner.call{value: address(this).balance}("");
+    require(ok, "Transfer failed");
+}
+```
+
+**No. Manas can take everything.** `withdraw` is honest: you get your own balance and nobody else's. But `emergencyWithdraw` sends the *whole pot* to the owner, at any moment, for any reason. The lock on it works perfectly. The problem is that the function exists.
+
+Manas may be completely honest. The AI probably added it to be helpful. But now everyone is trusting Manas again, along with one laptop and one private key. Immutable code makes this worse, not better: **the back door is welded in too.**
+
+So when you read a contract, ask: *what is the worst thing the owner can do?* Then compare that with what the website promises.
 
 <RealityCheck>
-  "Trustless" does not mean "bug-free." If your immutable contract has a security bug, that bug is **also** permanently locked on-chain—which is why testing and verification before deployment matter so much.
+  Some contracts are built so that their code *can* be replaced later, which lets a team fix bugs. It also gives somebody the power to change the rules. You will see how this works in [Contract upgrades](/learn/track-6/module-3/contract-upgrades-uups). For now, remember that "immutable" is the default, not a guarantee.
 </RealityCheck>
 
+<LessonChallenge id="why-people-trust-smart-contracts-owner-power">
+  Find the USDT token contract on Etherscan and open its Contract tab. Look for a function that only the owner can use. What could the owner do to an ordinary holder, and does that change how you would describe the token to a friend?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Verify Source Code & Trust Boundaries With AI"
-  prompt="Generate a Foundry deployment + verification script (`forge script ... --verify`) for this contract on Sepolia/Base Sepolia. Also list every admin-only function in the contract so I can document what the owner can and cannot change after deployment."
+  title="Find Out What the Owner Can Do"
+  prompt="Act as a careful user who is about to put money into this contract: [paste verified source]. List every function that only the owner or an admin can call. For each, quote the line that restricts it and describe the worst thing a dishonest owner, or a thief with the owner's key, could do to users. Then compare this with the project's claim: [paste the claim]. Say clearly which parts of the claim are true, false, or cannot be decided from the code."
   watchFor={[
-    "Check that the contract has no hidden backdoor (`withdrawAll` to owner) if it's meant to be trustless.",
-    "Ensure constructor arguments are logged or saved so block explorer verification succeeds."
+    "Functions with soft names such as emergencyWithdraw, rescue, sweep or migrate.",
+    "Fees or limits the owner can change with no maximum.",
+    "An answer that says 'trustless' without quoting any code."
   ]}
   deployChecks={[
-    "Run `forge verify-contract` (or `--verify` during deploy) so users can read your verified source on-chain.",
-    "Never ask users to trust an unverified contract address."
+    "Verify your own source on the block explorer, even on a testnet. With Foundry, add --verify when you deploy.",
+    "Publish a short list of what the owner can and cannot do, and check it against the code line by line."
   ]}
 />
 
-<LessonChallenge>
-  If smart contracts are immutable, how do major DeFi protocols patch bugs after launch? Look up "Upgradeable Proxy (UUPS)" and ask yourself: does upgradeability reintroduce trust in the admin?
-</LessonChallenge>
-
 <LessonQuiz
-  quizId="track-1/module-2/why-people-trust-smart-contracts"
-  title="Module 2 Mastery Check: Ownership & Trust"
+  quizId="track-1/module-2"
+  title="Module 2 Check: Ownership & Trust"
   scope="module"
   trackSlug="track-1"
   moduleSlug="module-2"
   lessonSlug="why-people-trust-smart-contracts"
   questions={[
     {
-      question: "How does Etherscan prove that your readable Solidity code matches the raw bytecode running on-chain?",
+      question: "How does a block explorer check that the Solidity you see is the code that is running?",
       options: [
-        "It trusts the developer's GitHub README",
-        "It recompiles your Solidity with the exact compiler version/settings and checks if the output matches the deployed bytecode",
-        "It asks MetaMask to sign the source file"
+        "It trusts the developer's GitHub page",
+        "It compiles the Solidity again and compares the result with the bytecode on the blockchain",
+        "It asks MetaMask to sign the file"
       ],
       correctIndex: 1,
-      explanation: "Contract verification deterministically recompiles the source and compares it byte-for-byte against the on-chain bytecode.",
+      explanation: "If the two match, the published source is the real one. If the source is missing, nobody has shown you the rules.",
       topic: "Source Verification & Trust"
     },
     {
-      question: "Radhika sees a contract on-chain that is NOT verified on the block explorer. What should she assume?",
+      question: "A contract is verified and immutable. What do you still not know?",
       options: [
-        "It is safe because Ethereum checked it",
-        "She cannot inspect the rules—treat unverified contracts as untrusted",
-        "It means the contract has zero gas fees"
-      ],
-      correctIndex: 1,
-      explanation: "Without verified source code, users cannot audit what a contract's functions actually do.",
-      topic: "Source Verification & Trust"
-    },
-    {
-      question: "Which Foundry flag automatically submits your Solidity source for block explorer verification during deployment?",
-      options: [
-        "`--verify`",
-        "`--private`",
-        "`--skip-tests`"
+        "Whether the code treats you fairly",
+        "Whether the published code is the real code",
+        "Whether the author can edit that code tomorrow"
       ],
       correctIndex: 0,
-      explanation: "Passing `--verify` with your explorer API key to `forge script` or `forge create` verifies the contract right after deployment.",
+      explanation: "Verification shows you the true rules, and immutability keeps them fixed. You still have to read whether the rules are good.",
+      topic: "Source Verification & Trust"
+    },
+    {
+      question: "setOwner() checks that the new owner is not the zero address, and has no modifier. What can a stranger do?",
+      options: [
+        "Nothing, because the require line protects it",
+        "Only read the current owner",
+        "Make themselves the owner, then use every onlyOwner function"
+      ],
+      correctIndex: 2,
+      explanation: "The check looks like security but does not ask who is calling. Functions that change the owner need the strongest lock.",
+      topic: "Ownership & msg.sender"
+    },
+    {
+      question: "Your server only needs to mint rewards. What should its key be allowed to do?",
+      options: [
+        "Hold a minter role and nothing else",
+        "Hold the admin role, in case it needs more later",
+        "Be the owner, because it is your server"
+      ],
+      correctIndex: 0,
+      explanation: "Give each key the smallest job. If the server leaks, the admin can remove one small role.",
+      topic: "RBAC & Least Privilege"
+    },
+    {
+      question: "Your AI tool adds emergencyWithdraw() for the owner 'as a safety feature', and your page says only users can withdraw. What should you do?",
+      options: [
+        "Keep both, since the owner is honest",
+        "Remove the function, or change the promise so that it tells the truth",
+        "Mark the function private so that nobody notices"
+      ],
+      correctIndex: 1,
+      explanation: "The code decides what is true, not the page. If the owner can take the pot, users are trusting the owner and should be told.",
       topic: "Prompting & AI Setup"
     }
   ]}

@@ -8,7 +8,7 @@ module: 2
 moduleName: "Ownership & Smart Contract Control"
 lesson: 1
 difficulty: "beginner"
-estimatedMinutes: 8
+estimatedMinutes: 10
 tags: ["ownership", "authorization", "security"]
 hasDiagram: true
 hasMistake: false
@@ -21,33 +21,34 @@ heroProjectContribution: "Core authorization check primitive required for admini
 
 When I deployed my first contract, I had a sudden panic: *"If this contract is public on Ethereum, what stops a random stranger from calling `withdraw()` and draining all the funds?"*
 
-I half-expected the blockchain to magically know I was the creator. It doesn't. **The EVM has no idea who wrote the code—you have to build the lock yourself using `msg.sender`.**
+I half expected the blockchain to know that I was the creator. It doesn't. **The EVM has no idea who wrote the code, and it doesn't care.** If you want a lock on the door, you build it yourself, out of `msg.sender`.
+
+You have already read one. In `ClubFee`, the line `require(msg.sender == owner, ...)` was that lock. This lesson gives it its usual name, and then looks at the parts people get wrong.
 
 ---
 
-### 1. The Server Room Keycard
+### 1. The Keycard Scanner
 
-Think of `onlyOwner` as a keycard scanner on a server room door:
-- **Deployment (`constructor`):** Stamps your wallet address into the `owner` state variable as the master keycard.
-- **Every protected call:** The `onlyOwner` modifier checks if `msg.sender == owner`. If it matches, the function runs; if not, it reverts immediately.
+Think of a server room with a card scanner on the door.
+
+- **On day one** the constructor registers one card: `owner = msg.sender`.
+- **On every visit** the scanner compares your card with the registered one. Match, and the door opens. No match, and the transaction reverts.
+
+`onlyOwner` is that scanner, written once and placed on every door that needs it.
 
 <LessonImage
   src="/images/track-1/onlyowner_msg_sender_1780577240583.png"
-  alt="onlyOwner — How msg.sender Access Control Works"
-  caption="The onlyOwner modifier checks if the swiped caller address (msg.sender) matches the designated owner variable, rejecting unauthorized callers instantly."
+  alt="The owner's wallet passes the onlyOwner check and a random wallet is refused"
+  caption="The network fills in msg.sender itself. A caller cannot simply claim to be someone else."
 />
-
-<RealityCheck>
-  Owner keys are the #1 target in Web3 hacks. If a single EOA (MetaMask) key leaks, the attacker owns the contract. In production, transfer `owner` to a **multi-sig wallet (like Safe)** instead of a personal hot wallet.
-</RealityCheck>
 
 ---
 
-### 2. Ownable From First Principles
+### 2. Reading the Lock
 
 ```solidity
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.20;
+pragma solidity ^0.8.20;
 
 contract SimpleVault {
     address public owner;
@@ -55,11 +56,8 @@ contract SimpleVault {
     error NotOwner();
     error InvalidOwner();
 
-    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
-
     constructor() {
         owner = msg.sender;
-        emit OwnershipTransferred(address(0), msg.sender);
     }
 
     modifier onlyOwner() {
@@ -67,38 +65,84 @@ contract SimpleVault {
         _;
     }
 
-    function withdraw() public onlyOwner {
-        payable(owner).transfer(address(this).balance);
+    function deposit() external payable {}
+
+    function withdraw() external onlyOwner {
+        (bool ok, ) = owner.call{value: address(this).balance}("");
+        require(ok, "Transfer failed");
     }
 
-    function transferOwnership(address _newOwner) public onlyOwner {
-        if (_newOwner == address(0)) revert InvalidOwner();
-        emit OwnershipTransferred(owner, _newOwner);
-        owner = _newOwner;
+    function transferOwnership(address newOwner) external onlyOwner {
+        if (newOwner == address(0)) revert InvalidOwner();
+        owner = newOwner;
     }
 }
 ```
 
+There is a lot packed in here, so take the new pieces one at a time:
+
+- `error NotOwner();` gives a failure a name. `revert NotOwner();` stops everything and reports it. It does the same job as `require` with a message, and usually costs a little less gas.
+- `modifier onlyOwner()` is a reusable check. Put its name on a function, and the check runs first. The odd-looking `_;` means "now run the function". The [next lesson](/learn/track-1/module-2/modifiers-explained) is all about this.
+- `address(this).balance` is all the ETH this contract holds.
+- `owner.call{value: ...}("")` sends ETH to the owner. It doesn't revert by itself if the sending fails. It hands back `true` or `false`, so the `require(ok)` line after it is essential.
+- `address(0)` is the empty address, `0x000...000`. Nobody has its key. Hand the vault to it and the door is locked forever, so the last function refuses.
+
+---
+
+### 3. Who Can Hold the Card?
+
+Ethereum has two kinds of account, and both can be an `owner`:
+
+- A **normal account**, controlled by a private key. Its official name is **externally owned account**, or **EOA**. The account in your MetaMask is an EOA.
+- A **contract account**, controlled by its code. It has an address and can hold ETH, but there is no private key. It only acts when something calls it.
+
+Why does this matter here? If the owner is an EOA, **one leaked key is the end of the story**. Whoever has it *is* the owner, as far as the contract can tell.
+
+That is why serious projects often make the owner a contract instead: a **multisig**, a shared wallet that only acts when, say, 3 of 5 people approve. You will learn to use one in [Multisigs and timelocks](/learn/track-6/module-3/multisigs-and-timelocks).
+
+---
+
+### 4. Find the Mistake in the AI's Version
+
+Manas asks an AI tool to add a way to change the owner. `withdraw` is protected exactly as above. What can a stranger do?
+
+```solidity
+function withdraw() external onlyOwner {
+    (bool ok, ) = owner.call{value: address(this).balance}("");
+    require(ok, "Transfer failed");
+}
+
+function setOwner(address newOwner) external {
+    require(newOwner != address(0), "Invalid owner");
+    owner = newOwner;
+}
+```
+
+**Take everything, in two calls.** `setOwner` has no `onlyOwner`. A stranger calls it with their own address, becomes the owner, and then `withdraw` lets them straight in. The vault door has a perfect lock, and the machine that prints keycards is standing in the corridor.
+
+The `require` line makes it worse, because it *looks* like a security check. When you review a contract, don't only check the doors with money behind them. Check **every function that can change who the owner is**.
+
 <MistakeCallout>
-  **The Zero-Address Trap:** If you call `transferOwnership(address(0))` without checking `_newOwner != address(0)`, you permanently burn admin access forever. Even better: use OpenZeppelin's `Ownable2Step` so the new owner must explicitly accept ownership.
+  **One typo, no owner.** Even the safe `transferOwnership` has a weak spot: mistype the address and control is gone. For real projects, people use `Ownable2Step` from **OpenZeppelin**, a free and widely used library of ready-made contracts. With it, the new owner must call `acceptOwnership()` before anything changes, and a mistyped address almost certainly never will.
 </MistakeCallout>
 
+<LessonChallenge id="what-onlyowner-actually-does-stranger">
+  Deploy `SimpleVault` in Remix and deposit some pretend ETH. Switch to another account and call `withdraw()`. What happens, and which line caused it? Then hand ownership to that second account and try again from both.
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Add Safe Ownership With Your AI Agent"
-  prompt="Add OpenZeppelin `Ownable2Step` to this Solidity contract so admin functions are gated by `onlyOwner` and ownership transfers require two-step acceptance (preventing typo lockouts). Write two Foundry tests: (1) non-owner calling `withdraw()` reverts, (2) two-step ownership transfer succeeds."
+  title="Add Safe Ownership with AI"
+  prompt="Here is my Solidity contract: [paste contract]. First list every external and public function in a table: who can call it now, and who should be able to. Then replace my hand-written owner code with OpenZeppelin Ownable2Step, passing the first owner into the constructor. Write Foundry tests that show: a stranger cannot call any admin function, a stranger cannot change the owner, and ownership does not move until the new owner accepts."
   watchFor={[
-    "Make sure the AI didn't leave `withdraw()`, `pause()`, or `setFee()` missing the `onlyOwner` modifier.",
-    "Prefer `Ownable2Step` over plain `Ownable` so a mistyped address doesn't brick admin control."
+    "Any function that can change owner without onlyOwner on it.",
+    "Plain Ownable when you asked for Ownable2Step. One typo can lose the contract.",
+    "owner.call without a check on the result."
   ]}
   deployChecks={[
-    "Run `forge test` with `vm.prank(attacker)` to prove unauthorized callers revert.",
-    "After deploying to testnet, verify `owner()` matches your intended wallet or Safe address."
+    "Run forge test and confirm there is a vm.prank test for a stranger on every admin function.",
+    "After deploying to a testnet, read owner() on the block explorer and compare it with the address you meant."
   ]}
 />
-
-<LessonChallenge>
-  Deploy `SimpleVault` in Remix. Verify the deployer can call `withdraw()`, then switch to another account and confirm it reverts with `NotOwner`.
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-2/what-onlyowner-actually-does"
@@ -109,37 +153,48 @@ contract SimpleVault {
   lessonSlug="what-onlyowner-actually-does"
   questions={[
     {
-      question: "What does `onlyOwner` actually check under the hood?",
+      question: "What does onlyOwner actually check?",
       options: [
-        "Whether the caller knows the contract's private password",
-        "Whether `msg.sender` equals the stored `owner` address",
-        "Whether the caller is using a hardware wallet"
+        "Whether the caller knows the contract's password",
+        "Whether msg.sender is the same as the saved owner address",
+        "Whether the caller wrote the code"
       ],
       correctIndex: 1,
-      explanation: "`onlyOwner` simply compares `msg.sender` against the `owner` state variable and reverts if they don't match.",
+      explanation: "It compares two addresses and reverts if they differ. The blockchain itself has no idea who the creator was.",
       topic: "Ownership & msg.sender"
     },
     {
-      question: "Why should you ask Cursor or Claude Code for `Ownable2Step` instead of basic `Ownable`?",
+      question: "What is an EOA?",
       options: [
-        "It makes gas fees free for the owner",
-        "It prevents permanently locking the contract if you mistype the new owner address",
-        "It hides the owner address from Etherscan"
+        "A normal account controlled by a private key, like the one in MetaMask",
+        "A contract that needs several approvals",
+        "An account that only exchanges can open"
       ],
-      correctIndex: 1,
-      explanation: "`Ownable2Step` requires the new owner to call `acceptOwnership()`, catching typos before admin control is lost.",
+      correctIndex: 0,
+      explanation: "EOA stands for externally owned account. The other kind is a contract account, which is controlled by its code and has no private key.",
+      topic: "Ownership & msg.sender"
+    },
+    {
+      question: "Why ask your AI tool for Ownable2Step instead of basic Ownable?",
+      options: [
+        "The owner stops paying gas",
+        "It hides the owner's address from block explorers",
+        "The new owner must accept first, so a mistyped address does not take control"
+      ],
+      correctIndex: 2,
+      explanation: "With basic Ownable, control moves at once, even to an address nobody can use. The second step catches that.",
       topic: "Prompting & AI Setup"
     },
     {
-      question: "Which Foundry cheatcode lets you test that a stranger cannot call an `onlyOwner` function?",
+      question: "withdraw() has onlyOwner. Is the vault safe from strangers?",
       options: [
-        "`vm.prank(stranger)` followed by `vm.expectRevert()`",
-        "`vm.warp(1000)`",
-        "`console.log(owner)`"
+        "Yes, that is all it needs",
+        "Only if no other function lets a stranger change the owner",
+        "Only if the owner variable is private"
       ],
-      correctIndex: 0,
-      explanation: "`vm.prank(stranger)` spoofs `msg.sender` for the next call, letting you verify access control reverts.",
-      topic: "Prompting & AI Setup"
+      correctIndex: 1,
+      explanation: "The lock trusts the saved owner. If anyone can change that value, they can walk through every locked door.",
+      topic: "Ownership & msg.sender"
     }
   ]}
 />
