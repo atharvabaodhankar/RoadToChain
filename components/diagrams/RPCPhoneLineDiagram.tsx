@@ -55,7 +55,7 @@ export default function RPCPhoneLineDiagram() {
       {/* Header */}
       <div className="px-5 py-3 border-b" style={{ borderColor: "var(--dg-border)" }}>
         <span className="font-mono text-[11px] tracking-widest uppercase" style={{ color: "var(--dg-text-dim)" }}>
-          T0.7 — RPC: Your App&apos;s Phone Line to the Blockchain
+          RPC: Your App&apos;s Phone Line to the Blockchain
         </span>
       </div>
 

@@ -15,49 +15,49 @@ interface TxStep {
 const STEPS: TxStep[] = [
   {
     id: 1, label: "Your Wallet", icon: "◈",
-    what: "You initiate the transaction in your wallet app (MetaMask, Privy, etc.). You specify the recipient address, amount, and optionally gas settings.",
+    what: "You initiate the transaction in your wallet, the app that holds your key. You choose who to pay and how much.",
     confusion: "Many beginners think the wallet \"processes\" the transaction. It doesn't — it only prepares and signs it.",
     analogy: "Writing a cheque: you fill in the amount and recipient, then sign it. The bank hasn't seen it yet.",
     color: "var(--dg-accent)",
   },
   {
     id: 2, label: "Private Key Signs", icon: "⌗",
-    what: "Your private key generates a cryptographic signature (r, s, v values using ECDSA). This signature mathematically proves you authorized the transaction without revealing your key.",
+    what: "Your private key generates a cryptographic signature . This signature mathematically proves you authorized the transaction without revealing your key.",
     confusion: "\"The private key is sent to the network.\" — No. The signature is sent. The key stays on your device, always.",
     analogy: "Sealing a letter with your personal wax seal. Anyone can verify it's yours by looking at the seal, but nobody can copy the seal without the original.",
     color: "var(--dg-blue)",
   },
   {
-    id: 3, label: "RPC Request", icon: "⟳",
-    what: "Your wallet sends the signed transaction as a JSON-RPC request to an RPC endpoint (Alchemy, Infura, or your own node). This is just an HTTPS POST request.",
-    confusion: "\"RPC is the blockchain.\" — No. RPC is a communication layer. Like calling a phone number to reach the post office.",
-    analogy: "Dropping the sealed letter at a post office counter. The courier (RPC) doesn't open or change it — they just forward it.",
+    id: 3, label: "Sent to a Node", icon: "⟳",
+    what: "Your wallet sends the signed transaction over the internet to one node. That node checks it and passes it on to the others.",
+    confusion: "\"That node controls my money.\" — No. It only passes the message on. It cannot change it without breaking the signature.",
+    analogy: "Dropping the sealed letter at a post office counter. The clerk doesn't open or change it — they just forward it.",
     color: "var(--dg-teal)",
   },
   {
     id: 4, label: "Mempool", icon: "▤",
-    what: "The transaction enters the mempool (memory pool) — a waiting room of unconfirmed transactions. All nodes maintain their own mempool. Transactions with higher gas fees get priority.",
-    confusion: "\"Once I send a tx, it's confirmed.\" — No. The mempool is volatile. A tx can stay pending for hours or get dropped if gas is too low.",
+    what: "The transaction enters the mempool (memory pool) — a waiting room of unconfirmed transactions. All nodes maintain their own mempool. Transactions that offer a higher fee are usually picked first.",
+    confusion: "\"Once I send a tx, it's confirmed.\" — No. The mempool is volatile. A tx can stay pending for hours or get dropped if its fee is too low.",
     analogy: "Your letter sits in a sorting facility with thousands of other letters. Letters with higher postage get sorted first.",
     color: "var(--dg-warning)",
   },
   {
     id: 5, label: "Validator", icon: "◎",
-    what: "A validator node selects profitable transactions from the mempool, orders them, and builds a candidate block. On Ethereum (post-merge), validators are chosen pseudo-randomly proportional to staked ETH.",
-    confusion: "\"The validator is a server owned by Ethereum.\" — No. Validators are independent computers run by anyone who has staked 32 ETH. There are ~700,000 of them.",
+    what: "A validator is a computer whose turn it is to build the next block. It picks waiting transactions from the mempool and puts them in order.",
+    confusion: "\"The validator is a server owned by Ethereum.\" — No. Validators are run by many independent people and companies around the world.",
     analogy: "A postal sorter who picks up letters from the sorting facility, arranges them by delivery route, and loads them on a van.",
     color: "var(--dg-accent)",
   },
   {
     id: 6, label: "Block", icon: "▣",
-    what: "The validator proposes a block containing your transaction. Other validators attest (vote) that the block is valid. Once 2/3 of stake attests, the block is included in the chain.",
-    confusion: "\"My transaction is in a block = it's permanent.\" — Not yet. You need multiple blocks on top for true finality.",
+    what: "The validator proposes a block containing your transaction. Other validators check it and vote that it is valid.",
+    confusion: "\"My transaction is in a block = it's permanent.\" — Not yet. It becomes safer as more blocks are added on top.",
     analogy: "Your letter is officially dispatched in a postman's route. It's in the system — but not delivered until finality.",
     color: "var(--dg-success)",
   },
   {
     id: 7, label: "Confirmation", icon: "✓",
-    what: "After ~2 epochs (~12.8 minutes on Ethereum), the block reaches finality. The transaction is now cryptographically irreversible. The state change (balance update, contract storage write) is permanent.",
+    what: "After roughly 13 minutes on Ethereum, the block is final. Undoing it is no longer practical, so the new balances are permanent.",
     confusion: "\"I need to wait 12 minutes every time.\" — No. Transactions are visible and usable after ~12 seconds (1 block). Finality is about when it becomes truly irreversible.",
     analogy: "The letter is delivered and signed for. The postal service has a permanent record that it was delivered on this date at this time.",
     color: "var(--dg-success)",
@@ -73,7 +73,7 @@ export default function TransactionJourneyVisualizer() {
       {/* Header */}
       <div className="px-5 py-3 border-b" style={{ borderColor: "var(--dg-border)" }}>
         <span className="font-mono text-[11px] tracking-widest uppercase" style={{ color: "var(--dg-text-dim)" }}>
-          T0.3 — Transaction Journey · click any step
+          Transaction Journey · click any step
         </span>
       </div>
 

@@ -47,16 +47,16 @@ export default function TrustProblemDiagram() {
         ? "Central Bank is down. All 4 users are locked out with no backup path."
         : "Central Bank is online, so all 4 users can settle — click the bank to test failure."
       : networkAlive
-        ? `${offlinePeers.length} of ${PEER_NAMES.length} nodes offline. ${onlinePeers} active peers still validate and serve transactions.`
-        : `${offlinePeers.length} of ${PEER_NAMES.length} nodes offline (${onlinePeers} left). Peer consensus stalls below 3 active nodes.`;
+        ? `${offlinePeers.length} of ${PEER_NAMES.length} computers offline. ${onlinePeers} others still check payments and keep the records.`
+        : `${offlinePeers.length} of ${PEER_NAMES.length} computers offline (${onlinePeers} left). The group cannot agree with fewer than 3 online.`;
 
   return (
     <InteractiveFrame
       title="Centralized vs distributed trust"
       helper={
         mode === "centralized"
-          ? "Click the Central Bank node to take it offline."
-          : "Click any peer node to take it offline and watch how the remaining network responds."
+          ? "Click the Central Bank to take it offline."
+          : "Click any person's computer to take it offline and see whether the others can carry on."
       }
       onReset={handleReset}
       controls={

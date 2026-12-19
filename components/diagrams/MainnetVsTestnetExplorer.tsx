@@ -25,8 +25,8 @@ const ROWS: CompRow[] = [
   {
     label: "Consequences",
     mainnet: "Irreversible — no undo",
-    testnet: "Reset periodically",
-    detail: "Mainnet transactions are permanent. Testnet networks are occasionally reset (Sepolia was wiped in 2022). Never test permanent storage assumptions on testnet.",
+    testnet: "Can be shut down",
+    detail: "Mainnet transactions are permanent. Testnet networks can be shut down and replaced, as Ropsten and Goerli were. Never keep anything important on a testnet.",
   },
   {
     label: "Smart Contracts",
@@ -50,7 +50,7 @@ export default function MainnetVsTestnetExplorer() {
       {/* Header */}
       <div className="px-5 py-3 border-b" style={{ borderColor: "var(--dg-border)" }}>
         <span className="font-mono text-[11px] tracking-widest uppercase" style={{ color: "var(--dg-text-dim)" }}>
-          T0.5 — Mainnet vs Testnet Explorer
+          Mainnet vs Testnet Explorer
         </span>
       </div>
 

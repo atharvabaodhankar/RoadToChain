@@ -12,15 +12,15 @@ interface TxType {
 
 const TX_TYPES: TxType[] = [
   { label: "ETH Transfer", baseGas: 21000, storageMultiplier: 0, color: "var(--dg-success)", desc: "Simple ETH transfer — fixed gas, no storage writes." },
-  { label: "ERC-20 Transfer", baseGas: 45000, storageMultiplier: 1.2, color: "var(--dg-blue)", desc: "Token transfer — reads balances, writes two storage slots." },
+  { label: "ERC-20 Transfer", baseGas: 45000, storageMultiplier: 1.2, color: "var(--dg-blue)", desc: "Token transfer — reads balances, updates two saved values." },
   { label: "Contract Deploy", baseGas: 120000, storageMultiplier: 8, color: "var(--dg-accent)", desc: "Contract deployment — writes all bytecode to state." },
 ];
 
 const FAQ_ITEMS = [
-  { q: "Who receives gas?", a: "The validator who includes your transaction in a block gets the priority fee. The base fee is burned (destroyed). Nobody gets the base fee — it's permanently removed from supply." },
+  { q: "Who receives gas?", a: "Part of the fee is a tip for the validator who includes your transaction. The rest is destroyed, so nobody receives it. The next lesson explains why." },
   { q: "Why do failed txs cost gas?", a: "Every opcode executed costs gas — even if the transaction reverts. The EVM ran your code, checked conditions, and determined it should fail. That computation already happened and validators paid for it." },
-  { q: "Why is Ethereum expensive?", a: "Block space is scarce. Each block has a gas limit (~30M gas). When demand exceeds supply, the base fee (EIP-1559) automatically increases until demand drops. More users = higher base fee." },
-  { q: "Why is Polygon cheaper?", a: "Polygon's PoS chain has lower demand per block space and lower security requirements. Cheaper hardware to run a node, less demand, lower gas prices. There's always a tradeoff: cheaper = less decentralized." },
+  { q: "Why is Ethereum expensive?", a: "Block space is scarce. Each block can only hold a limited amount of gas. When more people want in than will fit, the price of gas rises until demand drops." },
+  { q: "Are other blockchains cheaper?", a: "Many are, because they have more room in their blocks or fewer people using them. There is usually a trade-off, such as fewer computers protecting the network. A later lesson compares them." },
 ];
 
 function formatGas(n: number): string {
@@ -52,7 +52,7 @@ export default function GasCostVisualizer() {
       {/* Header */}
       <div className="px-5 py-3 border-b" style={{ borderColor: "var(--dg-border)" }}>
         <span className="font-mono text-[11px] tracking-widest uppercase" style={{ color: "var(--dg-text-dim)" }}>
-          T0.8 — Gas Cost Visualizer
+          Gas Cost Visualizer
         </span>
       </div>
 

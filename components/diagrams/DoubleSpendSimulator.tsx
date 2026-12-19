@@ -63,7 +63,7 @@ export default function DoubleSpendSimulator() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b" style={{ borderColor: "var(--dg-border)" }}>
         <span className="font-mono text-[11px] tracking-widest uppercase" style={{ color: "var(--dg-text-dim)" }}>
-          T0.2 — Double Spend Simulator
+          Double Spend Simulator
         </span>
         {/* Mode toggle */}
         <div className="flex rounded-md overflow-hidden border text-[10px] font-mono" style={{ borderColor: "var(--dg-border)" }}>

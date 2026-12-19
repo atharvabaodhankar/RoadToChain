@@ -13,7 +13,7 @@ export default function WalletRealityCheck() {
       {/* Header */}
       <div className="px-5 py-3 border-b" style={{ borderColor: "var(--dg-border)" }}>
         <span className="font-mono text-[11px] tracking-widest uppercase" style={{ color: "var(--dg-text-dim)" }}>
-          T0.6 — Wallet Mental Model
+          Wallet Mental Model
         </span>
       </div>
 
@@ -103,7 +103,7 @@ export default function WalletRealityCheck() {
         </div>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
           {[
-            { label: "Wallet App", sublabel: "MetaMask, Privy, etc.", color: "var(--dg-text-dim)", note: "just a UI" },
+            { label: "Wallet App", sublabel: "MetaMask, for example", color: "var(--dg-text-dim)", note: "just a UI" },
             { label: "Private Key", sublabel: "derived from seed phrase", color: "var(--dg-accent)", note: "proves identity" },
             { label: "Ownership", sublabel: "mathematical claim", color: "var(--dg-warning)", note: "lives on-chain" },
             { label: "Blockchain", sublabel: "where coins live", color: "var(--dg-success)", note: "permanent ledger" },
