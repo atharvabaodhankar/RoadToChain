@@ -1,0 +1,158 @@
+---
+title: "What is a smart contract?"
+description: "A program that lives on the blockchain, runs the same way for everyone, and can hold money without an owner in the middle."
+track: 0
+trackName: "Blockchain Foundations"
+trackColor: "#7c3aed"
+module: 4
+moduleName: "Smart Contracts & Gas"
+lesson: 1
+difficulty: "beginner"
+estimatedMinutes: 9
+tags: ["smart-contracts", "evm", "beginner"]
+hasDiagram: false
+hasMistake: false
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "The idea of shared programs that the gas simulation builds on."
+---
+
+# What Is a Smart Contract?
+
+Tejas and Esha make a bet on tomorrow's cricket match. Each puts in ₹500. Who holds the ₹1,000 until the match is over?
+
+If Tejas holds it, he might refuse to pay. If a friend holds it, the friend might disappear. They need someone neutral who follows the rules and cannot be bribed.
+
+So far, you have seen a blockchain move money from one address to another. It can also do something bigger: **hold money and follow rules**.
+
+---
+
+### 1. The Vending Machine
+
+Think of a vending machine:
+
+- You put in the right amount and press a button.
+- The machine checks the amount and gives you the drink.
+- No shopkeeper decides whether you deserve it. The rules are built into the machine.
+
+A **smart contract** is a vending machine made of code. It is a program stored on the blockchain. It has its own address, it can hold money, and it does exactly what its code says.
+
+The name is a little misleading. It is not "smart", because it cannot think. It is not a legal contract either. It is just a program in an unusual place.
+
+---
+
+### 2. What Makes It Different from a Normal App?
+
+| | Normal app | Smart contract |
+| :--- | :--- | :--- |
+| **Where it runs** | On one company's servers | On every node in the network that checks blocks |
+| **Who can change it** | The company, at any time | Nobody by default, once it is live |
+| **Who can read it** | Usually only the company | Anyone |
+| **Can it hold money?** | Only through a bank or payment company | Yes, at its own address |
+
+Putting a contract on the blockchain is called **deploying** it. You deploy a contract by sending a transaction, just like sending ETH. After that, anyone can use it.
+
+---
+
+### 3. A First Look at the Code
+
+Most contracts on Ethereum are written in a language called **Solidity**. Here is a very small one. You don't need to understand every word. Just try to guess what it does:
+
+```solidity
+contract Counter {
+    uint256 public count;
+
+    function addOne() public {
+        count = count + 1;
+    }
+}
+```
+
+It remembers one number, `count`. It has one button, `addOne`. Each time someone presses the button, the number goes up by one, and the whole network remembers the new number.
+
+That is the shape of every contract: **something it remembers, and buttons that change it**. You will learn to read real contracts in [Track 1](/learn/track-1/module-1/how-to-read-a-smart-contract).
+
+---
+
+### 4. Who Runs the Code?
+
+Different nodes run on different computers. They must all get the same answer, or they could not agree on the next block.
+
+So every Ethereum node includes the same small "computer inside the computer". It is called the **Ethereum Virtual Machine**, or **EVM**. Give it the same contract and the same input, and it always produces the same result.
+
+Here is what happens when Esha presses `addOne`:
+
+1. Esha's wallet signs a transaction addressed to the contract.
+2. A validator puts the transaction in a block and runs the code in its EVM.
+3. Other validators run the same code and check that they get the same result.
+4. Every node saves the new `count`.
+
+A contract never wakes up by itself. It only runs when someone sends it a transaction, or when another contract calls it.
+
+<RealityCheck>
+  "No owner in the middle" is only true if the code says so. Some contracts give one address special powers, such as pausing withdrawals. Some are built so that their code can be swapped later. Before you trust a contract with money, check who controls it.
+</RealityCheck>
+
+<KeyConfusion>
+  **"Can the cricket contract check the score by itself?"**
+
+  No. A contract can only see data that is already on the blockchain. Someone has to send it the result, and everyone has to trust that person or service. The contract follows its rules perfectly, but it cannot know whether the information it was given is true.
+</KeyConfusion>
+
+<LessonChallenge id="what-is-a-smart-contract-vending">
+Write the rules for the cricket bet in plain sentences. What must the contract remember? What "buttons" does it need? What should happen if the match is cancelled?
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Turn Plain Rules into a Contract Design"
+  prompt="I am a beginner. Explain how a smart contract could hold a two-person bet. Do not write code. List (1) what the contract must remember, (2) each action a person can take, (3) who is allowed to take it, and (4) three ways this could go wrong, including a cancelled match and a wrong result."
+  watchFor={[
+    "The answer should say who reports the match result. A contract cannot look it up by itself.",
+    "Every action should say who is allowed to do it. 'Anyone can withdraw' is a disaster."
+  ]}
+  deployChecks={[]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-5/what-is-a-smart-contract"
+  title="Chapter Check: Smart Contracts"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-5"
+  lessonSlug="what-is-a-smart-contract"
+  questions={[
+    {
+      question: "What is a smart contract?",
+      options: [
+        "A PDF agreement signed with a wallet",
+        "An AI that settles arguments",
+        "A program stored on the blockchain that follows its code and can hold money"
+      ],
+      correctIndex: 2,
+      explanation: "It is a program with its own address. It is not a legal document, and it cannot think.",
+      topic: "Smart Contracts"
+    },
+    {
+      question: "Why does every Ethereum node include the same EVM?",
+      options: [
+        "So all nodes get the same result from the same code and can agree",
+        "So each node can choose its own result",
+        "So contracts run without any transaction"
+      ],
+      correctIndex: 0,
+      explanation: "Agreement only works if the same contract and the same input always give the same result.",
+      topic: "Smart Contracts"
+    },
+    {
+      question: "A contract should pay out every Monday. Nobody sends it a transaction. What happens on Monday?",
+      options: [
+        "It pays out automatically",
+        "Nothing, because a contract only runs when it is called",
+        "The network deletes it"
+      ],
+      correctIndex: 1,
+      explanation: "Contracts have no alarm clock. Someone, or some service, must send a transaction to start them.",
+      topic: "Smart Contracts"
+    }
+  ]}
+/>

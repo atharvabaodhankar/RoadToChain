@@ -4,9 +4,9 @@ description: "EVM still executed. The gas meter ran. Analogous to a taxi meter r
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 5
-moduleName: "Gas & Transactions"
-lesson: 3
+module: 4
+moduleName: "Smart Contracts & Gas"
+lesson: 5
 difficulty: "beginner"
 estimatedMinutes: 10
 tags: ["gas", "debugging", "mistake"]
@@ -19,7 +19,7 @@ heroProjectContribution: "Transaction failure state handlers in the Visual Block
 
 # Why You Pay Gas Even When a Transaction Fails
 
-One of the most frustrating experiences for a beginner in Web3 is looking at block explorer logs and seeing this:
+One of the most frustrating experiences for a beginner in Web3 is looking up a transaction on a block explorer and seeing this:
 
 ```
 Status: Fail
@@ -29,19 +29,25 @@ Gas Fee: $4.50 (Paid)
 
 Your transaction failed. You didn't swap your tokens, you didn't buy your NFT, and you didn't transfer any funds. Yet, the blockchain still took your gas fee! 
 
-It feels like a scam. But when you look at the mechanics of the EVM, you realize that paying for failed transactions is a fundamental requirement for network security.
+It feels like a scam. But once you see what happened inside the EVM, it makes sense. Paying for failed transactions is part of what keeps the network safe.
 
 ---
 
-### 1. The Core Concept: The EVM is a State Machine
+### 1. The Core Concept: The Work Was Already Done
 
-A smart contract is code deployed to the blockchain. When you interact with it, your transaction triggers the **Ethereum Virtual Machine (EVM)** to run that contract's code on a validator node.
+When you use a smart contract, a validator runs its code in the EVM, and each step uses gas.
 
-The validator node starts execution and counts the **Opcodes** (add, multiply, storage write, etc.). Each opcode has a fixed gas cost. 
+Contracts are full of safety checks. For example: "Does this person have enough balance? If not, stop." In Solidity, a check like that looks like this:
 
-If your transaction runs 70% of the code, and then hits a line that says `require(balance >= amount, "Insufficient funds")` when your balance is too low, the transaction **Reverts**. 
-* **State changes are rolled back:** The token balances do not change.
-* **Gas is NOT refunded:** The validator has already spent computing power to run the first 70% of the code. They must be compensated for that work.
+```solidity
+require(balance >= amount, "Insufficient funds");
+```
+
+If the check fails, the transaction **reverts**. Revert means "stop, and undo everything".
+
+* **The changes are undone:** No tokens move. It is as if the code never ran.
+* **The gas already used is not returned:** The validator still did the work up to that line.
+* **The gas you didn't use is not charged:** If the code stopped early, you don't pay for the steps that never ran.
 
 ---
 
@@ -59,29 +65,33 @@ The driver will rightly point out:
 * The driver's time was spent.
 * The taxi meter ran.
 
-You pay for the **journey**, not the **outcome**. On the blockchain, gas is the ticket price for the EVM journey.
+You pay for the **journey**, not the **outcome**. On the blockchain, gas pays for the journey through the code.
 
 ---
 
-### 3. The Security Angle: Preventing Denial of Service (DoS)
+### 3. The Security Angle: Free Failures Would Be Dangerous
 
-If failed transactions were free, the blockchain would be extremely easy to crash.
+If failed transactions were free, the blockchain would be easy to freeze. Remember the endless loop:
 
-An attacker could write a malicious smart contract with an infinite loop:
 ```solidity
-// A malicious contract that runs forever
+// Never finishes by itself
 function attack() public {
-    while (true) {
-        // Runs infinite computations
-    }
-    // Eventually fails or reverts
-    require(false, "Revert!");
+    while (true) {}
 }
 ```
 
-If failed transactions cost nothing, the attacker could spam the network with millions of these transaction calls. Every validator node in the world would spend 100% of their CPU power running the infinite loops. The network would freeze, and the attacker would pay **$0.00**.
+This call can only end one way: it runs out of gas and fails. If failing cost nothing, an attacker could send it again and again. Every validator would be busy with useless work, and the attacker would pay **nothing**. Flooding a system until it stops working is called a **denial-of-service attack**.
 
-By charging gas up to the point of failure, the attacker's wallet is drained of money with every single spam attempt, making Denial of Service attacks economically impossible.
+Because gas is charged even on failure, every attempt costs the attacker real money.
+
+---
+
+### 4. Two Ways to Fail
+
+| What happened | What you pay |
+| :--- | :--- |
+| **Reverted:** a check failed | Only the gas used up to the check |
+| **Out of gas:** the gas limit was too low | Usually the whole gas limit, because all of it was used |
 
 <LessonImage
   src="/images/track-0/failed_transaction_gas.png"
@@ -92,34 +102,36 @@ By charging gas up to the point of failure, the attacker's wallet is drained of 
 ---
 
 <RealityCheck>
-  There is one scenario where you do NOT pay gas for a failed transaction: **if you submit a transaction that is invalid on its face** (e.g. your signature is wrong, or your wallet has less balance than the gas fees). In this case, nodes reject the transaction immediately before adding it to a block. No EVM code is run, and no gas is charged.
+  There is one scenario where you do NOT pay gas for a failed transaction: **if you submit a transaction that is invalid on its face** (for example, the signature is wrong, or you don't have enough ETH for the fee). Nodes reject it before it gets into a block. No code runs, and no gas is charged.
 </RealityCheck>
 
 ---
 
 <MistakeCallout>
-  Submitted a transaction to buy a popular NFT project during a hype launch. The transaction was reverted with "Sold Out" after 15 seconds. Lost $45 in gas fees because the EVM had to execute the contract code to check the supply before reverting. Could have avoided this by checking the contract's mint status using a free view call (eth_call) before submitting the write transaction.
+  Submitted a transaction to buy a popular NFT project during a hype launch. The transaction was reverted with "Sold Out" after 15 seconds. Lost $45 in gas fees because the EVM had to execute the contract code to check the supply before reverting. I could have avoided it. Reading a contract is free, so I could have checked how many were left before sending anything.
 </MistakeCallout>
 
 ---
 
-<LessonChallenge>
-  Read a transaction receipt of a reverted transaction on Etherscan. Locate the "Gas Limit" and the "Gas Used." Note down whether the transaction consumed all the gas allocated by the limit, or only the gas used up to the revert statement.
+<LessonChallenge id="failed-transaction-gas-receipt">
+  Find a failed transaction on Etherscan. Look at the gas limit and the gas used. Did it use the whole limit, or only part of it? So was it out of gas, or did a check fail?
 </LessonChallenge>
 
 ---
 
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  In the Visual Blockchain Simulator, we code transaction failure alerts. You will implement the state handler that subtracts gas fees from the user's simulated wallet when a transaction hits an invalid require check, reinforcing how gas security operates.
+  In the Visual Blockchain Simulator, a failed transaction shows an alert. The balances go back to what they were, but the gas fee still leaves the simulated wallet.
 </HeroProject>
 
 <AIAgentPlaybook
-  title="Simulate Before Sending to Avoid Wasted Gas"
-  prompt="Update my contract write flow in viem so it always calls publicClient.simulateContract() before walletClient.writeContract(). If simulation reverts (e.g. 'Sold Out' or 'Insufficient allowance'), show a clean UI error without opening MetaMask or wasting gas."
+  title="Build a Toy Transaction That Can Fail"
+  prompt="I am a beginner. Write a small TypeScript program with no blockchain libraries. Keep token balances and ETH balances for Esha and Tejas. A transfer uses 3 steps of 10,000 gas each: read balances, check the amount, save the result. If the check fails, undo all token changes but still charge the sender for the gas used so far. Also write a canSend function that does the same check for free before sending. Show one success and one failure."
   watchFor={[
-    "Simulation runs via free eth_call on an RPC node—if it fails, the user pays $0 in gas.",
-    "Never blindly resend a stuck or reverted transaction without reading the revert reason first."
+    "After a failure, the token balances must be exactly what they were before.",
+    "The sender's ETH must still go down by the gas used, not by the full limit.",
+    "canSend must not change any balance."
   ]}
+  deployChecks={[]}
 />
 
 <LessonQuiz
@@ -133,24 +145,35 @@ By charging gas up to the point of failure, the attacker's wallet is drained of 
     {
       question: "Sakshi's token swap reverts with 'Insufficient output amount', yet she still paid $4 in gas. Why?",
       options: [
-        "Validators already executed the EVM opcodes up to the revert check and must be paid for that computation",
+        "Validators already ran the code up to the failed check, and that work is paid for",
         "Etherscan charges a $4 lookup fee",
         "Her wallet sent the gas twice"
       ],
       correctIndex: 0,
-      explanation: "State changes roll back on revert, but the EVM still ran code up to the failure point—so gas up to that step is charged.",
+      explanation: "A revert undoes the changes, but not the work. Gas used up to that point is charged.",
       topic: "Gas & Fee Estimation"
     },
     {
-      question: "How can your frontend catch most reverting transactions BEFORE the user spends any gas?",
+      question: "How can an app catch most of these failures before the user pays anything?",
       options: [
-        "Run a free eth_call simulation (e.g. viem simulateContract) before calling writeContract",
-        "Set gasLimit to 0",
-        "Disable MetaMask popups"
+        "Set the gas limit to zero",
+        "Do a free test run first, and warn the user if it would fail",
+        "Hide the wallet popup"
       ],
-      correctIndex: 0,
-      explanation: "Simulating locally via eth_call catches require() reverts for free before broadcasting.",
-      topic: "Prompting & AI Setup"
+      correctIndex: 1,
+      explanation: "A node can test-run a transaction without putting it in a block. That costs nothing and shows most failures early.",
+      topic: "Gas & Fee Estimation"
+    },
+    {
+      question: "Manas tries to send a transaction, but he has no ETH for the fee. What does he pay?",
+      options: [
+        "The full gas limit",
+        "Half of the fee",
+        "Nothing, because nodes reject it before it gets into a block"
+      ],
+      correctIndex: 2,
+      explanation: "Gas is only charged for transactions that are included in a block.",
+      topic: "Gas & Fee Estimation"
     }
   ]}
 />

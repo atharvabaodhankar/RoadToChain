@@ -1,0 +1,146 @@
+---
+title: "Coins vs tokens — ETH, USDC and NFTs"
+description: "ETH is built into Ethereum. Tokens are balances kept by a smart contract. What ERC-20 and NFT actually mean."
+track: 0
+trackName: "Blockchain Foundations"
+trackColor: "#7c3aed"
+module: 4
+moduleName: "Smart Contracts & Gas"
+lesson: 2
+difficulty: "beginner"
+estimatedMinutes: 9
+tags: ["tokens", "erc-20", "nft", "beginner"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "The difference between native balances and token balances in the simulator."
+---
+
+# Coins vs Tokens: ETH, USDC and NFTs
+
+Open a wallet and you might see a list like this: 0.2 ETH, 500 USDC, and a picture of a cartoon cat.
+
+They sit side by side, so they look like the same kind of thing. They are not. One is built into Ethereum. The other two are entries inside smart contracts.
+
+---
+
+### 1. The Amusement Park
+
+Imagine an amusement park in a city:
+
+- The city uses **rupees**. Every shop and bus accepts them. That is the **coin**.
+- The park sells its own **ride tickets**. The park keeps the rules and the records. That is a **token**.
+- One ticket says "Seat 14A, Saturday show". No other ticket is the same. That is an **NFT**.
+
+Ethereum is the city. ETH is its money. Anyone can open a "park", which is a smart contract, and create tickets.
+
+---
+
+### 2. The Three Kinds
+
+| | ETH | Token, such as USDC | NFT |
+| :--- | :--- | :--- | :--- |
+| **What it is** | Ethereum's own coin | A balance inside a contract | A unique item inside a contract |
+| **Who keeps the record** | Ethereum itself | The token's contract | The NFT's contract |
+| **Are all units the same?** | Yes | Yes, any 1 USDC equals another | No, each has its own ID |
+| **Pays Ethereum's network fee?** | Yes | No | No |
+
+**USDC** is a token made to stay close to one US dollar. A company called Circle issues it and holds reserves to back it. A token that aims for a steady price like this is called a **stablecoin**.
+
+---
+
+### 3. A Token Is Just a List
+
+A token contract is mostly a list of who owns how much:
+
+| Address | Balance |
+| :--- | :--- |
+| Esha's address | 500 |
+| Tejas's address | 20 |
+
+When Esha sends 100 USDC to Tejas, no coin flies through the air. Her wallet sends a transaction to the **USDC contract**, saying "move 100 from me to Tejas". The contract checks her balance and updates two rows.
+
+---
+
+### 4. What ERC-20 and NFT Mean
+
+If every token worked differently, each wallet would need special code for each one. So the community agreed on shared rules:
+
+- **ERC-20** is the rulebook for tokens where every unit is the same. It says which buttons the contract must have, such as "check balance" and "transfer".
+- **NFT** stands for *non-fungible token*. "Non-fungible" means each one is unique and cannot be swapped one-for-one. The best-known rulebook for NFTs is **ERC-721**.
+
+Because USDC follows ERC-20, any wallet that knows ERC-20 can show and send it.
+
+<RealityCheck>
+  Anyone can create a token and call it "USDC". The name proves nothing. What identifies a token is its **contract address**. Get that address from the issuer's official website, then compare it on a block explorer.
+</RealityCheck>
+
+<MistakeCallout>
+  **500 USDC, but stuck.** Sakshi has 500 USDC and 0 ETH. She tries to send 10 USDC, and her wallet says "Insufficient funds". She has plenty of money, but a normal wallet pays Ethereum's network fee in ETH, not in USDC. She needs a small amount of ETH first. That fee is called gas, and [it is the next lesson](/learn/track-0/module-5/why-gas-exists).
+</MistakeCallout>
+
+<KeyConfusion>
+  **"If I own an NFT of a picture, is the picture on the blockchain?"**
+
+  Usually not. The contract records that you own item number 42. It often stores only a link to the picture, which lives somewhere else. If that other place goes offline, you still own number 42, but the picture may not load. Owning the NFT also does not automatically give you the copyright.
+</KeyConfusion>
+
+<LessonChallenge id="coins-vs-tokens-sort">
+Sort these into coin, ERC-20 style token, or NFT: (1) loyalty points where every point is equal, (2) a concert ticket with a seat number, (3) the money used to pay Ethereum's network fees. Explain each choice in one sentence.
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Build a Toy Token Ledger"
+  prompt="I am a beginner. Write a small TypeScript program with no blockchain libraries that imitates a token. Keep a list of balances for Atharva, Esha and Tejas. Add a transfer function that rejects amounts above the sender's balance. Then add a second list for unique items, where each ID has exactly one owner. Print both lists before and after a few transfers, and explain each part."
+  watchFor={[
+    "A transfer must change two balances by the same amount. The total must stay the same.",
+    "Try sending more than you have, and try sending a negative amount. Both must be rejected.",
+    "A unique item must never have two owners."
+  ]}
+  deployChecks={[]}
+/>
+
+<LessonQuiz
+  quizId="track-0/module-5/coins-vs-tokens"
+  title="Chapter Check: Coins and Tokens"
+  scope="chapter"
+  trackSlug="track-0"
+  moduleSlug="module-5"
+  lessonSlug="coins-vs-tokens"
+  questions={[
+    {
+      question: "Where is your USDC balance on Ethereum recorded?",
+      options: [
+        "Inside the USDC smart contract",
+        "Inside your wallet app",
+        "In the same place as your ETH balance"
+      ],
+      correctIndex: 0,
+      explanation: "A token is a list of balances kept by its contract. Ethereum itself keeps your ETH balance.",
+      topic: "Tokens"
+    },
+    {
+      question: "Sakshi has 500 USDC and 0 ETH in a normal wallet. Why can't she send her USDC?",
+      options: [
+        "USDC can only be sent in amounts above 1,000",
+        "Her USDC has expired",
+        "She has no ETH to pay the network fee"
+      ],
+      correctIndex: 2,
+      explanation: "Moving a token is still an Ethereum transaction, and a normal wallet pays its fee in ETH.",
+      topic: "Tokens"
+    },
+    {
+      question: "A stranger sends you a token named 'USDC'. How do you check that it is real?",
+      options: [
+        "The name and logo match, so it is real",
+        "Compare its contract address with the one on the issuer's official website",
+        "Ask the stranger"
+      ],
+      correctIndex: 1,
+      explanation: "Anyone can copy a name and a logo. The contract address is what identifies a token.",
+      topic: "Wallet Security"
+    }
+  ]}
+/>

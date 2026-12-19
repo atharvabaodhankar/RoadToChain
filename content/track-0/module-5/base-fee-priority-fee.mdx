@@ -4,9 +4,9 @@ description: "How gas pricing actually works post-London upgrade. Why base fee b
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 5
-moduleName: "Gas & Transactions"
-lesson: 2
+module: 4
+moduleName: "Smart Contracts & Gas"
+lesson: 4
 difficulty: "beginner"
 estimatedMinutes: 12
 tags: ["gas", "economics"]
@@ -19,26 +19,28 @@ heroProjectContribution: "Gas dynamics display panel in the Visual Blockchain Si
 
 # Base Fee + Priority Fee: EIP-1559 Explained
 
+You know that a fee is gas used × gas price. But who decides the gas price?
+
 Before August 2021, sending a transaction on Ethereum felt like participating in a blind auction. You had to guess how much gas to bid. 
 * Bid too low? Your transaction sat pending for hours.
-* Bid too high? You overpaid by hundreds of dollars, and the miner pocketed the difference.
+* Bid too high? You overpaid, and the miner kept the difference.
 
-This changed with the **London Hard Fork** and the introduction of **EIP-1559**. EIP-1559 completely restructured how Ethereum calculates and handles transaction fees, introducing the concept of a **Base Fee** and a **Priority Fee**.
+This changed with an Ethereum upgrade called **London**. It included a proposal named **EIP-1559**. (An EIP is an *Ethereum Improvement Proposal*: a public document that suggests a change to Ethereum.) EIP-1559 split the gas price into two parts: a **base fee** and a **priority fee**.
 
 ---
 
 ### 1. The Anatomy of EIP-1559 Gas Fees
 
-Under EIP-1559, your transaction gas fee is split into two distinct parts:
+Under EIP-1559, the gas price has two parts:
 
 ```
 Total Gas Fee = Gas Units Used × (Base Fee + Priority Fee)
 ```
 
-1. **Base Fee (Burned):** The minimum gas price required to be included in the block. This is calculated dynamically by the protocol based on block congestion. **Crucially, the Base Fee is burned (permanently destroyed), removing ETH from circulation.**
-2. **Priority Fee (Tip to Validator):** An optional tip you pay directly to the validator to prioritize your transaction over others in the mempool.
+1. **Base Fee (Burned):** The minimum gas price needed to get into a block. Ethereum sets it automatically, based on how busy the last block was. **The base fee is burned. That ETH is destroyed forever, and nobody receives it.**
+2. **Priority Fee (Tip to Validator):** A tip to the validator, so they pick your transaction from the mempool sooner.
 
-You also specify a **Max Fee per Gas** — the absolute maximum gas price you are willing to pay. If the actual fee (`Base Fee + Priority Fee`) is lower than your Max Fee, the difference is refunded to your wallet!
+You also specify a **Max Fee per Gas** — the absolute maximum gas price you are willing to pay. If the actual fee (`Base Fee + Priority Fee`) is lower than your max fee, you only pay the lower amount.
 
 ---
 
@@ -46,7 +48,7 @@ You also specify a **Max Fee per Gas** — the absolute maximum gas price you ar
 
 Imagine you want to catch a cab from the airport during rush hour:
 
-* **The Base Fee is the standard meter fare set by the city council.** If the airport is packed with travelers, the council dynamically increases the meter fare (surge pricing) to manage demand. If the airport is empty, the meter fare drops. The taxi company doesn't keep this money; it goes to maintain the city's roads (burned).
+* **The Base Fee is the standard meter fare set by the city council.** If the airport is packed with travelers, the council dynamically increases the meter fare (surge pricing) to manage demand. If the airport is empty, the meter fare drops. The driver doesn't keep this money. Imagine the council shreds it. Nobody gets it.
 
 * **The Priority Fee is the cash tip you wave to the taxi driver.** If there are 100 people waiting and only 5 cabs, you wave a $10 bill (priority fee) to the driver. The driver will pick you up first. The driver keeps this tip.
 
@@ -54,47 +56,60 @@ Imagine you want to catch a cab from the airport during rush hour:
 
 ---
 
-### 3. Technical Explanation: Dynamic Block Sizes & Elastic Fees
+### 3. Technical Explanation: How the Base Fee Moves
 
-EIP-1559 introduced **elastic block sizes** to stabilize gas fees:
-* Ethereum's target block size is **15 million gas units**.
-* However, blocks can expand up to a hard cap of **30 million gas units** during high congestion.
+Each Ethereum block has a maximum amount of gas it can hold. It also has a **target**, which is half of that maximum. After every block, Ethereum compares the gas used with the target:
 
-#### The Pricing Formula
-The protocol adjusts the Base Fee automatically after every block:
-* If a block is **more than 50% full** (gas used > 15M), the Base Fee for the next block is **increased** (up to a maximum +12.5% increment).
-* If a block is **less than 50% full** (gas used < 15M), the Base Fee is **decreased** (up to -12.5%).
-* If the block is exactly 50% full, the Base Fee remains unchanged.
+* **More than half full:** the next base fee goes **up**, by at most 12.5%.
+* **Less than half full:** the next base fee goes **down**, by at most 12.5%.
+* **Exactly half full:** the base fee stays the same.
 
-This creates a predictable pricing mechanism. If there is no sudden spike in demand, the Base Fee changes smoothly, allowing wallets like MetaMask to calculate the exact fee required for inclusion in the next block with 100% accuracy.
+Blocks can go above the target for a short time when many people want to transact. If they stay full, the base fee climbs block after block until some people decide to wait.
 
-<Diagram type="eip-1559-pricing" caption="EIP-1559 dynamically adjusts block sizes. If gas exceeds the 15M target, the Base Fee increases and is burned. The Priority Fee serves as a validator tip." />
+Your wallet can read the current base fee, so it can suggest a sensible price. It still leaves some room in the max fee, because the base fee may rise before your transaction is included.
+
+#### Try the numbers
+
+```
+Gas used:      21,000
+Base fee:      15 gwei   (burned)
+Priority fee:   2 gwei   (tip to the validator)
+Max fee:       30 gwei   (your ceiling)
+
+You pay:  21,000 × (15 + 2) = 357,000 gwei = 0.000357 ETH
+```
+
+You set a ceiling of 30 gwei, but you only pay 17.
+
+<Diagram type="eip-1559-pricing" caption="When a block uses more gas than its target, the next base fee rises. The base fee is burned. The priority fee is a tip to the validator." />
 
 <LessonImage
   src="/images/track-0/eip1559_gas_mechanics_1780493046552.png"
   alt="EIP-1559 gas mechanics — base fee burn, priority fee, and elastic block size"
-  caption="EIP-1559 splits gas into a burned base fee (protocol-controlled, deflationary) and a priority fee tip (validator incentive). Block sizes flex between 15M and 30M gas to absorb demand spikes."
+  caption="Ethereum sets the base fee and burns it. The priority fee is a tip to the validator. The 15M and 30M block sizes are the original 2021 numbers. Ethereum has raised them since, but the rule is the same."
 />
 
 ---
 
-<LessonChallenge>
-  If Block A is 100% full (30 million gas used), what is the maximum percentage increase in the Base Fee for Block B? If block demand suddenly falls to zero, how many blocks will it take to drop the Base Fee back to its minimum?
+<LessonChallenge id="base-fee-priority-fee-blocks">
+  The base fee is 10 gwei, and Block A is completely full. What is the highest base fee Block B can have? If Block B is also full, what about Block C?
 </LessonChallenge>
 
 ---
 
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  In the Visual Blockchain Simulator, we build an EIP-1559 gas price simulator. You will write the javascript logic that expands block capacities and burns base fees dynamically as transaction volume changes, illustrating the deflationary mechanics of Ethereum.
+  In the Visual Blockchain Simulator, we build an EIP-1559 gas price simulator. As more transactions arrive, blocks fill up, the base fee rises, and the burned ETH adds up.
 </HeroProject>
 
 <AIAgentPlaybook
-  title="Build an EIP-1559 Fee Estimator with AI"
-  prompt="Write a 25-line TypeScript script using viem that fetches the latest block's baseFeePerGas and estimateFeesPerGas(), then logs maxFeePerGas, maxPriorityFeePerGas, and the exact formula (baseFee + priorityFee) * gasUsed."
+  title="Simulate the Base Fee Going Up and Down"
+  prompt="I am a beginner. Write a small TypeScript program with no blockchain libraries that simulates the Ethereum base fee. Start at 10 gwei. I give a list of how full each block is, from 0% to 100%. A block at 50% keeps the fee the same, 100% raises it by 12.5%, 0% lowers it by 12.5%, and values in between change it in proportion. Print the base fee after each block and explain the formula."
   watchFor={[
-    "Remember that baseFee is burned by the protocol, while priorityFee goes to the validator.",
-    "Use formatGwei / formatEther from viem instead of manual 1e9/1e18 division."
+    "A 100% full block must move 10 gwei to 11.25 gwei, not to 22.5.",
+    "A 75% full block should raise the fee by half of the maximum, which is 6.25%.",
+    "The fee never changes by more than 12.5% in one block."
   ]}
+  deployChecks={[]}
 />
 
 <LessonQuiz
@@ -113,18 +128,29 @@ This creates a predictable pricing mechanism. If there is no sudden spike in dem
         "It is refunded to the sender"
       ],
       correctIndex: 1,
-      explanation: "The protocol burns the Base Fee and gives the Priority Fee (tip) to the validator.",
+      explanation: "Ethereum burns the base fee. The priority fee goes to the validator.",
       topic: "Gas & Fee Estimation"
     },
     {
-      question: "If your maxFeePerGas is 30 gwei, but (baseFee + priorityFee) is only 18 gwei, what do you pay?",
+      question: "Your max fee is 30 gwei, but base fee + priority fee is only 18 gwei. What do you pay per unit of gas?",
       options: [
         "30 gwei",
-        "18 gwei—the unused 12 gwei difference stays in your wallet",
+        "18 gwei, and the other 12 gwei stays in your wallet",
         "48 gwei"
       ],
       correctIndex: 1,
-      explanation: "maxFeePerGas is a ceiling, not a flat charge. You only pay the actual block baseFee + your priority tip.",
+      explanation: "The max fee is a ceiling. You only pay the real base fee plus your tip.",
+      topic: "Gas & Fee Estimation"
+    },
+    {
+      question: "The last block was almost empty. What happens to the base fee in the next block?",
+      options: [
+        "It goes down, by at most 12.5%",
+        "It doubles",
+        "It goes to zero"
+      ],
+      correctIndex: 0,
+      explanation: "A block that is less than half full lowers the next base fee, but never by more than 12.5% at a time.",
       topic: "Gas & Fee Estimation"
     }
   ]}

@@ -1,12 +1,12 @@
 ---
 title: "Why gas exists and how it's calculated"
-description: "EVM opcodes cost computation. Base fee + priority fee. EIP-1559 explained."
+description: "Every step a smart contract runs has a price. Gas stops endless programs and pays for the work."
 track: 0
 trackName: "Blockchain Foundations"
 trackColor: "#7c3aed"
-module: 5
-moduleName: "Gas & Transactions"
-lesson: 1
+module: 4
+moduleName: "Smart Contracts & Gas"
+lesson: 3
 difficulty: "beginner"
 estimatedMinutes: 12
 tags: ["gas", "EVM", "transactions"]
@@ -21,15 +21,15 @@ heroProjectContribution: "Gas simulation component for the Visual Blockchain Sim
 
 The first time I had a transaction fail with an "out of gas" error, I was furious. I didn't understand why I had to pay for something that *failed*. It felt like a scam.
 
-Then I understood the math, and it changed everything.
+Then I understood what the fee actually pays for, and it changed everything.
 
 ---
 
-### 1. The Problem: Preventing Infinite Loops on a Shared Computer
+### 1. The Problem: One Endless Program Could Freeze Everyone
 
-The Ethereum Virtual Machine (EVM) is a shared computer. When you call a smart contract function, *every single validator node on the network* executes that code to verify the result. Thousands of machines, all running your code.
+You know that a smart contract runs in the EVM, and that validators all run the same code to check the result. That is thousands of machines, all running your code.
 
-Now imagine someone deploys this Solidity contract:
+Now imagine someone deploys a contract with this function. Read `while(true)` as "keep repeating forever":
 
 ```solidity
 function infiniteLoop() public {
@@ -39,88 +39,75 @@ function infiniteLoop() public {
 }
 ```
 
-If there were no cost mechanism, anyone could call this function and freeze every validator node in the world indefinitely. The entire blockchain would halt.
+If running code were free, anyone could call this function and keep every validator busy forever. The whole blockchain would stop.
 
-**Gas is the solution.** Every EVM computation costs gas. If you run out of gas, the EVM stops executing immediately. Validators can only be attacked by someone willing to pay for every single computational step.
+**Gas is the solution.** Gas is a unit that measures work, like kilometres measure distance. Every step the EVM runs uses some gas, and you pay for it. When your gas runs out, the EVM stops. An attacker has to pay for every single step.
 
 ---
 
 ### 2. Layman Explanation: The Taxi Meter
 
-Think of the EVM like a taxi. When you get in the cab, the meter starts ticking. Every mile (or fraction of a mile) costs money. 
+Think of the EVM like a taxi. When you get in, the meter starts ticking. Every kilometre costs money.
 
-- The **gas limit** is like telling the taxi driver "I'll pay for at most 50 miles worth of fare." If the journey is only 20 miles, you only pay for 20.
-- The **gas price** is the cost per mile — and it fluctuates based on how many other people need taxis right now (network demand).
+- **Gas used** is the distance you travelled.
+- The **gas limit** is like telling the driver "I'll pay for at most 50 km." If the journey is only 20 km, you only pay for 20.
+- The **gas price** is the cost per kilometre. It goes up and down with how many other people need taxis right now. It is usually written in gwei.
 - **Gas fee = Gas Used × Gas Price**
 
-The key insight: **if the taxi breaks down 30 miles in (your transaction fails), you still pay for those 30 miles.** The driver's time (validator's computation) was still consumed.
+The key insight: **if you reach a closed road after 30 km (your transaction fails), you still pay for those 30 km.** The driver still did the work.
 
 ---
 
-### 3. Technical Explanation: EVM Opcode Pricing
+### 3. Technical Explanation: Every Step Has a Price
 
-Every EVM instruction has an explicit gas cost defined in the Ethereum Yellow Paper. These are not arbitrary:
+Before a contract goes on the blockchain, its code is turned into tiny instructions the EVM understands. These are called **opcodes**. "Add two numbers" is one opcode. "Save this value" is another.
+
+Each opcode has a gas cost set by Ethereum's rules:
 
 <GasCostVisualizer />
 
 <LessonImage
   src="/images/track-0/why_gas_exists_1780493034018.png"
   alt="Why gas exists — EVM opcode pricing and the infinite loop prevention mechanism"
-  caption="Gas is the metering system that prevents infinite loops and DoS attacks on the shared EVM computer. Every opcode has a fixed cost; if you run out of gas, execution halts immediately."
+  caption="Gas is the metering system that stops endless programs from freezing the shared EVM. Every opcode has a cost set by the rules; if you run out of gas, execution halts immediately."
 />
 
-| Opcode | Gas Cost | Why |
+| Opcode | Gas cost | What it does |
 |--------|----------|-----|
-| `ADD` | 3 gas | Simple arithmetic — extremely cheap |
-| `KECCAK256` | 30 + 6/word | Hash function — CPU intensive |
-| `SLOAD` | 2,100 gas | Reading on-chain storage — slow disk I/O |
-| `SSTORE` | 20,000 gas | Writing to permanent storage — very expensive |
-| `CALL` | 2,600+ gas | External function call — network overhead |
+| `ADD` | 3 | Adds two numbers. Very cheap. |
+| `KECCAK256` | 30, plus 6 for every 32 bytes | Makes a hash. |
+| `SLOAD` | 2,100 the first time | Reads a saved value from the blockchain. |
+| `SSTORE` | About 20,000 for a new value | Saves a value permanently. Very expensive. |
 
-**EIP-1559: The Post-London Gas Model**
-
-After the London hardfork, gas pricing changed dramatically:
-
-```
-Total Gas Fee = (baseFee + priorityFee) × gasUsed
-```
-
-- **`baseFee`**: Set by the protocol per block based on demand. **Burned** (permanently removed from supply). Goes up when blocks are greater than 50% full, drops when blocks are less than 50% full.
-- **`priorityFee`** (tip): Goes to the validator as their reward for including your transaction. This is how you "jump the queue" when the mempool is congested.
-
-```typescript
-// Example transaction with EIP-1559 pricing:
-const tx = {
-  maxFeePerGas: ethers.parseUnits("20", "gwei"),       // max you'll pay total
-  maxPriorityFeePerGas: ethers.parseUnits("2", "gwei"), // tip to validator
-  gasLimit: 200000n,                                     // max units of computation
-};
-// Actual fee paid = (baseFee + priorityFee) × gasUsed
-// If baseFee = 15 gwei and gasUsed = 120,000:
-// = (15 + 2) × 120,000 = 2,040,000 gwei = 0.00204 ETH
-```
+You don't need to remember these numbers. Remember the pattern: **calculating is cheap, saving is expensive.** Every node has to keep what you save.
 
 ---
 
-### 4. Real-World Usage: Gas Optimization in Production
+### 4. Work Out a Real Fee
 
-In production contracts, gas optimization is often more important than code elegance. Key patterns:
+The simplest transaction, sending ETH to a person, uses **21,000 gas**. Say the gas price is 10 gwei:
 
-1. **Prefer `calldata` over `memory` for function parameters** (saves ~3x gas per byte)
-2. **Pack struct fields to fill 32-byte slots** (e.g., `uint128 + uint128` in one slot instead of two separate `uint256`)
-3. **Emit events instead of storing data** (events are 8x cheaper than storage)
-4. **Batch operations** using multicall patterns to amortize base transaction overhead
+```
+Fee = Gas Used × Gas Price
+    = 21,000 × 10 gwei
+    = 210,000 gwei
+    = 0.00021 ETH
+```
+
+Calling a contract costs more, because code has to run. Moving a token often uses roughly 50,000 gas. A complicated contract call can use several hundred thousand.
+
+The same action can be cheap at a quiet hour and expensive at a busy one. The gas used stays about the same, but the gas price moves. [The next lesson](/learn/track-0/module-5/base-fee-priority-fee) explains who sets that price.
 
 ---
 
 <RealityCheck>
-  On Polygon Mainnet, gas fees are typically fractions of a penny. But on Ethereum Mainnet during peak usage, a simple swap can cost $20–$100. And here is a mistake that trips up almost every beginner: <strong>even if you are sending an ERC-20 token like USDC, gas is still paid in the native token (ETH on Ethereum/Base, POL on Polygon).</strong> Having 500 USDC with 0 ETH in your wallet will fail with "Insufficient funds for gas."
+  Gas is not a separate coin. You cannot buy or hold it. It is only a measure of work, and on Ethereum you pay for it in ETH. That is why someone with 500 USDC and 0 ETH cannot send anything from a normal wallet.
 </RealityCheck>
 
 ---
 
 <MistakeCallout>
-  Hardcoded a gas limit of 21,000 for a contract interaction. 21,000 is the fixed gas cost for simple ETH transfers, not contract calls. Contract calls execute EVM code and need 100,000–500,000+ gas depending on complexity. The transaction reverted every time with an "intrinsic gas too low" error. Let ethers.js or viem estimate gas automatically — never hardcode gas limits for contract calls.
+  I once set a fixed gas limit of 21,000 for a contract call. That number only covers sending plain ETH. A contract call also has to run code, so my transactions never worked. Wallets and tools can estimate the right limit for you. Let them, instead of typing a fixed number.
 </MistakeCallout>
 
 ---
@@ -128,28 +115,30 @@ In production contracts, gas optimization is often more important than code eleg
 <KeyConfusion>
   **"If my transaction fails, why do I still pay gas?"** 
 
-  Because validators still executed your code. The EVM ran your function, hit a revert condition (like a failed require() check), and halted. That computation happened. It consumed real CPU cycles on thousands of machines. The gas compensates validators for that work, even if the state changes were rolled back.
+  Because validators still ran your code up to the point where it failed. The changes are undone, but the work was done. We look at this properly in [Why you pay gas even when the transaction fails](/learn/track-0/module-5/failed-transaction-gas).
 </KeyConfusion>
 
 ---
 
-<LessonChallenge>
-  Look up any recent Ethereum transaction on Etherscan. Find the "Gas Used by Transaction" and "Gas Limit" fields. Calculate: (Gas Used / Gas Limit × 100) to see what percentage of the gas limit was actually consumed. Why might a developer set the limit much higher than what's needed?
+<LessonChallenge id="why-gas-exists-limit">
+  Look up any recent Ethereum transaction on Etherscan. Open the extra details and find the gas limit and the gas used. Calculate: (Gas Used / Gas Limit × 100) to see what percentage of the gas limit was actually consumed. Why might a developer set the limit much higher than what's needed?
 </LessonChallenge>
 
 ---
 
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  The Visual Blockchain Simulator includes a real-time gas meter widget. As you build and "submit" simulated transactions in the browser, the meter animates to show gas consumption for different operation types. This lesson's opcode table maps directly to the meter's display logic.
+  The Visual Blockchain Simulator includes a real-time gas meter widget. As you build and "submit" simulated transactions in the browser, the meter animates to show gas consumption for different operation types. The opcode table in this lesson drives what the meter shows.
 </HeroProject>
 
 <AIAgentPlaybook
-  title="Estimate Gas Before Sending Any Transaction"
-  prompt="Write a TypeScript helper using viem's publicClient.estimateContractGas() + getGasPrice() that prints the estimated gas units and ETH cost before submitting a write transaction, and aborts if gas exceeds a safety threshold."
+  title="Build a Toy Gas Meter"
+  prompt="I am a beginner. Write a small TypeScript program with no blockchain libraries that imitates a gas meter. Use these costs: ADD = 3, READ = 2100, SAVE = 20000. Take a list of steps and a gas limit. Run the steps one by one, add up the gas, and stop with 'out of gas' if the next step would go over the limit. Then print the fee in ETH for a gas price I give in gwei. Explain each part."
   watchFor={[
-    "Never let your AI agent hardcode gasLimit: 21000 for smart contract calls.",
-    "Always use estimateGas / simulateContract first so reverting calls are caught for free before spending gas."
+    "The meter must check the limit before each step, not after all of them.",
+    "Check the fee by hand: 21,000 gas at 10 gwei is 0.00021 ETH.",
+    "Run the same steps at two gas prices. The gas used must stay the same and only the fee should change."
   ]}
+  deployChecks={[]}
 />
 
 <LessonQuiz
@@ -163,23 +152,34 @@ In production contracts, gas optimization is often more important than code eleg
     {
       question: "Why does Ethereum charge gas for every EVM opcode?",
       options: [
-        "To prevent infinite loops and Denial-of-Service spam across thousands of validator nodes",
+        "To stop endless programs and spam from freezing the validators",
         "To pay MetaMask's hosting bill",
         "Because JavaScript is slow"
       ],
       correctIndex: 0,
-      explanation: "Gas meters every CPU and storage step so attackers cannot freeze the global EVM with infinite loops.",
+      explanation: "Every step costs something, so nobody can keep the whole network busy for free.",
       topic: "Gas & Fee Estimation"
     },
     {
-      question: "Which Solidity operation is far more expensive in gas?",
+      question: "Which of these uses far more gas than the others?",
       options: [
-        "Adding two numbers (ADD)",
-        "Writing a new value to permanent contract storage (SSTORE)",
-        "Reading calldata"
+        "Adding two numbers",
+        "Saving a new value permanently on the blockchain",
+        "Comparing two numbers"
       ],
       correctIndex: 1,
-      explanation: "SSTORE writes permanently to every full node's disk (~20,000 gas), whereas ADD costs 3 gas.",
+      explanation: "Every node has to keep a saved value, so saving costs about 20,000 gas. Adding costs 3.",
+      topic: "Gas & Fee Estimation"
+    },
+    {
+      question: "A transaction uses 50,000 gas at a gas price of 10 gwei. What is the fee?",
+      options: [
+        "50,000 ETH",
+        "10 gwei",
+        "500,000 gwei, which is 0.0005 ETH"
+      ],
+      correctIndex: 2,
+      explanation: "Fee = gas used × gas price. 50,000 × 10 gwei = 500,000 gwei, and 1 ETH is 1,000,000,000 gwei.",
       topic: "Gas & Fee Estimation"
     }
   ]}
