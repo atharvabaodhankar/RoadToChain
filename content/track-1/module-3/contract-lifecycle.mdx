@@ -6,9 +6,9 @@ trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
 module: 3
 moduleName: "Deployment & Blockchain State"
-lesson: 5
+lesson: 4
 difficulty: "intermediate"
-estimatedMinutes: 8
+estimatedMinutes: 10
 tags: ["lifecycle", "compilation", "state"]
 hasDiagram: true
 hasMistake: false
@@ -19,95 +19,164 @@ heroProjectContribution: "Core process path understanding required for building 
 
 # Contract Lifecycle: From Local File to Global State
 
-When I first hit deploy, I pictured my `.sol` file being uploaded to a cloud server. In reality, a smart contract's lifecycle is closer to a **rocket launch**: you assemble it on the ground, fire the booster once, and once it enters orbit, it is frozen in place.
+When I first hit deploy, I pictured my `.sol` file being uploaded to a cloud server. That picture is comfortable, and it hides the important part: on a server, you can always upload a fixed version over the old one.
+
+A contract is closer to a **rocket launch**. On the ground, you can change anything, as often as you like. Then you press the button once. After that, you can send it signals, but you can't climb up and swap a part.
+
+You have seen the pieces of this in the last three lessons. Here they are in order, with the question that really matters at each stage: *what can I still fix?*
 
 ---
 
-### 1. The 5-Stage Lifecycle
+### 1. Five Stages
 
-```
-[1. Write .sol] -> [2. Compile ABI + Bytecode] -> [3. Sign Deploy Tx (to: null)]
-       -> [4. Constructor Runs Once] -> [5. Runtime Bytecode Frozen at Address]
-```
+| Stage | What happens | What you can still fix |
+| :--- | :--- | :--- |
+| **1. Write** | You and your AI tool write the `.sol` file | Everything, for free |
+| **2. Compile and test** | The compiler makes the bytecode and the ABI. Your tests run. | Everything, for free |
+| **3. Deploy** | Your wallet signs a transaction with an empty `to`. The constructor runs once. | Nothing in this copy. You can only deploy another one. |
+| **4. Live** | Every node stores the code. Anyone can call it. | Only what your own functions allow |
+| **5. Retired** | People move to a newer contract | The old one stays there, and can still be called |
 
 <LessonImage
   src="/images/track-1/contract_lifecycle_1780577331131.png"
-  alt="Smart Contract Lifecycle — Compile to Deploy to Execute"
-  caption="A smart contract progresses from local Solidity code, through compilation to bytecode, mempool propagation, constructor instantiation, to permanent, passive runtime storage."
+  alt="Write, compile, deploy, replicate, execute"
+  caption="From a text file to code that every node stores. Going back to the left always means a new contract at a new address."
 />
 
-| Stage | Form | Cost |
-| :--- | :--- | :--- |
-| **1. Development** | `.sol` source text | Free |
-| **2. Compilation** | Bytecode + JSON ABI | Free (local) |
-| **3. Mempool** | Signed `to: null` tx | Free until mined |
-| **4. Constructor** | Sandbox `initCode` run | Highest gas |
-| **5. Runtime** | Passive bytecode on-chain | Zero when idle |
+Two things in that table surprise people.
+
+**"Live" doesn't mean frozen.** The *code* is fixed, but the *values* can change, through the functions you wrote. If `ClubFee` has `setFee`, the fee can change forever. If you forgot to write `setFee`, it never can. So what you can fix later is something you decide in stage 1.
+
+**"Retired" doesn't mean gone.** Nobody switches an old contract off for you. If it has a bug and still holds money, it is still a target.
 
 <RealityCheck>
-  Once runtime bytecode is stored at an address, **zero bytes can be edited**. If your constructor sets a wrong registry address or your code has a bug, you have to deploy a brand-new contract (unless you intentionally used an upgradeable proxy).
+  There is one planned way around the frozen code. Some teams build a contract in two parts, so that the part holding the rules can be swapped for a new one later. These are called [upgradeable contracts](/learn/track-6/module-3/contract-upgrades-uups). They let you fix bugs, and they also mean that somebody has the power to change the rules. You don't need them yet.
 </RealityCheck>
 
-<MistakeCallout>
-  **The Uninitialized Constructor Trap:** Always validate constructor arguments (like `require(_treasury != address(0))`). Deploying with a zero address or wrong token address wastes deployment gas and forces a redeploy.
-</MistakeCallout>
+---
+
+### 2. The Moment Before Launch
+
+Since stage 3 is the one you can't take back, real teams practise it. They deploy to a testnet first, with the same script and the same kind of values, and then use the contract there like a normal user would.
+
+What are they looking for? Mostly constructor mistakes. A wrong value there is easy to miss, because the deployment itself **succeeds**.
+
+---
+
+### 3. Find the Mistake in the AI's Version
+
+Sakshi asks an AI tool for a contract that collects donations and sends them to a treasury address. It compiles and deploys without an error. People start to donate. What happens when someone calls `sendToTreasury`?
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract DonationBox {
+    address public treasury;
+
+    constructor(address _treasury) {
+        treasury = treasury;
+    }
+
+    function donate() external payable {}
+
+    function sendToTreasury() external {
+        (bool ok, ) = treasury.call{value: address(this).balance}("");
+        require(ok, "Transfer failed");
+    }
+}
+```
+
+**The donations go to the empty address, and they are gone.** Look at the constructor: `treasury = treasury;`. It copies the empty value onto itself. The address Sakshi typed in is `_treasury`, with an underscore, and nothing ever uses it.
+
+Why doesn't `require(ok)` save the day? Because sending ETH to `0x000...000` *works*. It is a valid address that nobody has the key to.
+
+And after launch? There is no `setTreasury`, so nothing can be repaired. Three small things would have caught it on the ground:
+
+1. A guard in the constructor, *after* the value is saved: `require(treasury != address(0), "Invalid treasury");`
+2. The compiler's warning about an unused parameter.
+3. Reading `treasury` back on a testnet before anyone donates.
+
+<LessonChallenge id="contract-lifecycle-launch-list">
+  Write your own launch checklist for `DonationBox`: at least three things to check before you deploy to mainnet, and two to check in the first minute after. For each one, say which mistake it would catch.
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Build a Pre-Deploy CI Checklist With Your AI Agent"
-  prompt="Create a GitHub Actions workflow (`.github/workflows/ci.yml`) for this Foundry project that runs `forge fmt --check`, `forge build`, and `forge test -vvv` on every push. Never put deployment private keys in CI unless explicitly gated behind manual approval."
+  title="Build a Pre-Launch Check with AI"
+  prompt="Create a GitHub Actions workflow for this Foundry project that runs forge fmt --check, forge build and forge test on every push. It must never deploy, and must not need a private key. Then read my contract: [paste contract]. For each constructor value, tell me what breaks if it is wrong, whether it can be changed after deployment, and which function changes it. Finish with a short checklist for deploying to a testnet first."
   watchFor={[
-    "Ensure constructor zero-address checks (`if (_arg == address(0)) revert`) exist before deploying.",
-    "Verify the CI workflow does NOT auto-deploy to mainnet on push."
+    "A workflow that deploys by itself, or that asks for a private key.",
+    "Constructor values that are never checked, or parameters that are never used.",
+    "A value that may need to change one day, with no function to change it. And the opposite: one that should be fixed, but can be changed."
   ]}
   deployChecks={[
-    "Run `forge test` and `forge build --sizes` locally before any testnet broadcast.",
-    "Save deployed addresses and constructor args in `deployments/` so frontends never lose track."
+    "Read every compiler warning. Aim for none before you deploy.",
+    "Deploy to a testnet with the same script, then read every public value back on the block explorer.",
+    "Write down the address, the network and the constructor values in your project, so that you can find them again."
   ]}
 />
 
-<LessonChallenge>
-  Why is constructor code *not* stored in the final runtime bytecode at the contract's address? (Hint: check the difference between Creation Code / `initCode` and Runtime Code.)
-</LessonChallenge>
-
 <LessonQuiz
-  quizId="track-1/module-3/contract-lifecycle"
-  title="Module 3 Mastery Check: Deployment & EVM"
+  quizId="track-1/module-3"
+  title="Module 3 Check: Deployment & the EVM"
   scope="module"
   trackSlug="track-1"
   moduleSlug="module-3"
   lessonSlug="contract-lifecycle"
   questions={[
     {
-      question: "When nobody is calling your deployed smart contract, how much CPU/gas does it consume to stay alive?",
+      question: "Nobody has called your contract for a year. What does it cost to keep it there?",
       options: [
-        "A monthly ETH rent fee",
-        "Zero—idle contracts are passive bytecode sitting in state",
-        "100 gas per block"
+        "A monthly fee in ETH",
+        "Nothing, because the code is stored but not running",
+        "A little gas in every block"
       ],
       correctIndex: 1,
-      explanation: "Smart contracts are completely passive when idle; users pay gas only when they send a transaction calling a function.",
+      explanation: "A contract is not a server. It costs gas to deploy it and to call it, and nothing to leave it alone.",
       topic: "Contract Lifecycle"
     },
     {
-      question: "Sakshi's constructor accidentally sets `treasury = address(0)` on mainnet. Can she edit the deployed contract's bytecode to fix it?",
+      question: "Sakshi's constructor saved the wrong treasury address on mainnet, and no function can change it. What can Sakshi do?",
       options: [
-        "No—runtime bytecode is immutable; she must deploy a new contract",
-        "Yes, by re-running `forge build`",
-        "Yes, if she asks Etherscan support"
+        "Deploy a corrected contract at a new address and tell people to use that one",
+        "Edit the file and run forge build again",
+        "Ask Etherscan to correct it"
       ],
       correctIndex: 0,
-      explanation: "Deployed bytecode cannot be modified. Always validate constructor inputs and test on testnet first.",
+      explanation: "The deployed code cannot be edited, and the value can only change through a function that exists. Building again only changes the local file.",
       topic: "Contract Lifecycle"
     },
     {
-      question: "What should every Foundry CI pipeline run before anyone deploys a contract?",
+      question: "An app calls setFee(uint8), but the contract has setFee(uint256). What happens?",
       options: [
-        "`forge fmt --check`, `forge build`, and `forge test`",
-        "`forge script --broadcast` straight to mainnet",
-        "Only `npm run lint`"
+        "It works, because the names match",
+        "Solidity converts the number",
+        "The selector is different, so the contract does not recognise the call"
+      ],
+      correctIndex: 2,
+      explanation: "The selector comes from the name and the types together. Use the ABI from the compiler, not one written by hand.",
+      topic: "ABI & Selectors"
+    },
+    {
+      question: "Which change saves the most gas?",
+      options: [
+        "Replacing one multiplication with an addition",
+        "Writing a state variable once after a loop, instead of on every lap",
+        "Using shorter variable names"
+      ],
+      correctIndex: 1,
+      explanation: "Storage is the expensive part. Names do not exist in the bytecode, and maths costs only a few gas.",
+      topic: "EVM Stack & Memory"
+    },
+    {
+      question: "An AI-written contract deploys to a testnet without any error. What should you do next?",
+      options: [
+        "Read its public values back and use it like a real user would",
+        "Deploy it to mainnet straight away",
+        "Delete the tests, since it works"
       ],
       correctIndex: 0,
-      explanation: "Formatting, compilation, and full test execution catch bugs before any gas or mainnet state is touched.",
+      explanation: "A deployment succeeds even when a constructor value is wrong. Reading the values back is how you find out.",
       topic: "Prompting & AI Setup"
     }
   ]}

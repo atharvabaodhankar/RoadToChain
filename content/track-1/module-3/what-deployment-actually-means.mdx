@@ -9,7 +9,7 @@ module: 3
 moduleName: "Deployment & Blockchain State"
 lesson: 1
 difficulty: "intermediate"
-estimatedMinutes: 10
+estimatedMinutes: 12
 tags: ["bytecode", "deployment", "diagram"]
 hasDiagram: true
 hasMistake: true
@@ -20,67 +20,109 @@ heroProjectContribution: "Prerequisite for understanding smart contract upgrades
 
 # What Deployment Actually Means: Validator Execution
 
-When I first hit "Deploy" in Remix, I expected a Vercel-style server dashboard—CPU graphs, RAM usage, a running process. Instead, I got a 66-character transaction hash and a hex address.
+When I first hit **Deploy** in Remix, I expected something like a Vercel dashboard: CPU graphs, RAM usage, a running process. Instead I got a 66-character transaction hash and an address.
 
-I kept wondering: *Who pays for the idle CPU when nobody is calling my contract?* The answer is **nobody**—because a deployed contract is not a running server. It is passive bytecode sitting at an address until a user's transaction wakes it up.
+I kept wondering: *who pays for the CPU while nobody is calling my contract?* The answer is **nobody**, because nothing is running. A deployed contract isn't a server. It is code lying still at an address, like a book on a shelf. It does something only when somebody sends a transaction and opens it.
+
+So if nothing is started, what does "deploying" actually do?
 
 ---
 
-### 1. The Deployment Pipeline
+### 1. Posting a Letter with No Address
+
+Deploying is a transaction, like the ones you opened in Track 0. Two fields make it special:
+
+- **`to` is empty.** There is no contract to call yet. An empty `to` tells the network: "create a new one".
+- **`data` holds your compiled contract**, plus any values the constructor needs.
+
+Here is the whole trip:
 
 ```
-Write Solidity (.sol)
-      ↓
-Compile to ABI + Creation Bytecode
-      ↓
-Send Transaction (to: null)
-      ↓
-Validators Run Constructor Once
-      ↓
-Runtime Bytecode Saved at Contract Address
+Your Solidity file
+   ->  the compiler turns it into bytecode
+   ->  your wallet signs a transaction with an empty "to"
+   ->  a validator runs the constructor, once
+   ->  the finished bytecode is saved at a brand new address
 ```
+
+The compiler also produces a second file, the **ABI**, which lists the contract's functions so that apps know how to call them. That is the [next lesson](/learn/track-1/module-3/abi-as-translator).
 
 <LessonImage
   src="/images/track-1/contract_deployment_address_1780577375672.png"
-  alt="What Deployment Actually Means — Validator Replication"
-  caption="Deploying a smart contract executes its creation bytecode once in a sandbox, then replicates the final runtime bytecode across all node validators under a deterministic address."
+  alt="A Solidity file is compiled, sent in a transaction with no recipient, and run by every validator"
+  caption="The deployment transaction has no recipient. Each validator runs the constructor for itself, and they all arrive at the same contract address."
 />
 
 <RealityCheck>
-  **The Disappearing Constructor:** Your constructor runs **once** during deployment in a temporary sandbox, sets initial state, and is peeled away. Only the remaining **runtime bytecode** is stored at the contract address.
+  **The constructor disappears.** It runs once, sets the first values, and is not part of the code that gets saved. That is why nobody can call it again later to make themselves the owner.
 </RealityCheck>
+
+Deploying costs more gas than most calls, because every byte of the finished code has to be stored: 200 gas per byte, on top of running the constructor. After that, sitting on the shelf costs nothing.
 
 ---
 
-### 2. How the Contract Address Is Calculated
+### 2. Where Does the Address Come From?
 
-- **`CREATE` (Default):** `Hash(deployerAddress, deployerNonce)[12:]`. Your 4th transaction always produces a predictable address—unless you send an extra transfer on one chain and your nonces drift!
-- **`CREATE2` (Deterministic Multi-Chain):** `Hash(0xFF, deployerAddress, salt, Hash(bytecode))[12:]`. Uses a custom `salt` instead of nonce, so you get the exact same address across Ethereum, Base, and Arbitrum.
+Nobody hands out addresses, so how does your contract get one? It is calculated. There are two recipes:
+
+- **`CREATE`, the normal one:** hash the deployer's address together with the deployer's nonce, and keep the last 20 bytes.
+- **`CREATE2`, the predictable one:** leave out the nonce. Hash the deployer's address, a number you choose (called a **salt**) and the contract's bytecode.
+
+Why would anyone need the second? Teams like to have the *same* address on every network, so that users learn only one. With `CREATE`, that works only if your nonce is the same everywhere.
 
 <MistakeCallout>
-  **The Nonce Drift Trap:** I once tried deploying to the same address on two networks using `CREATE`, sent one stray transaction in between, and ended up with mismatched addresses. Use `CREATE2` whenever you need identical multi-chain addresses.
+  **Nonce drift.** I once tried to deploy to the same address on two networks using `CREATE`. I sent one stray transaction in between, the nonces no longer matched, and I ended up with two different addresses. If you need matching addresses, use `CREATE2`.
 </MistakeCallout>
 
-<RealityCheck>
-  Most production contracts rarely use direct immutable deployments—teams use proxy patterns for upgrades. Once your runtime bytecode is written to the global ledger state, you cannot modify a single variable type or patch a logic bug without deploying a new address.
-</RealityCheck>
+---
+
+### 3. Find the Mistake in the AI's Version
+
+Sakshi wants that matching address, so the AI tool suggests `CREATE2`. Your wallet can't run `CREATE2` directly. A small helper contract, called a **factory**, does it for you. The contract itself looks like ones you have read many times. What goes wrong?
+
+```solidity
+// Deployed through a CREATE2 factory, so the address
+// is the same on every network.
+contract ClubFund {
+    address public owner;
+
+    constructor() {
+        owner = msg.sender;
+    }
+}
+```
+
+Ask the question from the very first lesson: *who is calling right now?* Sakshi calls the factory, and **the factory** calls the constructor. So `msg.sender` is the factory, and the factory becomes the owner. It has no button for using that power. The fund has an owner, and no human can ever act as it.
+
+The fix is to say who the owner is instead of guessing:
+
+```solidity
+constructor(address initialOwner) {
+    require(initialOwner != address(0), "Invalid owner");
+    owner = initialOwner;
+}
+```
+
+The line `owner = msg.sender` was never wrong in itself. It was right for one way of deploying and wrong for another. That is why **how** a contract is deployed belongs in your review, next to the code.
+
+<LessonChallenge id="what-deployment-actually-means-open-the-tx">
+  Deploy a small contract to Sepolia from Remix, using test ETH from a faucet. Open the transaction on Etherscan. What does it show where the recipient normally goes, and how long is the input data compared with a simple ETH transfer?
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Deploy Deterministically With Your AI Agent"
-  prompt="Write a Foundry deploy script (`script/Deploy.s.sol`) using `vm.startBroadcast()` and `CREATE2` (with a fixed `bytes32` salt) so this contract deploys to the exact same address on any EVM testnet. Log the predicted address before broadcasting."
+  title="Write a Deploy Script with AI"
+  prompt="Write a Foundry script, script/Deploy.s.sol, that deploys this contract to Sepolia: [paste contract]. Use vm.startBroadcast() with no arguments, so that the key comes from an encrypted Foundry keystore through the --account option and never appears in the code. Pass the owner's address into the constructor and refuse the zero address. After deploying, read owner back and stop if it is not the address I gave. Give me the command for a dry run first, and the real one second. Explain each line of the script."
   watchFor={[
-    "Make sure the AI reads the private key via `vm.envUint('PRIVATE_KEY')`—never hardcoded in the script.",
-    "Verify constructor arguments match across chains if you want identical `CREATE2` addresses."
+    "A private key in the script, in the command, or in a file that could be committed to Git.",
+    "owner = msg.sender in a contract that is deployed through a factory or CREATE2.",
+    "A command that already includes --broadcast when you asked for a dry run."
   ]}
   deployChecks={[
-    "Dry-run first with `forge script script/Deploy.s.sol --rpc-url $RPC_URL` before adding `--broadcast`.",
-    "Pass `--verify` to publish source code on the block explorer automatically."
+    "Run forge script without --broadcast first. It simulates the deployment and sends nothing.",
+    "Check the network name and chain ID before you add --broadcast.",
+    "After deploying, read owner on the block explorer. It must be an address that you control."
   ]}
 />
-
-<LessonChallenge>
-  Deploy any simple contract on Sepolia using Remix, open the transaction on Etherscan, and verify that the `To` field says `[Contract Creation]` rather than a recipient address.
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-3/what-deployment-actually-means"
@@ -91,36 +133,47 @@ Runtime Bytecode Saved at Contract Address
   lessonSlug="what-deployment-actually-means"
   questions={[
     {
-      question: "How does an Ethereum validator know a transaction is deploying a new contract instead of transferring ETH?",
+      question: "How does the network know that a transaction creates a new contract?",
       options: [
-        "The transaction's `to` field is empty (`null`)",
-        "The `value` field is set to 0",
-        "The sender puts `DEPLOY` in the gas limit"
+        "Its 'to' field is empty",
+        "Its value is 0",
+        "The sender writes DEPLOY in the gas limit"
       ],
       correctIndex: 0,
-      explanation: "A `to: null` transaction tells the EVM to execute the `data` payload as creation bytecode and store the returned runtime bytecode.",
+      explanation: "With no recipient, the EVM runs the data as code and saves the result at a new address.",
       topic: "Deployment Mechanics"
     },
     {
-      question: "Why does `CREATE2` beat standard `CREATE` when deploying to multiple chains?",
+      question: "Why would a team choose CREATE2 over CREATE?",
       options: [
         "It skips the constructor",
-        "It derives the address from a `salt` and bytecode hash instead of your wallet nonce, preventing nonce-drift mismatches",
-        "It makes deployment gas free"
+        "It makes deployment free",
+        "The address does not depend on a nonce, so it can be the same on several networks"
       ],
-      correctIndex: 1,
-      explanation: "With `CREATE2`, an accidental transaction on one chain won't shift your deployed contract address.",
+      correctIndex: 2,
+      explanation: "CREATE uses the nonce, and one extra transaction changes it. CREATE2 uses a salt you choose and the contract's bytecode.",
       topic: "CREATE vs CREATE2"
     },
     {
-      question: "Before running `forge script ... --broadcast` with an AI-generated deploy script, what should you check?",
+      question: "A constructor says owner = msg.sender, and the contract is deployed through a factory contract. Who is the owner?",
       options: [
-        "That the private key is loaded from `.env` (`vm.envUint`) and you ran a dry-run without `--broadcast` first",
-        "That your `.env` file is committed to Git",
-        "That `to` is set to your own wallet address"
+        "The person who pressed Deploy",
+        "The factory contract",
+        "Nobody, because the constructor is skipped"
+      ],
+      correctIndex: 1,
+      explanation: "msg.sender is the direct caller, and the factory is what calls the constructor. Pass the owner's address in as a value instead.",
+      topic: "Deployment Mechanics"
+    },
+    {
+      question: "An AI tool gives you a deploy script. What should you do before adding --broadcast?",
+      options: [
+        "Check that no private key is in the code, and do a dry run first",
+        "Paste your private key into the script so that it works",
+        "Commit your .env file so that the script can find it"
       ],
       correctIndex: 0,
-      explanation: "Dry-running catches constructor or RPC errors before spending gas, and keeping keys in `.env` prevents leaks.",
+      explanation: "A dry run catches mistakes before any gas is spent, and a key that never enters the code cannot leak from it.",
       topic: "Prompting & AI Setup"
     }
   ]}

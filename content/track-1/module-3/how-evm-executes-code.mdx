@@ -6,9 +6,9 @@ trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
 module: 3
 moduleName: "Deployment & Blockchain State"
-lesson: 4
+lesson: 3
 difficulty: "intermediate"
-estimatedMinutes: 10
+estimatedMinutes: 15
 tags: ["EVM", "bytecode", "execution"]
 hasDiagram: true
 hasMistake: false
@@ -19,59 +19,105 @@ heroProjectContribution: "Core internal knowledge required for low-level assembl
 
 # How the EVM Executes Code: The Virtual Stack Machine
 
-The first time I hit `CompilerError: Stack too deep`, I stared at my screen in disbelief. My function only had a dozen local variables, and my laptop had 32 GB of RAM!
+The first time I hit `CompilerError: Stack too deep`, I stared at my screen in disbelief. My function had about a dozen local variables, and my laptop had 32 GB of RAM! How could anything be too deep?
 
-Then I learned the truth: the **Ethereum Virtual Machine (EVM)** is not a normal CPU. It is a **256-bit stack machine** with strict, tiny limits built so thousands of nodes can run the exact same math deterministically.
+My laptop had nothing to do with it. Solidity code runs on the **EVM**, the small "computer inside the computer" that every node carries. That computer is tiny on purpose: thousands of very different machines must be able to run it and get exactly the same answer.
+
+You won't write code at this level. But three things only make sense once you have looked inside: that error, why some lines cost thousands of times more than others, and why a gas saving suggested by AI can be real or a trap.
 
 ---
 
-### 1. Three Separate Regions Inside the EVM
+### 1. A Cook with a Pile of Plates
 
-- **The Stack:** A Last-In-First-Out (LIFO) stack of 32-byte words (max depth 1024). The catch: opcodes can only reach the **top 16 slots**—exceeding that triggers `Stack too deep`.
-- **Memory:** Temporary linear byte-array wiped after the call. Cheap for small data, but **scales quadratically** in gas if you allocate huge arrays.
-- **Storage:** Permanent 32-byte key-value slots on node SSDs. Most expensive (`SSTORE` up to 20,000 gas).
+Imagine a cook in a very small kitchen.
+
+- **The stack is a pile of plates on the counter.** The cook puts a plate on top, or takes one off the top. All the maths happens here. It is fast and very cheap, but the cook can only reach the **top 16 or so plates**.
+- **Memory is the worktop.** There is more room, but it gets wiped when the order is done. This is the `memory` you already know.
+- **Storage is the basement store room.** Everything there is still there tomorrow, but each trip downstairs is slow and expensive. These are the 32-byte storage slots.
+
+Now my error makes sense. The local variables and parameters I was using all sat in that pile of plates. The one I needed was too far down to reach.
 
 <LessonImage
   src="/images/track-1/evm_stack_machine_1780577344086.png"
-  alt="How the EVM Executes Code — The Stack Machine"
-  caption="The EVM executes bytecode opcodes using a LIFO Stack for computations, volatile Memory for temporary arrays, and persistent Storage slots for state variables."
+  alt="Calldata goes into the EVM, which uses a stack, memory and storage while a gas meter counts down"
+  caption="The EVM takes the call's input, works on the stack, uses memory for scratch work and storage for permanent values. Every step makes the gas meter tick."
 />
 
+---
+
+### 2. Watching One Line Run
+
+You met opcodes in Track 0: the tiny instructions that each have a gas price. Let's follow this line from the `Counter` contract, when `count` is 7:
+
+```solidity
+count = count + 1;
+```
+
+It becomes something close to this. The top of the pile is on the left, and `count` lives in slot 0:
+
+```
+PUSH 1     put 1 on the pile            [1]
+PUSH 0     put the slot number on top   [0, 1]
+SLOAD      fetch what is in slot 0      [7, 1]
+ADD        add the top two              [8]
+PUSH 0     put the slot number on top   [0, 8]
+SSTORE     save 8 into slot 0           []
+```
+
+Six small steps. Now look at what they cost. Each `PUSH` and the `ADD` cost 2 or 3 gas. The first `SLOAD` of a slot costs 2,100. `SSTORE` costs thousands, and around 20,000 when the slot was empty before. **The maths is nearly free. The trips to the basement are the bill.**
+
+That gives you a quick way to judge any function: ignore the sums, and count how often it reads and writes state variables.
+
 <RealityCheck>
-  Because EVM memory gas scales quadratically, allocating a huge `new uint256[](10000)` in memory can cost more than writing to storage. Keep memory allocations small.
+  Memory is cheap, but not endlessly. The price per slot climbs as you use more of it. A list of 10,000 numbers in memory costs over 200,000 gas before you have done anything with it. Keep in-memory lists small.
 </RealityCheck>
 
 ---
 
-### 2. Opcodes & Slot Packing
+### 3. Find the Mistake in the AI's Version
 
-Solidity compiles down to single-byte **opcodes** (`PUSH1`, `ADD`, `MSTORE`, `SSTORE`). For example, `3 + 5` runs as:
+Radhika has a loop that updates the state variable `total` on every lap, which means a trip to the basement each time. The AI tool offers a faster version: carry the running sum on the counter. Great idea. The gas report looks wonderful. What's wrong?
+
+```solidity
+uint256 public total;
+
+function addScores(uint256[] calldata points) external {
+    uint256 sum = total;
+    for (uint256 i = 0; i < points.length; i++) {
+        sum += points[i];
+    }
+}
 ```
-PUSH1 0x03  -> Stack: [3]
-PUSH1 0x05  -> Stack: [5, 3]
-ADD         -> Stack: [8]   (3 gas)
+
+**It never goes back down to the basement.** `sum` is a local variable. The loop adds everything up correctly, the function ends, and the answer is wiped with the rest of the counter. One line is missing at the end:
+
+```solidity
+total = sum;
 ```
+
+With that line, the idea is right: one read and one write, however long the list is. Without it, the function is cheap because it *does nothing*. **When an optimisation looks too good, check that the work still gets done.**
 
 <MistakeCallout>
-  **Fixing `Stack too deep`:** Don't disable optimizer settings blindly. Group related parameters into a `struct`, extract a helper function, or scope temporary variables inside `{ ... }` blocks.
+  **Fixing "Stack too deep".** Ask for fewer plates, not a taller cook. Group related values into a struct in memory, or move part of the work into an `internal` helper function. AI tools often suggest the compiler setting `via_ir` instead. It can help, but it changes how your whole contract is compiled and makes compiling slower, so don't let it be the first answer.
 </MistakeCallout>
 
+<LessonChallenge id="how-evm-executes-code-count-the-trips">
+  Go back to `join()` in the `MemberRegistry` contract from the arrays and mappings lesson. How many times does it read or write storage? Remember that adding to an array also updates its length. Which of those trips would disappear if you dropped the array?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Resolve Stack-Too-Deep & Gas Spikes With AI"
-  prompt="This Solidity function is hitting `Stack too deep` (or high gas). Refactor it by grouping parameters into a `struct` or extracting an internal helper function—do NOT just turn on `--via-ir` without explaining the trade-off. Keep behavior identical and re-run `forge test`."
+  title="Optimise Gas with AI Without Breaking Anything"
+  prompt="Here is a Solidity function: [paste function]. First list every read and write of a state variable, and say how many times each one runs. Then suggest changes that remove storage trips, and nothing else. For each change, explain in one sentence why the result is still the same. If the compiler says 'Stack too deep', fix it with a struct in memory or an internal helper, and do not turn on via_ir unless you explain the trade-off. Keep every guard and every event."
   watchFor={[
-    "Check that the AI didn't split state-changing logic across external calls (which changes `msg.sender` or security boundaries)—use `internal` helpers or structs.",
-    "Verify all existing unit tests still pass with identical return values."
+    "A local copy of a state variable that is changed and never written back.",
+    "A require or emit line that disappeared to save gas.",
+    "Helper functions marked public or external. They should be internal, or anyone can call them."
   ]}
   deployChecks={[
-    "Run `forge build` without errors and `forge test --gas-report` to verify gas didn't regress.",
-    "If enabling `via_ir = true` in `foundry.toml`, test compile times and verify explorer support."
+    "Run the tests you already had on the new version, before adding any new ones.",
+    "Compare forge test --gas-report before and after. If the saving is huge, read the saved values back and make sure they still change."
   ]}
 />
-
-<LessonChallenge>
-  Check `evm.codes` and compare the gas cost of `MLOAD` (3 gas) vs `SLOAD` (100–2100 gas) vs `SSTORE` (up to 20,000 gas). Notice why minimizing storage writes is the #1 Solidity optimization.
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-3/how-evm-executes-code"
@@ -82,37 +128,37 @@ ADD         -> Stack: [8]   (3 gas)
   lessonSlug="how-evm-executes-code"
   questions={[
     {
-      question: "Why does the EVM throw `Stack too deep` even when your laptop has 32 GB of RAM?",
+      question: "Why can you get 'Stack too deep' on a laptop with 32 GB of RAM?",
       options: [
-        "The EVM stack only lets opcodes reach the top 16 slots at once",
-        "Solidity only allows 16 lines per file",
-        "RAM is disabled during smart contract execution"
+        "The EVM can only reach about the top 16 values on its stack, whatever computer it runs on",
+        "Solidity allows only 16 lines per function",
+        "The laptop's RAM is switched off while contracts run"
       ],
       correctIndex: 0,
-      explanation: "The EVM is a virtual stack machine where `DUP` and `SWAP` opcodes can only access the top 16 stack items.",
+      explanation: "The limit belongs to the EVM, not to your machine. Fewer values in use at once is the cure.",
       topic: "EVM Stack & Memory"
     },
     {
-      question: "What is the cleanest way to ask your AI agent to fix a `Stack too deep` error?",
+      question: "Which of these makes a function expensive?",
       options: [
-        "Ask it to delete half the function logic",
-        "Ask it to group parameters into a `struct` or extract an `internal` helper function",
-        "Ask it to move local variables into permanent `storage`"
+        "Adding ten numbers together",
+        "Writing to three new storage slots",
+        "Comparing two addresses"
       ],
       correctIndex: 1,
-      explanation: "Structs and internal helper functions reduce active stack slots cleanly without burning storage gas.",
+      explanation: "Maths and comparisons cost a few gas each. Filling a new storage slot costs roughly 20,000.",
+      topic: "EVM Stack & Memory"
+    },
+    {
+      question: "An AI tool's optimised function uses almost no gas, and its tests only check that it does not revert. What should you suspect?",
+      options: [
+        "Nothing, lower gas is always better",
+        "That the gas report is broken",
+        "That it works on a local copy and never saves the result"
+      ],
+      correctIndex: 2,
+      explanation: "Saving is the expensive part. If the cost almost vanished, check that the state variable is still written.",
       topic: "Prompting & AI Setup"
-    },
-    {
-      question: "Which EVM region has quadratic gas scaling if you allocate huge arrays?",
-      options: [
-        "The Stack",
-        "Memory",
-        "Calldata"
-      ],
-      correctIndex: 1,
-      explanation: "EVM memory expansion costs grow quadratically to prevent a single transaction from exhausting validator RAM.",
-      topic: "EVM Stack & Memory"
     }
   ]}
 />
