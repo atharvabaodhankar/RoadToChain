@@ -6,9 +6,9 @@ trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
 module: 1
 moduleName: "Solidity Fundamentals"
-lesson: 3
+lesson: 5
 difficulty: "beginner"
-estimatedMinutes: 10
+estimatedMinutes: 12
 tags: ["arrays", "mappings", "iteration"]
 hasDiagram: true
 hasMistake: true
@@ -17,86 +17,119 @@ realProjectSource: ""
 heroProjectContribution: "Core data structures required to prevent out-of-gas lookup bugs in database registries."
 ---
 
-# Arrays and Mappings: Locker Rooms and Checklists
+# Arrays and Mappings: The Checklist and the Locker Wall
 
-In my early Solidity contracts, I treated `address[]` arrays like a Postgres table. To check if a user was whitelisted, I wrote a `for` loop:
+In my early Solidity contracts, I treated arrays like a Postgres table. To check whether someone was on the allowed list, I simply searched the list:
 
 ```solidity
-// ❌ HIGH-RISK ANTI-PATTERN: Gas grows with every new user!
-for (uint256 i = 0; i < authorizedUsers.length; i++) {
-    if (authorizedUsers[i] == msg.sender) return true;
+for (uint256 i = 0; i < members.length; i++) {
+    if (members[i] == msg.sender) return true;
 }
 ```
 
-It worked fine with 5 test wallets. Then I realized: if 5,000 users register, that loop hits the block gas limit and **permanently bricks the contract**.
+This is a `for` loop, and it reads much like JavaScript: start at 0, keep going while `i` is smaller than the length of the list, and add one each time. If the entry matches the caller, answer `true`.
+
+It worked fine with my 5 test wallets. So what's wrong with it? Every step reads one saved entry, and each read costs roughly 2,100 gas. With 5 members you don't notice. With 5,000 members, one check costs over **10 million gas**. Ethereum limits how much gas one transaction may use, so as the list keeps growing, there comes a day when the check can't finish at all. From then on, every transaction that depends on it fails.
 
 ---
 
-### 1. The Checklist vs. The Locker Wall
+### 1. Two Ways to Keep a List
 
-- **Arrays (The Clipboard Checklist):** Preserves order and knows its `.length`, but searching it means reading line-by-line—**O(N)** cost.
-- **Mappings (The Locker Wall):** Hashes the key (`msg.sender`) directly to a unique storage slot. Whether you have 5 users or 5 million, checking `isAuthorized[msg.sender]` takes **O(1)** constant time.
+**An array is a clipboard checklist.** It keeps things in order, and it knows how many there are (`.length`). But to find one name, you start at the top and read down. Twice as many names, twice the work. Programmers write this as **O(N)**.
+
+**A mapping is a wall of lockers.** Each address has its own locker. You don't search, you walk straight to yours and look inside. Five lockers or five million, it is the same walk. That is called **O(1)**: the cost doesn't grow.
+
+```solidity
+mapping(address => bool) public isMember;
+```
+
+Read the arrow as "leads to": *an address leads to a yes or no*. `isMember[msg.sender]` means "open the caller's locker".
+
+How does it find the locker without searching? It hashes the address to work out which storage slot to look in. Same address, same slot, every time.
 
 <LessonImage
   src="/images/track-1/arrays_vs_mappings_1780577155868.png"
-  alt="Arrays vs Mappings — O(N) vs O(1) Lookup"
-  caption="Arrays preserve index order but require expensive linear searches, while mappings use direct slot hashing to deliver instant constant-time lookups."
+  alt="Searching an array one entry at a time, compared with going straight to a mapping entry"
+  caption="To find Carol in an array, you check one entry after another until you reach Carol. With a mapping, you go straight to the right entry."
 />
 
-<RealityCheck>
-  Mappings have **O(1) lookup complexity**, but they have no `.length` and cannot be looped over. If you need both instant checks *and* a count of users, pair a `mapping` with an `address[]` array—and never loop over that array inside a state-changing transaction.
-</RealityCheck>
+So why not always use mappings? They have one strange habit. **A mapping doesn't know who is in it.** There is no length and no list of keys. And if you open a locker nobody has ever used, you don't get an error. You get the empty value: `false`, `0`, or the zero address.
+
+| | Array | Mapping |
+| :--- | :--- | :--- |
+| **Find one entry** | Search through it, O(N) | Go straight there, O(1) |
+| **Count the entries** | Yes, `.length` | No |
+| **Go through all of them** | Yes | No |
+| **An entry that was never set** | The call reverts | You get the empty value |
 
 ---
 
-### 2. The Hybrid Pattern That Scales
+### 2. Using Both Together
+
+Often you want quick checks *and* a list that your website can show. So you keep both:
 
 ```solidity
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.20;
+pragma solidity ^0.8.20;
 
-contract AccessControlRegistry {
-    address[] public userList;                  // Ordered list for counting / off-chain reads
-    mapping(address => bool) public isAuthorized; // O(1) instant lookup
+contract MemberRegistry {
+    address[] public memberList;
+    mapping(address => bool) public isMember;
 
-    function registerUser() public {
-        require(!isAuthorized[msg.sender], "Already registered");
-        isAuthorized[msg.sender] = true;
-        userList.push(msg.sender);
+    function join() external {
+        require(!isMember[msg.sender], "Already a member");
+        isMember[msg.sender] = true;
+        memberList.push(msg.sender);
     }
 
-    function getUserCount() public view returns (uint256) {
-        return userList.length;
+    function memberCount() external view returns (uint256) {
+        return memberList.length;
     }
 }
 ```
 
+The `!` means "not", so the first line says: the caller must *not* be a member already. The contract makes its decisions with the mapping. The array is there for reading from outside.
+
 <MistakeCallout>
-  **The Unbounded Loop Trap:** Never loop over a user-growable array inside a write function. An attacker can spam dummy entries until your loop exceeds the block gas limit, locking everyone out. This is the exact bug I hit in [How I Broke My First Voting System](/learn/track-1/module-4/how-i-broke-my-first-voting-system).
+  **The endless list trap.** Never loop over a list that strangers can add to, inside a function that changes something. Anyone can keep joining from new addresses until the loop costs too much and the function stops working for everybody. ChainElect, my first voting app, has a loop like this in the function that resets an election. You can see what such a loop costs in [How I broke my first voting system](/learn/track-1/module-4/how-i-broke-my-first-voting-system).
 </MistakeCallout>
 
-| Feature | Dynamic Array (`type[]`) | Mapping (`mapping(key => val)`) |
-| :--- | :--- | :--- |
-| **Lookup Cost** | O(N) linear scan | **O(1) instant** |
-| **Can Loop / Iterate?** | **Yes** | No |
-| **Has `.length`?** | **Yes** | No |
+---
+
+### 3. Find the Mistake in the AI's Version
+
+Radhika asks an AI tool to let members of `MemberRegistry` leave. It adds this:
+
+```solidity
+function leave() external {
+    require(isMember[msg.sender], "Not a member");
+    isMember[msg.sender] = false;
+}
+```
+
+It looks right. It even has a guard. Now play it through: Manas joins, leaves, and joins again. What does `memberCount()` say?
+
+**It says 2, for one person.** `leave` updates the mapping but forgets the array, so the old entry stays and `join` adds a second one. When the same fact is saved in two places, **every function has to update both**.
+
+The simplest fix is to ask what the array is for. If you only need a count, replace it with a number, `uint256 public memberCount`, that goes up in `join` and down in `leave`.
+
+<LessonChallenge id="arrays-and-mappings-double-join">
+  Look at `join()` in `MemberRegistry`. What would go wrong if the `require` line were missing and Manas called it three times? Say what the mapping would show, and what the array would show.
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Eliminate Unbounded Loops With Your AI Agent"
-  prompt="Refactor this Solidity registry to replace any `for` loops over user arrays with an O(1) `mapping(address => bool)`. If we still need to count or paginate users off-chain, keep an append-only array or emit an event—never iterate over it in a write function. Add a Foundry fuzz test with 500 users."
+  title="Get Rid of Growing Loops with AI"
+  prompt="Review this Solidity contract: [paste contract]. List every loop. For each one, say what it loops over, who can make that list longer, and what happens when it has 10,000 entries. Replace membership searches with a mapping(address => bool). If we need a count, use a number that goes up and down. Where the same fact is stored twice, show me every function that must update both. Add Foundry tests for join, leave, then join again."
   watchFor={[
-    "Ensure the AI didn't leave a hidden `for` loop inside `withdraw()`, `vote()`, or `isMember()`.",
-    "Check that duplicate registrations are blocked with `require(!isRegistered[msg.sender])` before pushing to any array."
+    "A loop hidden in a helper function that a write function calls.",
+    "A mapping and an array that can disagree after someone leaves.",
+    "Code that treats 0 or false from a mapping as proof that the entry was set."
   ]}
   deployChecks={[
-    "Run `forge test --gas-report` and verify registration gas stays flat regardless of user count.",
-    "Verify off-chain pagination or event indexing is used instead of returning huge arrays in one call."
+    "Run forge test --gas-report with 1 member and then with 500. The gas for join should stay about the same.",
+    "Test join, leave, join again, and check that the count is 1."
   ]}
 />
-
-<LessonChallenge>
-  Look at `AccessControlRegistry` above: why does `registerUser()` check `isAuthorized[msg.sender]` before calling `userList.push(msg.sender)`? What would break if that `require` were missing?
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-1/arrays-and-mappings"
@@ -107,36 +140,36 @@ contract AccessControlRegistry {
   lessonSlug="arrays-and-mappings"
   questions={[
     {
-      question: "Why is looping through an `address[]` array to check membership dangerous in production?",
+      question: "A contract loops through an address array to check membership, and anyone can join. What is the danger?",
       options: [
-        "Solidity does not support `for` loops",
-        "As the array grows, gas cost scales linearly until transactions hit the block gas limit and revert",
-        "Arrays automatically delete elements after 100 entries"
+        "Solidity does not support for loops",
+        "Each new member makes the check cost more, until it needs more gas than a transaction can use",
+        "Arrays delete old entries after a while"
       ],
       correctIndex: 1,
-      explanation: "Unbounded loops create a Denial-of-Service vector: once the array is large enough, every call runs out of gas.",
+      explanation: "The cost grows with the list. Once it passes the gas limit, every transaction that runs the loop fails.",
       topic: "Arrays vs Mappings"
     },
     {
-      question: "What is the lookup cost of `mapping(address => bool)` when you have 1,000,000 users?",
+      question: "You read isMember for an address that has never joined. What do you get?",
       options: [
-        "O(1) constant time—same gas as 1 user",
-        "O(N) linear time",
-        "O(log N) binary search"
+        "false, the empty value",
+        "An error saying the key does not exist",
+        "The last member's value"
       ],
       correctIndex: 0,
-      explanation: "Mappings compute a Keccak256 hash of the key to jump straight to the storage slot in O(1) time.",
+      explanation: "A mapping has no idea which keys were set. Anything never written gives back the empty value for its type.",
       topic: "Arrays vs Mappings"
     },
     {
-      question: "When asking Cursor or Claude Code to track both membership and total user count, what pattern should you request?",
+      question: "You need fast membership checks and a member count, and members can leave. What should you ask your AI tool for?",
       options: [
-        "Use only an array and loop over it for every check",
-        "Pair a `mapping(address => bool)` for O(1) checks with an array or counter for total count",
-        "Use `mapping.length` directly"
+        "One array, searched on every check",
+        "mapping.length",
+        "A mapping for the checks, plus a counter that join raises and leave lowers"
       ],
-      correctIndex: 1,
-      explanation: "Mappings don't have `.length`, so pairing a mapping with a counter or append-only array gives you O(1) checks plus a count.",
+      correctIndex: 2,
+      explanation: "Mappings have no length. A separate counter works, as long as every function that changes the mapping changes the counter too.",
       topic: "Prompting & AI Setup"
     }
   ]}

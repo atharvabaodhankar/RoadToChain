@@ -6,9 +6,9 @@ trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
 module: 1
 moduleName: "Solidity Fundamentals"
-lesson: 5
+lesson: 7
 difficulty: "beginner"
-estimatedMinutes: 9
+estimatedMinutes: 11
 tags: ["events", "logs", "indexing"]
 hasDiagram: true
 hasMistake: false
@@ -19,117 +19,168 @@ heroProjectContribution: "Core logging primitive required for tracking real-time
 
 # Events Explained: The Public Megaphone
 
-When I built my first Web3 dashboard, I wanted to show a user's payment history. My Web2 instinct screamed: *"Just store an array of all payment receipts in the contract and read them!"*
+When I built my first Web3 dashboard, I wanted to show a user's payment history. My Web2 instinct was immediate: *store every receipt in an array in the contract, then read the array.*
 
-Then I saw the gas bill. Blockchain nodes are built to track **current state**, not serve SQL history queries. That is why **Events** exist.
+Then I saw the gas bill. And think about who needed those receipts. The contract never looked at them. I was paying storage prices for something only my web page wanted.
+
+So where does history go, if not in storage? Solidity has a separate, much cheaper place for it: **events**.
 
 ---
 
-### 1. The Vault vs. The Megaphone
+### 1. The Vault and the Megaphone
 
-- **State Storage (The Vault):** Carving a number onto the vault door—permanent and readable by other contracts, but costs up to 20,000 gas per write.
-- **Events (The Megaphone):** Shouting *"Atharva just donated 1 ETH!"* into the lobby. It costs ~375 gas, and off-chain indexers (your frontend, The Graph, Alchemy) write it down for instant searching.
-- **The Catch:** Smart contracts cannot read their own past events—only off-chain apps can.
+**Storage is a vault.** What you put in stays, the contract can use it later, and each new slot costs roughly 20,000 gas.
+
+**An event is a megaphone.** The contract shouts *"Atharva just donated 1 ETH!"* and carries on. Nodes write the shout into the transaction's record, in a part called the **logs**. Your website can read those logs later. A small event like that costs between one and two thousand gas.
+
+There is one catch, and it decides everything: **a contract cannot hear its own megaphone.** It can never read back an event, not even one it sent a moment ago. Only apps outside the blockchain can.
+
+So ask one question about each piece of data: *does a rule in the contract need this later?* If yes, use storage. If only people and websites need it, use an event.
 
 <LessonImage
   src="/images/track-1/events_vs_storage_1780577203417.png"
-  alt="Events vs Storage — What Gets Indexed Where"
-  caption="Writing to storage changes the EVM state but is highly expensive; emitting events logs parameters to cheaper, indexable off-chain receipts that contracts cannot read."
+  alt="Writing to storage compared with emitting an event"
+  caption="Storage can be read by contracts and is expensive. Events go into the transaction's logs, which only outside apps can read. The exact saving depends on how much data you log."
 />
-
-<RealityCheck>
-  Emitting an event (`LOG` opcode) costs ~375 gas + 8 gas/byte—up to **50x–100x cheaper** than writing to storage (`SSTORE`). Use state variables only for data the contract itself needs to enforce rules; use events for everything your UI needs to display.
-</RealityCheck>
 
 ---
 
-### 2. Indexed Topics vs. Log Data
+### 2. Reading an Event
 
 ```solidity
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.20;
+pragma solidity ^0.8.20;
 
 contract DonationRegistry {
-    // Up to 3 parameters can be `indexed` for fast off-chain filtering
-    event DonationReceived(
-        address indexed donor,
-        uint256 amount,
-        uint256 indexed timestamp
-    );
+    event DonationReceived(address indexed donor, uint256 amount);
 
     uint256 public totalDonations;
 
-    function donate() public payable {
-        require(msg.value > 0, "Must send value");
+    function donate() external payable {
+        require(msg.value > 0, "Send some ETH");
         totalDonations += msg.value;
-        emit DonationReceived(msg.sender, msg.value, block.timestamp);
+        emit DonationReceived(msg.sender, msg.value);
     }
 }
 ```
 
-- **`indexed` parameters (Topics):** Searchable by wallet address or ID in frontends and indexers (max 3 per event).
-- **Non-indexed parameters:** Cheaper and stored in the log's `data` blob, great for amounts or timestamps you only display after filtering.
+There are several new words here:
 
-<MistakeCallout>
-  **The Silent Storage Trap:** Never push historical receipts, logs, or activity feeds into on-chain arrays just to render a UI table. Emit events and let your frontend or indexer query them.
-</MistakeCallout>
+- `event DonationReceived(...)` describes the announcement: its name and what it contains.
+- `emit` sends it. Without an `emit` line, nothing is announced.
+- `payable` means this function may receive ETH. Without it, a call that carries ETH reverts.
+- `msg.value` is how much ETH came with the call, counted in wei.
+- `+=` means "add to what is already there".
+
+And `indexed`? It puts that field in the searchable part of the log, so an app can ask for "all donations from this address" without reading every log. You can mark up to three fields. Use it for things people search by, such as an address or an ID. An amount is rarely worth it, because an index only finds exact matches. Nobody searches for donations of exactly 0.0371 ETH.
+
+This contract has no way to take the money out yet, so keep it in Remix. Deciding *who* may withdraw is what the next module is about.
+
+<RealityCheck>
+  Your web page can ask a node for logs directly, but searching years of history that way is slow. Bigger apps use an [indexer](/learn/track-2/module-5/why-blockchain-needs-indexers): a service that listens to the megaphone and keeps its own searchable notes. You will need one later, not today.
+</RealityCheck>
+
+---
+
+### 3. Find the Mistakes in the AI's Version
+
+Tejas asks an AI tool for the same contract. The page must show each donor their own donations. This compiles, and the total is always right. Find **two** mistakes.
+
+```solidity
+event DonationReceived(address donor, uint256 indexed amount);
+
+function donate() external payable {
+    require(msg.value > 0, "Send some ETH");
+    totalDonations += msg.value;
+    emit DonationReceived(msg.sender, totalDonations);
+}
+```
+
+**Mistake 1: the wrong number is announced.** The event sends `totalDonations` instead of `msg.value`. Give 1 ETH after others have given 9, and the page says you donated 10. Both are `uint256`, so the compiler has no reason to complain.
+
+**Mistake 2: the wrong field is indexed.** The page searches by donor, but only the amount is searchable.
+
+Why do these slip through? The contract keeps its own books perfectly. The only thing that's wrong is **what it tells the world**, and nobody looks at that until the page shows nonsense.
+
+<LessonChallenge id="events-explained-nft-history">
+  An NFT marketplace shows every bid and sale a token has ever had. Which of that information must the contract keep in storage, and which can be an event? Use the question from section 1 for each piece.
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Add Clean Event Logging With Your AI Agent"
-  prompt="Audit this Solidity contract and add `event` declarations + `emit` statements for every state-changing function. Mark key lookup fields (like `user`, `proposalId`) as `indexed` (max 3 per event), and remove any storage arrays that only exist for UI history. Add a Foundry `vm.expectEmit` test."
+  title="Add Events with AI, and Check What They Say"
+  prompt="Here is my Solidity contract: [paste contract]. For every function that changes something, suggest one event. In a table, show the event name, its fields, which fields are indexed, and which question on my web page each indexed field answers. Use at most three indexed fields. Then add the events and emit lines without changing any other behaviour. Point out any array that is only used for showing history. Add a Foundry test for each event using vm.expectEmit, with exact values."
   watchFor={[
-    "Check that the AI did NOT exceed 3 `indexed` parameters per event (Solidity compiler error).",
-    "Ensure events are emitted *after* state updates, not skipped on early returns."
+    "An emit line that sends a total, an old value or the wrong address. It still compiles.",
+    "A state variable deleted because 'the event has it', when a require line still needs it.",
+    "Secrets or personal details in an event. Logs are public, and you cannot take them back."
   ]}
   deployChecks={[
-    "Run `forge test` with `vm.expectEmit` to verify event signatures and indexed topics.",
-    "Test your frontend event listener or viem `getLogs` query on a local Anvil node or testnet."
+    "Run forge test. vm.expectEmit checks that the event and its values match what you expect.",
+    "Call the function twice in Remix with different amounts, open the logs in the bottom panel, and read the values yourself."
   ]}
 />
 
-<LessonChallenge>
-  How does an NFT marketplace show a token's full bid and sale history without burning massive gas? Does the contract store an array of every past bid, or does it emit events?
-</LessonChallenge>
-
 <LessonQuiz
-  quizId="track-1/module-1/events-explained"
-  title="Module 1 Mastery Check: Solidity Fundamentals"
+  quizId="track-1/module-1"
+  title="Module 1 Check: Solidity Fundamentals"
   scope="module"
   trackSlug="track-1"
   moduleSlug="module-1"
   lessonSlug="events-explained"
   questions={[
     {
-      question: "Can a Solidity smart contract read an `event` it emitted in a previous transaction?",
+      question: "Can a contract read an event it emitted in an earlier transaction?",
       options: [
-        "Yes, using `getLogs()` inside Solidity",
-        "No—events are strictly for off-chain apps and indexers; contracts cannot read them",
-        "Only if the event parameters are marked `indexed`"
+        "Yes, as long as the field is indexed",
+        "No, only apps outside the blockchain can read events",
+        "Yes, but only the owner can ask"
       ],
       correctIndex: 1,
-      explanation: "Events live in transaction receipts off-chain from the EVM's perspective. If a contract needs a value later, it must be in `storage`.",
+      explanation: "Events go into the logs, which contracts cannot read. If a rule needs the value later, save it in storage.",
       topic: "Events & Logs"
     },
     {
-      question: "Esha asks Cursor to add 4 `indexed` parameters to a Solidity event. What happens?",
+      question: "Esha asks an AI tool for an event with 4 indexed fields. What happens?",
       options: [
-        "It compiles and makes queries 4x faster",
-        "The Solidity compiler rejects it—non-anonymous events allow at most 3 `indexed` parameters",
-        "It automatically converts the 4th parameter into a storage variable"
-      ],
-      correctIndex: 1,
-      explanation: "EVM logs support up to 4 topics total, and topic 0 is the event signature hash, leaving at most 3 `indexed` parameters.",
-      topic: "Events & Logs"
-    },
-    {
-      question: "Which Foundry cheatcode should you ask your AI agent to use when testing that a function emits the right event?",
-      options: [
-        "`vm.expectEmit`",
-        "`vm.store`",
-        "`console.log`"
+        "The compiler refuses it, because a normal event can have at most 3",
+        "It compiles, and searches become faster",
+        "The fourth field is saved in storage instead"
       ],
       correctIndex: 0,
-      explanation: "`vm.expectEmit` lets Foundry assert both the event signature and its indexed/data arguments.",
+      explanation: "A log has four searchable places. The first is used to identify the event itself, which leaves three for your fields.",
+      topic: "Events & Logs"
+    },
+    {
+      question: "A function loads 'User memory u = users[id]', changes u.name and ends. What is saved?",
+      options: [
+        "The new name",
+        "Nothing, because only a temporary copy was changed",
+        "Both the old and the new name"
+      ],
+      correctIndex: 1,
+      explanation: "memory is a photocopy. Use a storage pointer to change the saved record.",
+      topic: "Data Locations"
+    },
+    {
+      question: "You need to check whether a caller has already voted, and there may be a million voters. What should the contract use?",
+      options: [
+        "An array of voters, searched with a loop",
+        "An event for each voter, read back by the contract",
+        "A mapping from address to bool"
+      ],
+      correctIndex: 2,
+      explanation: "A mapping goes straight to the caller's entry and costs the same for one voter or a million.",
+      topic: "Arrays vs Mappings"
+    },
+    {
+      question: "An AI tool adds an emit line to your function and everything compiles. What should you still check?",
+      options: [
+        "That each value in the emit line is the right one, not just the right type",
+        "Nothing, the compiler checks the values",
+        "That every field is indexed"
+      ],
+      correctIndex: 0,
+      explanation: "The compiler only checks types. Sending the total instead of this donation compiles and quietly misleads every app that listens.",
       topic: "Prompting & AI Setup"
     }
   ]}

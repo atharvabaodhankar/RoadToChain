@@ -1,0 +1,226 @@
+---
+title: "Run and test a contract — Remix, then Foundry"
+description: "Compile, deploy and call your first contract in the browser, then see why real projects use automated tests."
+track: 1
+trackName: "Solidity & Smart Contract Engineering"
+trackColor: "#3b82f6"
+module: 1
+moduleName: "Solidity Fundamentals"
+lesson: 2
+difficulty: "beginner"
+estimatedMinutes: 12
+tags: ["remix", "foundry", "testing", "beginner"]
+hasDiagram: false
+hasMistake: false
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "The local workflow used to run and test every contract in this track."
+---
+
+# Run and Test a Contract: Remix, Then Foundry
+
+You wouldn't buy a used car just because you had read its manual. You would turn the key, drive it round the block, and press the brakes hard to see if they work.
+
+In the last lesson you read a contract. Now you will drive it. And you will press the brakes on purpose, because **a guard you have never seen refuse anyone is a guard you are only hoping works.**
+
+You don't need to install anything, and you don't need any money.
+
+---
+
+### 1. Meet Remix
+
+**Remix** is a website where you can write, run and try out Solidity. It has a small pretend blockchain built in. That blockchain lives in your browser tab and comes with several test accounts, full of pretend ETH.
+
+Open [remix.ethereum.org](https://remix.ethereum.org). In the file list on the left, create a new file called `ClubFee.sol` and paste this in:
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract ClubFee {
+    address public owner;
+    uint256 public fee;
+
+    constructor(uint256 startingFee) {
+        owner = msg.sender;
+        fee = startingFee;
+    }
+
+    function setFee(uint256 newFee) external {
+        require(msg.sender == owner, "Only the owner can change the fee");
+        require(newFee <= 100, "Fee is too high");
+        fee = newFee;
+    }
+
+    function totalFor(uint256 members) external view returns (uint256) {
+        return fee * members;
+    }
+}
+```
+
+---
+
+### 2. Compile It
+
+People read Solidity. The blockchain doesn't. **Compiling** turns your code into instructions the blockchain can run, and catches spelling and grammar mistakes on the way.
+
+Open the **Solidity Compiler** tab and press **Compile**. A green tick means the code is well formed. It does **not** mean the code is correct or safe. The broken AI version from the last lesson compiles too.
+
+---
+
+### 3. Deploy It
+
+**Deploying** puts the contract on a blockchain and gives it an address.
+
+1. Open the **Deploy & Run Transactions** tab.
+2. Under **Environment**, choose one of the **Remix VM** options. That is the pretend blockchain.
+3. Next to the **Deploy** button, type `10`. This is the `startingFee` the constructor asks for.
+4. Press **Deploy**.
+
+Your contract appears in the list of deployed contracts. Open it and you will see one button for each thing you can call. Remix changes its layout from time to time, so a label may look slightly different.
+
+<RealityCheck>
+  Before you press Deploy, always look at **Environment**. Remix VM is pretend. If it shows your browser wallet instead, Remix will use MetaMask and whichever network is selected there, and that could be mainnet with real money.
+</RealityCheck>
+
+---
+
+### 4. Call It
+
+- Press `fee`. You get `10`.
+- Press `owner`. You get the address of the test account that deployed it.
+- Type `5` next to `totalFor` and press it. You get `50`.
+- Type `20` next to `setFee` and press it. Then press `fee` again. It is now `20`.
+
+The buttons have different colours. Calls that only read look different from calls that change something, because the second kind sends a transaction.
+
+---
+
+### 5. Now Make It Fail
+
+This is the important part.
+
+**Test the limit.** Type `500` next to `setFee` and press it. The transaction fails, and the panel at the bottom shows "Fee is too high". Press `fee`: it is still `20`. Nothing changed.
+
+**Test the guard.** At the top of the tab, pick a different **Account** from the list. You are now a stranger. Try `setFee` with `30`. You should see "Only the owner can change the fee".
+
+When a `require` fails and everything is undone, we say the transaction **reverted**.
+
+---
+
+### 6. Why Clicking Is Not Enough
+
+You just ran two good tests by hand. Now imagine doing them again after every small change, on a contract with thirty functions. You would skip some, and one day the one you skipped would matter.
+
+So real projects write their tests down as code, and a tool runs them all in seconds. In this track that tool is **Foundry**. It is free, runs on your own computer, and you use it by typing commands:
+
+- `forge build` compiles your contracts.
+- `forge test` runs all your tests and tells you which ones fail.
+
+Foundry tests are written in Solidity, so you can already read most of this one:
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {Test} from "forge-std/Test.sol";
+import {ClubFee} from "../src/ClubFee.sol";
+
+contract ClubFeeTest is Test {
+    ClubFee club;
+
+    // Runs before every test: a fresh contract with a fee of 10
+    function setUp() public {
+        club = new ClubFee(10);
+    }
+
+    function test_OwnerCanChangeFee() public {
+        club.setFee(20);
+        assertEq(club.fee(), 20);
+    }
+
+    function test_StrangerCannotChangeFee() public {
+        vm.prank(makeAddr("stranger"));
+        vm.expectRevert("Only the owner can change the fee");
+        club.setFee(20);
+    }
+}
+```
+
+- `import` brings in code from another file, and `is Test` adds Foundry's testing tools.
+- `assertEq` checks that two values are equal. If they aren't, the test fails.
+- `vm.prank` makes the next call come from a different account, just like changing the account in Remix.
+- `vm.expectRevert` says "this next call **must** fail, with this message". If it works, the test fails.
+
+The second test is the one that matters most. It proves that a stranger is turned away.
+
+You don't need Foundry today. When you are ready, follow the steps at [getfoundry.sh](https://getfoundry.sh). On Windows, run them in Git Bash or WSL. Later lessons ask your AI tool to write Foundry tests, and now you know what they are for.
+
+You may also see **Hardhat** in other projects. It does a similar job, and its tests are often written in JavaScript or TypeScript.
+
+<KeyConfusion>
+  **"All the tests pass. Is my contract safe?"**
+
+  Not necessarily. Tests only check what somebody thought of. If there is no test for a stranger calling `setFee`, a missing guard goes unnoticed while everything stays green. Always ask: what did nobody test?
+</KeyConfusion>
+
+<LessonChallenge id="run-and-test-a-contract-break-it">
+In Remix, delete the line that checks the owner, compile, and deploy again. Switch to another account and change the fee. Which of the two Foundry tests above would have caught this, and why does the other one still pass?
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Ask AI for Tests That Try to Break the Contract"
+  prompt="Here is my Solidity contract: [paste ClubFee]. Write Foundry tests for it. Before any code, list in plain English what should work and what must be refused. Then write one test for each line of that list. Include: a stranger calling setFee, a fee of exactly 100, a fee of 101, and totalFor with 0 members. Use vm.expectRevert with the exact error message. Do not change the contract to make a test pass. If you find a problem, tell me."
+  watchFor={[
+    "There must be tests that check something is refused, not only tests that check things work.",
+    "Make sure the AI did not weaken the contract or delete a test to get a green result."
+  ]}
+  deployChecks={[
+    "Run forge test and read the names of the tests, not only the final result.",
+    "Remove a guard on purpose and run the tests again. At least one must fail."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-1/module-1/run-and-test-a-contract"
+  title="Chapter Check: Running & Testing"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-1"
+  lessonSlug="run-and-test-a-contract"
+  questions={[
+    {
+      question: "Remix compiles your contract with a green tick. What does that prove?",
+      options: [
+        "The code is well formed, but it could still be wrong or unsafe",
+        "The contract is safe for real money",
+        "Only the owner can call it"
+      ],
+      correctIndex: 0,
+      explanation: "The compiler checks grammar, not intentions. A contract with no owner check compiles perfectly.",
+      topic: "Running & Testing"
+    },
+    {
+      question: "You want to practise without spending anything. Which environment should you choose in Remix?",
+      options: [
+        "Your browser wallet on mainnet",
+        "Any of them, because Remix is always free",
+        "Remix VM, the pretend blockchain in your browser"
+      ],
+      correctIndex: 2,
+      explanation: "Remix VM uses pretend accounts and pretend ETH. A connected wallet uses whichever network you have selected.",
+      topic: "Running & Testing"
+    },
+    {
+      question: "In a Foundry test, what does vm.expectRevert mean?",
+      options: [
+        "Undo the last test",
+        "The next call must fail, or the test fails",
+        "Ignore any errors"
+      ],
+      correctIndex: 1,
+      explanation: "It proves that a guard really refuses a bad call.",
+      topic: "Running & Testing"
+    }
+  ]}
+/>

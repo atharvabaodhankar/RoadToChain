@@ -1,14 +1,14 @@
 ---
 title: "Variables and State"
-description: "Why smart contract storage costs real money, what 'private' really means, and how to prompt AI safely."
+description: "State variables, local variables, visibility, and smart contract storage behaviors."
 track: 1
 trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
 module: 1
 moduleName: "Solidity Fundamentals"
-lesson: 1
+lesson: 3
 difficulty: "beginner"
-estimatedMinutes: 4
+estimatedMinutes: 10
 tags: ["variables", "state", "visibility"]
 hasDiagram: true
 hasMistake: false
@@ -19,50 +19,102 @@ heroProjectContribution: "Core mental model for on-chain storage vs temporary me
 
 # Variables and State: The Public Stone Ledger
 
-When I first started writing Solidity, I treated state variables like regular JavaScript `let` declarations. I put user bios, timestamps, and strings right at the top of my contract—and watched a single test transaction burn $12 in gas.
+When I first started writing Solidity, I treated the variables at the top of a contract like JavaScript `let` declarations. User bios, timestamps, long strings: I put everything up there. Then I sent one test transaction, looked at the gas it used, and understood that these were not normal variables.
 
-Smart contract state variables are not stored in cheap RAM. They are **carved permanently onto thousands of computers worldwide**, and every write costs real money.
+In JavaScript, a variable sits in your computer's memory for a moment. In a contract, the variables at the top are **written on every node in the network, and they stay there**. Think of carving into stone instead of writing on a whiteboard. You can change what is carved, but you pay for the carving every time.
 
 <LessonImage
   src="/images/chapters/smart-contract-vault.jpg"
-  alt="Smart contract vault executing deterministic rules"
-  caption="Every state variable lives inside a public, permanent vault. Anyone can read it—even variables marked 'private'."
+  alt="A glass vault with coins moving through pipes, all of it visible from outside"
+  caption="A contract is a vault with glass walls. The rules decide who can change what is inside. Nothing stops people from looking."
 />
 
-<RealityCheck>
-  Marking a Solidity variable `private` does **not** hide it! It only stops *other contracts* from reading it. Any user can read raw storage slots off-chain in 1 second. Never store passwords, API keys, or secrets in a smart contract.
-</RealityCheck>
+---
 
-## 3 Things I Keep in Mind
-
-- **State Variables = Expensive & Permanent:** Saved on-chain forever. Keep them tiny (IDs, balances, hashes—never paragraphs or images).
-- **Local Variables = Free & Temporary:** Exist only while a function runs, then vanish.
-- **Public by Default:** Assume every byte stored in your contract is readable by the entire internet.
+### 1. Two Kinds of Variable
 
 ```solidity
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.20;
+pragma solidity ^0.8.20;
 
-contract ScoreRegistry {
-    uint256 public highScore; // Permanent on-chain storage (costs gas to write)
+contract ScoreBoard {
+    uint256 public highScore;
 
-    function computeBonus(uint256 base) external pure returns (uint256) {
-        uint256 tempBonus = base * 2; // Temporary memory (free, discarded after call)
-        return tempBonus;
+    function submitScore(uint256 newScore) external {
+        require(newScore > highScore, "Not a new high score");
+        highScore = newScore;
+    }
+
+    function bonusFor(uint256 score) external pure returns (uint256) {
+        uint256 bonus = score * 2;
+        return bonus;
     }
 }
 ```
 
+`highScore` is a **state variable**. It is declared outside every function, so it belongs to the contract. It is still there tomorrow, and writing it for the first time costs roughly 20,000 gas.
+
+`bonus` is a **local variable**. It is declared inside a function, so it lives only while that function runs. It costs almost nothing, and then it is gone.
+
+How do you tell them apart in code you didn't write? Look at where the line sits. Outside the functions: carved in stone. Inside: scribbled on a whiteboard.
+
+There is one new word here. You have met `view`, which promises to look but not change anything. `pure` is stricter: the function doesn't even look at the contract's state. `bonusFor` only uses the number you hand it.
+
+---
+
+### 2. "But I Marked It private"
+
+State variables have a visibility too, just like functions:
+
+- `public` makes Solidity add a free "read this" function for you. That is why Remix gave you a `fee` button.
+- `internal` means only this contract, and contracts built on top of it, can use the variable. It is what you get if you write nothing.
+- `private` means only this contract's own code can use it.
+
+So is a `private` variable hidden? **No.** This is an easy one to get wrong. `private` is a rule for other *contracts*. It is not a lock on the data. The nodes all hold a copy of it, and a node will hand over the raw value to anyone who asks.
+
+<RealityCheck>
+  Never put a password, an API key or a secret answer in a contract, whatever word you write in front of it. If the contract can read it, so can the whole internet.
+</RealityCheck>
+
+---
+
+### 3. Find the Mistakes in the AI's Version
+
+Esha is running a quiz night. The first person to guess the secret number wins. An AI tool writes the contract, and it compiles. There are **two** mistakes, and both come from this lesson. Find them before you read on.
+
+```solidity
+contract QuizNight {
+    uint256 private answer = 42;
+    address public winner;
+
+    function guess(uint256 myGuess) external {
+        require(myGuess == answer, "Wrong number");
+        address winner = msg.sender;
+    }
+}
+```
+
+**Mistake 1: the answer is not secret.** It says `private`, but anyone can read 42 from a node and win on the first try.
+
+**Mistake 2: the winner is never saved.** Look closely at `address winner = msg.sender;`. Because the line starts with a type, it creates a *new local variable* that happens to have the same name. It disappears when the function ends, and the real `winner` stays empty. The fix is to remove one word: `winner = msg.sender;`.
+
+The compiler does say something here: "This declaration shadows an existing declaration". But it is only a warning, so the contract still deploys. Read the yellow messages, not just the red ones.
+
+<LessonChallenge id="variables-and-state-what-to-store">
+Tejas wants a contract for the coding club that keeps each member's address, their long bio, whether they have paid, and the Wi-Fi password. For each one, say whether you would carve it on-chain, and why.
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Ask Your AI Agent to Design Gas-Lean Contract State"
-  prompt="Write a Solidity 0.8.20 contract that stores a user's high score and last updated timestamp packed into a single 32-byte storage slot. Never store raw strings on-chain—store a bytes32 IPFS hash instead. Include a Foundry test verifying slot packing."
+  title="Make AI Justify Every State Variable"
+  prompt="I want a Solidity ^0.8.20 contract for a game high score: it stores the best score, the address of the player who set it, and when it was set. Before any code, list each state variable and say why the contract itself needs to remember it. Leave out anything that is only for display. Then write the contract, and add a short comment next to each variable saying who can change it and who can read it. Remember that private does not hide data."
   watchFor={[
-    "Check that the AI did NOT store long strings, arrays of text, or user emails in contract storage.",
-    "Make sure no variable marked 'private' is assumed to be secret."
+    "Long text, emails or images in a state variable. They are expensive and public.",
+    "A type in front of a name inside a function, such as 'address winner = ...'. That makes a new local variable and does not update the saved one.",
+    "Any comment that says a private variable is secret or secure."
   ]}
   deployChecks={[
-    "Compile with `forge build` and run `forge test --gas-report` to verify storage write costs.",
-    "Deploy to a testnet (Sepolia / Base Sepolia) first and verify the contract on the explorer."
+    "Compile in Remix and read every warning, especially ones that mention shadowing or unused variables.",
+    "Deploy to the Remix VM, call the function, then read the state variable and check that it really changed."
   ]}
 />
 
@@ -75,36 +127,36 @@ contract ScoreRegistry {
   lessonSlug="variables-and-state"
   questions={[
     {
-      question: "Atharva marks a `secretKey` variable as `private` in Solidity. Can anyone still read it?",
+      question: "Atharva marks a secretKey variable as private in Solidity. Can anyone still read it?",
       options: [
-        "No, `private` encrypts the value on Ethereum",
-        "Yes, anyone can read raw storage slots off-chain from an RPC node",
-        "Only if they have the contract owner's wallet"
+        "No, private encrypts the value",
+        "Yes, anyone can ask a node for the raw value",
+        "Only someone with the contract owner's wallet"
       ],
       correctIndex: 1,
-      explanation: "`private` only restricts other smart contracts from calling a getter. All storage slots on a public blockchain are readable off-chain.",
+      explanation: "private only stops other contracts from using the variable in their code. The data itself is on the nodes, in the open.",
       topic: "State Visibility"
     },
     {
-      question: "When prompting Cursor or Claude Code to store user profile metadata for a Solidity contract, what should you specify?",
+      question: "A contract has a state variable called total. Inside a function, an AI tool writes 'uint256 total = 5;'. Why should you stop and check?",
       options: [
-        "Store the full JSON bio and avatar image inside a `string` state variable",
-        "Store a compact `bytes32` IPFS/content hash on-chain and keep large text off-chain",
-        "Make every local variable a state variable so it persists"
+        "Starting the line with a type creates a new local variable, so the saved total never changes",
+        "Solidity cannot store the number 5",
+        "The line makes total public"
       ],
-      correctIndex: 1,
-      explanation: "On-chain storage is brutally expensive. Store only a tiny 32-byte hash on-chain and keep bulky content off-chain.",
+      correctIndex: 0,
+      explanation: "A type in front of a name declares a new variable. To update the saved one, write the name without a type.",
       topic: "Prompting & AI Setup"
     },
     {
-      question: "What is the key difference between a state variable and a local variable inside a `pure` function?",
+      question: "What is the main difference between a state variable and a local variable?",
       options: [
-        "State variables persist on-chain and cost gas to write; local variables vanish after the call",
-        "Local variables are stored permanently on IPFS",
-        "State variables are always cheaper than local variables"
+        "Local variables are public and state variables are hidden",
+        "State variables are always cheaper",
+        "A state variable stays on the blockchain, while a local one is gone when the function ends"
       ],
-      correctIndex: 0,
-      explanation: "State variables mutate persistent blockchain storage (SSTORE), while local variables live only for the duration of the execution.",
+      correctIndex: 2,
+      explanation: "State is kept by every node and costs real gas to write. A local variable only exists while the function runs.",
       topic: "State vs Local"
     }
   ]}

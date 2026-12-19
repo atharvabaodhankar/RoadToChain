@@ -1,0 +1,218 @@
+---
+title: "How to read a smart contract"
+description: "One small contract, line by line. Learn to read Solidity so you can check what AI writes for you."
+track: 1
+trackName: "Solidity & Smart Contract Engineering"
+trackColor: "#3b82f6"
+module: 1
+moduleName: "Solidity Fundamentals"
+lesson: 1
+difficulty: "beginner"
+estimatedMinutes: 12
+tags: ["solidity", "reading-code", "beginner"]
+hasDiagram: false
+hasMistake: false
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "The reading skill used to review every contract in this track."
+---
+
+# How to Read a Smart Contract
+
+Imagine you are about to rent a flat. A lawyer writes the agreement for you. You don't need to be able to write it yourself, but you do need to **read** it before you sign. Who can raise the rent? By how much? Who can throw you out?
+
+A smart contract is the same. AI can write one for you in seconds. But once it is on the blockchain it usually can't be edited, and it may hold real money. Somebody has to read it first. That somebody is you.
+
+So here is the deal for this whole track: **you don't need to memorise Solidity. You need to read it, tell AI what to build, and catch its mistakes.**
+
+---
+
+### 1. The Whole Contract
+
+Tejas runs a coding club. Members pay a monthly fee, and only Tejas should be able to change it. Read this once from top to bottom. Don't worry about what you don't understand yet.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract ClubFee {
+    address public owner;
+    uint256 public fee;
+
+    constructor(uint256 startingFee) {
+        owner = msg.sender;
+        fee = startingFee;
+    }
+
+    function setFee(uint256 newFee) external {
+        require(msg.sender == owner, "Only the owner can change the fee");
+        require(newFee <= 100, "Fee is too high");
+        fee = newFee;
+    }
+
+    function totalFor(uint256 members) external view returns (uint256) {
+        return fee * members;
+    }
+}
+```
+
+You can probably guess a lot of it already. Now let's go through it slowly.
+
+---
+
+### 2. The Top: Labels
+
+- `// SPDX-License-Identifier: MIT` says how others may use this code. Anything after `//` is a note for people. The computer doesn't run it.
+- `pragma solidity ^0.8.20;` says which version of Solidity to use: 0.8.20 or a later 0.8 version.
+- `contract ClubFee { ... }` starts the contract and gives it a name. Everything between the curly brackets belongs to it.
+
+---
+
+### 3. The Memory: State Variables
+
+```solidity
+address public owner;
+uint256 public fee;
+```
+
+These are **state variables**: facts the contract remembers on the blockchain. Each line has a **type**, then who can read it, then a name.
+
+- `address` holds an account address, like `0x71C...`.
+- `uint256` holds a whole number that can't be negative. It can't hold decimals.
+- `public` means anyone can ask the contract for this value.
+
+---
+
+### 4. The First Run: The Constructor
+
+The **constructor** runs once, when the contract is put on the blockchain, and never again. Here it saves the starting fee and records the owner.
+
+`msg.sender` is one of the most important things you will read in Solidity. It means **the address that is calling right now**. In the constructor, that is whoever deployed the contract. In this story, it is Tejas.
+
+---
+
+### 5. The Actions: Functions
+
+A **function** is something you can ask the contract to do. Read its first line like a sentence:
+
+```solidity
+function setFee(uint256 newFee) external {
+```
+
+"There is an action called `setFee`. You must give it a whole number, which we will call `newFee`. It can be called from outside."
+
+- The part in round brackets lists the **parameters**: the information the caller must give.
+- `external` is the **visibility**: who may call it. `external` and `public` mean anyone can try. `internal` and `private` mean only the contract's own code can.
+
+The second function has two extra words:
+
+- `view` is a promise: this function only looks, and changes nothing. Reading it from outside is free.
+- `returns (uint256)` says it gives back a whole number.
+
+---
+
+### 6. The Guards: require
+
+```solidity
+require(msg.sender == owner, "Only the owner can change the fee");
+```
+
+`require` is a guard at the door. If the statement is true, the code carries on. If it is false, everything stops, all changes are undone, and the caller sees the message.
+
+`==` asks "are these the same?". A single `=` means "store this value", as in `fee = newFee;`.
+
+So `setFee` says: check that the caller is the owner, check that the fee is at most 100, and only then save it.
+
+<RealityCheck>
+  `external` does not mean safe. It means **anyone in the world** can call this function, with any number they like. The `require` lines are the only thing that stops them.
+</RealityCheck>
+
+---
+
+### 7. Four Questions to Ask of Any Function
+
+1. **Who** can call it?
+2. **What** can they pass in?
+3. **What changes** if it works?
+4. **What stops** the wrong person or a bad number?
+
+---
+
+### 8. Spot the Mistakes in the AI's Version
+
+Esha asked an AI tool for the same contract. It compiles, and it looks careful. Use the four questions, and find **two** mistakes before you read on.
+
+```solidity
+function setFee(uint256 newFee) external {
+    require(msg.sender != address(0), "Invalid caller");
+    require(newFee >= 100, "Fee is too high");
+    fee = newFee;
+}
+```
+
+**Mistake 1: anyone can change the fee.** The first guard checks that the caller is not the empty address. No real caller ever is. The line looks like security but stops nobody. It should compare `msg.sender` with `owner`.
+
+**Mistake 2: the limit is backwards.** `>=` means "at least", so this accepts 100, 5,000 or a billion, and refuses every sensible fee. It should be `<=`.
+
+Look at the second message: it says "Fee is too high", but the line refuses fees that are too **low**. **Read the condition, not the message.**
+
+<LessonChallenge id="how-to-read-a-smart-contract-owner">
+Tejas wants to hand the club over to Radhika. Describe in plain words a new function that changes the owner. Who can call it, what must they pass in, what changes, and what should it refuse?
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Make AI Explain a Contract Before You Trust It"
+  prompt="Explain this Solidity contract to a beginner: [paste the contract]. For every function, answer four questions in a table: who can call it, what they pass in, what changes, and what stops the wrong person or a bad value. Base each answer on the code, not on comments, names or error messages, and quote the exact line. Then list anything a stranger could do that the owner would not want. Do not rewrite the contract."
+  watchFor={[
+    "Check every quoted line yourself. AI sometimes describes a guard that is not in the code.",
+    "If the answer says a function is safe, find the exact require line that makes it safe."
+  ]}
+  deployChecks={[
+    "Read every external and public function yourself, using the four questions.",
+    "Never put a contract on mainnet because an AI tool said it looks fine."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-1/module-1/how-to-read-a-smart-contract"
+  title="Chapter Check: Reading a Contract"
+  scope="chapter"
+  trackSlug="track-1"
+  moduleSlug="module-1"
+  lessonSlug="how-to-read-a-smart-contract"
+  questions={[
+    {
+      question: "Manas calls setFee on Tejas's contract. Inside the function, what is msg.sender?",
+      options: [
+        "Tejas's address, because he owns the contract",
+        "The contract's own address",
+        "Manas's address, because he is the one calling"
+      ],
+      correctIndex: 2,
+      explanation: "msg.sender is whoever is calling right now. The guard compares it with the saved owner, so Manas is refused.",
+      topic: "Reading Solidity"
+    },
+    {
+      question: "What does view tell you about a function?",
+      options: [
+        "It only reads, and changes nothing",
+        "Only the owner can see it",
+        "It shows a picture"
+      ],
+      correctIndex: 0,
+      explanation: "A view function looks at the contract's memory without changing it.",
+      topic: "Reading Solidity"
+    },
+    {
+      question: "An AI-written withdraw function is external, and its error message says 'Only the owner'. What should you check?",
+      options: [
+        "Nothing, because the message proves it is protected",
+        "That the require line really compares msg.sender with the owner",
+        "That the contract has a nice name"
+      ],
+      correctIndex: 1,
+      explanation: "A message is only text. The condition before it is what protects the contract.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>

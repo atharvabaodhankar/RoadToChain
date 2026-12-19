@@ -4,12 +4,12 @@ description: "Storage, memory, and calldata. Why copying arrays behaves differen
 track: 1
 trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
-label: "Lesson 2"
+label: "Lesson 4"
 module: 1
 moduleName: "Solidity Fundamentals"
-lesson: 2
+lesson: 4
 difficulty: "intermediate"
-estimatedMinutes: 10
+estimatedMinutes: 12
 tags: ["storage", "memory", "calldata", "diagram"]
 hasDiagram: true
 hasMistake: true
@@ -18,65 +18,50 @@ realProjectSource: ""
 heroProjectContribution: "Core data location rules required to prevent state mutation bugs and array gas waste."
 ---
 
-# Storage vs Memory: Blueprint vs Concrete Floor
+# Storage vs Memory: The Stone Wall and the Photocopy
 
 When I built my first user registry in Solidity, I ran into a bug that made me question my sanity.
 
-I registered as **Atharva**, clicked edit, typed **Tejas**, and sent the transaction. MetaMask confirmed it. Etherscan showed a green checkmark. Then my React frontend reloaded and still displayed **Atharva**.
+I registered as **Atharva**, clicked edit, typed **Tejas**, and sent the transaction. MetaMask confirmed it. Etherscan showed a green checkmark. Then my React frontend reloaded and still said **Atharva**.
 
-```solidity
-function updateUsername(uint256 _index, string memory _newName) public {
-    User memory tempUser = users[_index];
-    tempUser.username = _newName; // Transaction succeeds... but nothing persists!
-}
-```
-
-I had spent hours blaming my frontend before realizing Solidity has three distinct **Data Locations**—and I had just edited a temporary photocopy instead of the real database.
+I spent hours blaming my frontend. The frontend was fine. My contract had carefully edited a photocopy of my user record, and then thrown the photocopy away.
 
 ---
 
-### 1. The 3 Data Locations in Plain English
+### 1. Two Words You Need First
 
-- **`storage` (The Stone Wall):** The contract's permanent hard drive. Modifying a `storage` pointer carves directly into the blockchain.
-- **`memory` (The Paper Blueprint):** Temporary RAM wiped clean when the function returns. Editing a `memory` copy never touches on-chain state.
-- **`calldata` (The Sealed Cargo List):** Read-only transaction input bytes. You cannot modify it, which skips copying and saves gas.
+My registry used two things you haven't met yet. The next two lessons cover them properly, so here is just enough to follow along:
 
-```
-                  +-----------------------------------------------+
-                  |              EVM STATE STORAGE                |
-                  |             (Node SSD - Stone Wall)           |
-                  |  users[0] = { name: "Atharva", isActive: true } |
-                  +-----------------------------------------------+
-                          │                               │
-              (storage pointer)                     (memory copy)
-                          │                               │
-                          ▼                               ▼
-              User storage pointerUser;            User memory tempUser;
-            [ Points to persistent slot ]       [ Copies struct to RAM ]
-                          │                               │
-              Updates users[0] directly          Updates tempUser in RAM
-                          │                               │
-                          ▼                               ▼
-              [ Written to Blockchain! ]           [ Shredded on Return! ]
-```
+- A **struct** is a group of values under one name, like a form with several boxes. A `User` form might have a name and a yes/no box.
+- An **array** is a numbered list. `User[]` is a list of those forms. Counting starts at 0, so `users[0]` is the first one.
+
+You will also see `string`, which holds text, and `bool`, which is either `true` or `false`.
+
+---
+
+### 2. Three Places Data Can Live
+
+When a function works with something bigger than a single number, Solidity makes you say **where** it lives. There are three choices:
+
+- **`storage` is the stone wall.** This is where state variables live. It is permanent, and expensive to write. Picture a very long row of numbered boxes, each holding 32 bytes. One box is called a **storage slot**.
+- **`memory` is a photocopy.** It is a temporary working area. You can scribble on it freely, and it goes in the shredder when the function ends.
+- **`calldata` is the sealed letter.** It is the information the caller sent with the transaction. You can read it, but you can't change it. Because nothing gets copied, it is usually the cheapest way to take in text or lists.
 
 <LessonImage
   src="/images/track-1/storage_vs_memory_calldata_1780577109693.png"
-  alt="Solidity Storage vs Memory vs Calldata"
-  caption="Storage writes persist permanently on-chain (expensive), memory is a cheap temporary copy in RAM, and calldata is a read-only transaction payload reference."
+  alt="Solidity storage, memory and calldata side by side"
+  caption="Storage is permanent, memory is temporary, calldata is read-only. Treat the gas numbers as a rough guide: memory, for example, costs about 3 gas for each 32 bytes, not for each byte."
 />
-
-<RealityCheck>
-  Assigning a state struct or array to a `memory` variable forces the EVM to deep-copy every field from disk into RAM. If you only want to update a field in place, use a `storage` pointer—it saves gas and actually persists your change.
-</RealityCheck>
 
 ---
 
-### 2. The Mutation Bug vs. The Pointer Fix
+### 3. Find the Mistake: Two Functions, One Works
+
+Suppose you ask an AI tool for a registry where a user can be switched off. It gives you two ways to do it. Both compile. Both transactions succeed. **One of them does nothing.** Which one?
 
 ```solidity
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.20;
+pragma solidity ^0.8.20;
 
 contract UserRegistry {
     struct User {
@@ -86,44 +71,70 @@ contract UserRegistry {
 
     User[] public users;
 
-    function addUser(string calldata _name) public {
-        users.push(User(_name, true));
+    function addUser(string calldata name) external {
+        users.push(User(name, true));
     }
 
-    // ❌ BROKEN: Edits a temporary RAM copy that vanishes on return
-    function deactivateUserMemory(uint256 _index) public {
-        User memory tempUser = users[_index];
-        tempUser.isActive = false;
+    function deactivateA(uint256 index) external {
+        User memory user = users[index];
+        user.isActive = false;
     }
 
-    // ✅ CORRECT: Points directly to the storage slot and persists
-    function deactivateUserStorage(uint256 _index) public {
-        User storage pointerUser = users[_index];
-        pointerUser.isActive = false;
+    function deactivateB(uint256 index) external {
+        User storage user = users[index];
+        user.isActive = false;
     }
 }
 ```
 
+`users.push(...)` adds a new form to the end of the list. The two `deactivate` functions are the same except for one word.
+
+**`deactivateA` is broken.** `User memory user = users[index];` copies the whole form off the wall. The next line changes the copy. The function ends, the copy is shredded, and the wall still says `true`. This is exactly what happened to my "Tejas".
+
+**`deactivateB` works.** `User storage user` doesn't copy anything. It is a **pointer**: a finger pointing at that place on the wall. Change `user`, and you are carving the wall itself.
+
+```
+users[0] on the wall:  { username: "Atharva", isActive: true }
+
+User memory user   ->  makes a copy        ->  edit the copy  ->  shredded
+User storage user  ->  points at the wall  ->  edit the wall  ->  saved
+```
+
+Why is this bug so nasty? Because **nothing fails**. No revert, no red text. The compiler leaves one small clue on the broken version: "Function state mutability can be restricted to view". In plain words: this function never changes anything. If a function called `deactivate` gets that warning, believe it.
+
+(In this practice contract anyone can switch anyone off. Locking functions like these is the job of the next module.)
+
+<RealityCheck>
+  A green checkmark on a block explorer means the code ran without reverting. It does not mean the code did what you wanted. To know that, read the value back.
+</RealityCheck>
+
+---
+
+### 4. So When Is memory the Right Choice?
+
+Use `memory` when you want a scratch copy: building a result to return, or working something out without saving it. Use `storage` when you want to change the saved thing. Use `calldata` when you only read what the caller sent.
+
 <MistakeCallout>
-  **The Calldata Mistake:** I used to mark every `string` or `uint256[]` parameter in `external` functions as `memory` out of habit. If your function only reads the parameter, use `calldata` instead—it reads straight from the transaction payload and skips the memory copy.
+  I used to mark every `string` and list parameter as `memory` out of habit. It works, but it copies the whole thing first, and the caller pays for that copy. If the function only reads the parameter, `calldata` is enough.
 </MistakeCallout>
 
+<LessonChallenge id="storage-vs-memory-deactivate">
+  Deploy `UserRegistry` in Remix. Add a user, call `deactivateA(0)`, and read `users(0)`. Then call `deactivateB(0)` and read it again. What changed each time, and how would you explain it to a friend who trusts the green checkmark?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Audit Data Locations With Your AI Agent"
-  prompt="Review this Solidity contract and flag every function where a struct or array is copied into `memory` instead of referenced as `storage` (causing silent state-update bugs) or where read-only external parameters use `memory` instead of `calldata`. Write a Foundry test proving the state update persists."
+  title="Ask AI to Hunt for Photocopy Bugs"
+  prompt="Review this Solidity contract: [paste contract]. List every place where a struct or array is loaded from a state variable into memory. For each one, say whether the copy is only read, or is changed and then lost. Then list every external function parameter marked memory that is only read and could be calldata. Quote the exact line each time. Finally, write one Foundry test per update function that calls it and then reads the saved value back."
   watchFor={[
-    "Make sure the AI uses `storage` pointers for in-place struct mutations, not `memory` copies.",
-    "Check that read-only external parameters (`string`, arrays, structs) use `calldata`."
+    "A function named update, set or edit that loads a struct with memory and never writes it back.",
+    "AI 'fixing' every memory to storage. Copies that are only read, or returned, are fine as memory.",
+    "Tests that only check that the call did not revert. They pass on the broken version too."
   ]}
   deployChecks={[
-    "Run `forge test` with an assertion that reads state *after* the update call to confirm persistence.",
-    "Check compiler warnings for unused local variable mutations."
+    "Run forge test. Each update test must read the state after the call and compare it.",
+    "Look for the compiler warning 'can be restricted to view' on any function that is supposed to change something."
   ]}
 />
-
-<LessonChallenge>
-  Deploy `UserRegistry` in Remix. Add a user, call `deactivateUserMemory(0)`, and read `users(0)`—notice `isActive` is still `true`. Then call `deactivateUserStorage(0)` and verify it flips to `false`.
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-1/storage-vs-memory"
@@ -134,36 +145,36 @@ contract UserRegistry {
   lessonSlug="storage-vs-memory"
   questions={[
     {
-      question: "Tejas calls a function that loads `User memory u = users[0]; u.isActive = false;`. The transaction succeeds, but `users[0].isActive` is still `true`. Why?",
+      question: "Tejas calls a function that runs 'User memory u = users[0]; u.isActive = false;'. The transaction succeeds, but users[0].isActive is still true. Why?",
       options: [
-        "Because `memory` creates a temporary copy in RAM that is discarded when the function returns",
-        "Because `bool` values cannot be updated in Solidity",
-        "Because MetaMask cached the old value"
+        "memory made a temporary copy, and the copy was thrown away when the function ended",
+        "bool values cannot be changed in Solidity",
+        "MetaMask is showing an old value"
       ],
       correctIndex: 0,
-      explanation: "Editing a `memory` copy only changes temporary RAM. You must use `User storage u = users[0]` to mutate persistent state.",
+      explanation: "Only the copy changed. To change the saved user, use 'User storage u = users[0]'.",
       topic: "Data Locations"
     },
     {
-      question: "When prompting Antigravity or Kiro to write an `external` function that reads an array of addresses without modifying it, which location should you ask for?",
+      question: "An external function receives a list of addresses and only reads it. Which location should you ask your AI tool to use?",
       options: [
-        "`storage`",
-        "`memory`",
-        "`calldata`"
+        "storage",
+        "memory",
+        "calldata"
       ],
       correctIndex: 2,
-      explanation: "`calldata` is read-only and avoids copying the incoming array into memory, saving gas.",
+      explanation: "calldata is read-only and avoids copying the incoming list, which saves gas for the caller.",
       topic: "Gas & Calldata"
     },
     {
-      question: "What is the best Foundry test to catch a `storage` vs `memory` mutation bug?",
+      question: "Which test catches a photocopy bug?",
       options: [
-        "Only test that the update function does not revert",
-        "Call the update function, then read the public state getter and assert the new value persisted",
-        "Check that `forge build` outputs zero warnings"
+        "One that checks the update function does not revert",
+        "One that calls the update function, then reads the saved value and compares it",
+        "One that checks the contract compiles"
       ],
       correctIndex: 1,
-      explanation: "Memory-copy bugs don't revert—they succeed silently. You must assert on the stored state after the call.",
+      explanation: "These bugs succeed silently. Only reading the saved value afterwards shows that nothing changed.",
       topic: "Prompting & AI Setup"
     }
   ]}
