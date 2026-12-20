@@ -192,12 +192,12 @@ export default function Diagram({ type, caption }: DiagramProps) {
               <line x1="20" y1="100" x2="305" y2="100" stroke="rgba(255,255,255,0.08)" />
               
               <text x="30" y="140" fill="#a1a1aa" fontFamily="var(--font-geist-sans)" fontSize="12">Proof Time:</text>
-              <text x="295" y="140" textAnchor="end" fill="#fafafa" fontFamily="var(--font-geist-mono)" fontSize="12">15.5 seconds</text>
+              <text x="295" y="140" textAnchor="end" fill="#fafafa" fontFamily="var(--font-geist-mono)" fontSize="12">Much slower</text>
               
               <text x="30" y="180" fill="#a1a1aa" fontFamily="var(--font-geist-sans)" fontSize="12">Client memory load:</text>
-              <text x="295" y="180" textAnchor="end" fill="#fafafa" fontFamily="var(--font-geist-mono)" fontSize="12">High (~120MB)</text>
+              <text x="295" y="180" textAnchor="end" fill="#fafafa" fontFamily="var(--font-geist-mono)" fontSize="12">High</text>
               
-              <text x="30" y="210" fill="#52525b" fontFamily="var(--font-geist-sans)" fontSize="10" fontStyle="italic">Not viable for mobile wallets</text>
+              <text x="30" y="210" fill="#52525b" fontFamily="var(--font-geist-sans)" fontSize="10" fontStyle="italic">Crashed mobile browsers in our tests</text>
             </g>
 
             {/* Poseidon Stats */}
@@ -209,12 +209,12 @@ export default function Diagram({ type, caption }: DiagramProps) {
               <line x1="20" y1="100" x2="305" y2="100" stroke="rgba(255,255,255,0.08)" />
               
               <text x="30" y="140" fill="#a1a1aa" fontFamily="var(--font-geist-sans)" fontSize="12">Proof Time:</text>
-              <text x="295" y="140" textAnchor="end" fill="#22c55e" fontFamily="var(--font-geist-mono)" fontSize="12" fontWeight="bold">0.4 seconds</text>
+              <text x="295" y="140" textAnchor="end" fill="#22c55e" fontFamily="var(--font-geist-mono)" fontSize="12" fontWeight="bold">About 2 to 5 seconds</text>
               
               <text x="30" y="180" fill="#a1a1aa" fontFamily="var(--font-geist-sans)" fontSize="12">Client memory load:</text>
-              <text x="295" y="180" textAnchor="end" fill="#22c55e" fontFamily="var(--font-geist-mono)" fontSize="12" fontWeight="bold">Minimal (~4MB)</text>
+              <text x="295" y="180" textAnchor="end" fill="#22c55e" fontFamily="var(--font-geist-mono)" fontSize="12" fontWeight="bold">Low</text>
 
-              <text x="30" y="210" fill="#86efac" fontFamily="var(--font-geist-sans)" fontSize="10" fontWeight="500">Perfect for browser-only verifications</text>
+              <text x="30" y="210" fill="#86efac" fontFamily="var(--font-geist-sans)" fontSize="10" fontWeight="500">Small enough to run in the browser</text>
             </g>
           </svg>
         );
@@ -657,7 +657,7 @@ export default function Diagram({ type, caption }: DiagramProps) {
 
             {/* Total time */}
             <rect x="30" y="380" width="365" height="10" rx="3" fill="#450a0a" />
-            <text x="212" y="370" textAnchor="middle" fill="#ef4444" fontFamily="var(--font-geist-mono)" fontSize="10" fontWeight="bold">~20 MINUTES · 8 STEPS · 95% DROP-OFF</text>
+            <text x="212" y="370" textAnchor="middle" fill="#ef4444" fontFamily="var(--font-geist-mono)" fontSize="10" fontWeight="bold">~20 MINUTES · 8 STEPS</text>
 
             {/* Modern Wallet Steps */}
             {[
@@ -690,7 +690,7 @@ export default function Diagram({ type, caption }: DiagramProps) {
 
             {/* Total time modern */}
             <rect x="455" y="380" width="365" height="10" rx="3" fill="#052e16" />
-            <text x="637" y="370" textAnchor="middle" fill="#22c55e" fontFamily="var(--font-geist-mono)" fontSize="10" fontWeight="bold">~7 SECONDS · 2 STEPS · 70%+ CONVERSION</text>
+            <text x="637" y="370" textAnchor="middle" fill="#22c55e" fontFamily="var(--font-geist-mono)" fontSize="10" fontWeight="bold">~7 SECONDS · 2 STEPS</text>
           </svg>
         );
 

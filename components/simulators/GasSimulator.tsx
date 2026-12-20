@@ -4,52 +4,25 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useProgress } from "@/app/context/ProgressContext";
 
-// Real gas numbers from the voting disaster
-const BLOCK_GAS_LIMIT = 30_000_000;
+// Measured on the NaiveVoting contract from Track 1 (Solidity 0.8.28):
+// 58,601 gas with 1 earlier voter, 1,050,515 with 400, 2,542,115 with 1,000.
+const TX_GAS_LIMIT = 16_777_216; // Ethereum's cap for one transaction
+const BASE_VOTE_GAS = 56_000;
+const GAS_PER_EARLIER_VOTER = 2_486;
+const MAX_VOTERS = 10_000;
 
 const scenarios = [
-  {
-    label: "5 voters",
-    voters: 5,
-    gasPerVoter: 42_000,
-    description: "Stores name (string), address, vote choice on-chain.",
-  },
-  {
-    label: "50 voters",
-    voters: 50,
-    gasPerVoter: 42_000,
-    description: "Loop to tally all votes iterates 50 times.",
-  },
-  {
-    label: "200 voters",
-    voters: 200,
-    gasPerVoter: 42_000,
-    description: "Loop cost is now significant. UI starts freezing.",
-  },
-  {
-    label: "500 voters",
-    voters: 500,
-    gasPerVoter: 42_000,
-    description: "Approaching dangerous territory for tally function.",
-  },
-  {
-    label: "714 voters",
-    voters: 714,
-    gasPerVoter: 42_000,
-    description: "This is where my contract reverted. Every time.",
-  },
+  { label: "5 voters", voters: 5, description: "The loop is so short that nobody notices it." },
+  { label: "100 voters", voters: 100, description: "Most of the gas already goes to reading other people's entries." },
+  { label: "400 voters", voters: 400, description: "One vote now costs about 18 times as much as the first one." },
+  { label: "1,000 voters", voters: 1_000, description: "It still works, but each voter pays for a thousand reads." },
+  { label: "7,000 voters", voters: 7_000, description: "The loop no longer fits in one transaction." },
 ];
 
 function formatGas(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
   return `${n}`;
-}
-
-function formatEth(gas: number, gwei = 30): string {
-  const eth = (gas * gwei * 1e-9);
-  if (eth < 0.001) return `$${(eth * 3000).toFixed(4)}`;
-  return `$${(eth * 3000).toFixed(2)}`;
 }
 
 export default function GasSimulator() {
@@ -63,11 +36,10 @@ export default function GasSimulator() {
     trackSimulatorUsage("gas");
   }, [trackSimulatorUsage]);
 
-  const gasUsed = voterCount * 42_000 + 21_000; // base tx cost
-  const tallyGas = voterCount * 5_800; // SLOAD loop cost
-  const totalGas = gasUsed + tallyGas;
-  const fillPct = Math.min((totalGas / BLOCK_GAS_LIMIT) * 100, 100);
-  const isReverted = totalGas > BLOCK_GAS_LIMIT;
+  const loopGas = voterCount * GAS_PER_EARLIER_VOTER;
+  const totalGas = BASE_VOTE_GAS + loopGas;
+  const fillPct = Math.min((totalGas / TX_GAS_LIMIT) * 100, 100);
+  const isReverted = totalGas > TX_GAS_LIMIT;
   const isDanger = fillPct > 70;
   const isWarning = fillPct > 40 && !isDanger;
 
@@ -103,11 +75,11 @@ export default function GasSimulator() {
         <div className="flex items-center gap-2.5">
           <span className={`h-2 w-2 rounded-full ${reverted ? "bg-red-500 animate-pulse" : "bg-emerald-500"}`} />
           <span className="text-xs font-semibold text-muted uppercase tracking-wider">
-            Gas Simulator — Voting Contract Disaster
+            Gas Simulator: What One Vote Costs
           </span>
         </div>
         <span className="text-[10px] text-dim uppercase">
-          {reverted ? "REVERTED" : "BLOCK_SPACE_AVAILABLE"}
+          {reverted ? "REVERTED" : "FITS IN ONE TRANSACTION"}
         </span>
       </div>
 
@@ -115,32 +87,32 @@ export default function GasSimulator() {
         {/* Slider */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <label className="text-xs text-muted">Number of voters stored on-chain</label>
+            <label className="text-xs text-muted">People who voted before you</label>
             <span className="text-sm font-bold text-text">{voterCount.toLocaleString()}</span>
           </div>
           <input
             type="range"
             min={1}
-            max={1000}
+            max={MAX_VOTERS}
             step={1}
             value={voterCount}
             onChange={(e) => setVoterCount(Number(e.target.value))}
             className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
             style={{
-              background: `linear-gradient(to right, ${barColor} 0%, ${barColor} ${voterCount / 10}%, var(--border) ${voterCount / 10}%, var(--border) 100%)`,
+              background: `linear-gradient(to right, ${barColor} 0%, ${barColor} ${(voterCount / MAX_VOTERS) * 100}%, var(--border) ${(voterCount / MAX_VOTERS) * 100}%, var(--border) 100%)`,
             }}
           />
           <div className="flex justify-between text-[10px] text-dim mt-1">
             <span>1</span>
-            <span className="text-amber-500">~714 → revert</span>
-            <span>1,000</span>
+            <span className="text-amber-500">~6,700 → revert</span>
+            <span>10,000</span>
           </div>
         </div>
 
         {/* Gas meter */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-muted">Block gas limit usage</span>
+            <span className="text-xs text-muted">Share of the gas one transaction may use</span>
             <span className="text-xs font-bold" style={{ color: barColor }}>
               {fillPct.toFixed(1)}%
             </span>
@@ -166,10 +138,10 @@ export default function GasSimulator() {
         {/* Stats grid */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            { label: "Storage gas", value: formatGas(gasUsed), sub: "SSTORE × voters" },
-            { label: "Tally loop gas", value: formatGas(tallyGas), sub: "SLOAD × voters" },
-            { label: "Total gas", value: formatGas(totalGas), sub: `of ${formatGas(BLOCK_GAS_LIMIT)} limit` },
-            { label: "Approx cost", value: formatEth(totalGas), sub: "@ 30 gwei" },
+            { label: "Your vote", value: formatGas(BASE_VOTE_GAS), sub: "always about the same" },
+            { label: "The loop", value: formatGas(loopGas), sub: "reads every earlier voter" },
+            { label: "Total gas", value: formatGas(totalGas), sub: `limit ${formatGas(TX_GAS_LIMIT)}` },
+            { label: "With a mapping", value: "58K", sub: "for any number of voters" },
           ].map((stat) => (
             <div key={stat.label} className="rounded-lg border border-border bg-bg3 p-3">
               <div className="text-[10px] text-dim uppercase mb-1">{stat.label}</div>
@@ -196,12 +168,12 @@ export default function GasSimulator() {
                     TRANSACTION REVERTED — OUT OF GAS
                   </div>
                   <div className="text-[11px] text-red-700 dark:text-red-300/80 leading-relaxed">
-                    The tally function looped over {voterCount} voters. Each SLOAD opcode cost 2,100 gas.
-                    Total gas ({formatGas(totalGas)}) exceeded the 30M block gas limit.
+                    The vote looped over {voterCount.toLocaleString()} earlier voters, at about 2,500 gas each.
+                    It needs {formatGas(totalGas)} gas, and one Ethereum transaction may use at most {formatGas(TX_GAS_LIMIT)}.
                     The transaction failed. <span className="text-red-600 dark:text-red-400 font-bold">You still paid the gas.</span>
                   </div>
                   <div className="mt-2 text-[10px] text-red-700/60 dark:text-red-400/60 italic">
-                    This is exactly what happened with my voting system at 714 voters.
+                    From here on nobody can vote, whatever fee they offer.
                   </div>
                 </div>
               </div>
@@ -215,7 +187,7 @@ export default function GasSimulator() {
               className="rounded-lg border border-orange-500/20 bg-orange-500/5 dark:border-orange-800/60 dark:bg-orange-950/30 p-4"
             >
               <div className="text-[11px] text-orange-700 dark:text-orange-300/80 leading-relaxed">
-                <span className="text-orange-600 dark:text-orange-400 font-bold">⚠ Danger zone.</span> At {voterCount} voters you are using {fillPct.toFixed(0)}% of the block gas limit just for this one contract interaction. Any additional gas usage — another function call, more SLOAD ops — will push you over.
+                <span className="text-orange-600 dark:text-orange-400 font-bold">⚠ Danger zone.</span> At {voterCount.toLocaleString()} voters you are using {fillPct.toFixed(0)}% of the gas one transaction may use, for a single vote. Every new voter pushes it closer to the wall.
               </div>
             </motion.div>
           ) : (
@@ -227,7 +199,7 @@ export default function GasSimulator() {
               className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 dark:border-emerald-800/40 dark:bg-emerald-950/20 p-3"
             >
               <div className="text-[11px] text-emerald-700 dark:text-emerald-400/80">
-                ✓ Transaction succeeds at {voterCount} voters. {activeScenario.description}
+                ✓ The vote goes through after {voterCount.toLocaleString()} earlier voters. {activeScenario.description}
               </div>
             </motion.div>
           )}
@@ -260,7 +232,7 @@ export default function GasSimulator() {
         <div className="border-t border-border pt-4">
           <div className="text-[10px] text-dim uppercase mb-2">The fix</div>
           <div className="text-[11px] text-muted leading-relaxed">
-            Store only a <span className="text-emerald-400">mapping(address =&gt; bool)</span> on-chain. Move vote tallying off-chain via event indexing. The vote registration gas drops to ~22K regardless of how many voters exist. The tally query runs in milliseconds in The Graph.
+            Ask a <span className="text-emerald-400">mapping(address =&gt; bool)</span> whether this one person has voted. That is one read, however many people voted before. Keep the running total in a counter, and let events hold the history.
           </div>
         </div>
       </div>
