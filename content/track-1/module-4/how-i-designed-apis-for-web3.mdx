@@ -1,139 +1,227 @@
 ---
 title: "How I designed APIs for Web3 — the ownership model"
-description: "Why the frontend can't call IPFS directly, how an Express proxy becomes a secure access layer, and the three-tier ownership model: Blockchain → IPFS → Backend → Frontend."
+description: "A page can read from IPFS by itself, but uploading needs a secret key. Why that key belongs on a backend, and what the blockchain, IPFS, backend and frontend each own."
 track: 1
 trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
-label: "Lesson 4"
+label: "Lesson 5"
 module: 4
 moduleName: "Evolutionary Voting System"
-lesson: 4
+lesson: 5
 difficulty: "intermediate"
-estimatedMinutes: 10
+estimatedMinutes: 14
 tags: ["api", "backend", "ipfs", "security", "architecture"]
 hasDiagram: true
 hasMistake: true
 hasProject: true
-realProjectSource: "ChainElect"
+realProjectSource: "Socio3"
 heroProjectContribution: "The backend API architecture that completes the hybrid system design, connecting the blockchain storage layer to a secure, authenticated frontend."
 ---
 
 # How I Designed APIs for Web3: The Ownership Model
 
-I got a DM at 11 PM: *"Hey, nice project. Also... is this your Pinata API key? I found it in your JS bundle."*
+After ChainElect, I built **Socio3**, a social app. This time I did one thing right: the photos went to IPFS, and the contract kept only a short reference to each one. I used **Pinata**, a service that keeps files on IPFS for you.
 
-I had put `REACT_APP_PINATA_API_KEY` directly in ChainElect's React upload component. Any `VITE_` or `REACT_APP_` env var is baked straight into the public JavaScript bundle—one `Ctrl+F` in DevTools and anyone can burn your quota.
+Uploading to Pinata needs a secret key. I put mine in a `.env` file, so it looked hidden. It wasn't. It was inside the JavaScript that every visitor downloads. Anyone who opened DevTools and pressed `Ctrl+F` could have found it and filled up my storage with their own files.
+
+Maybe you're thinking: isn't the blockchain the backend? Why have a server at all? That key is the answer. Some jobs need a place that can keep a secret.
 
 ---
 
-### 1. The 4-Layer Web3 Architecture
+### 1. Why Can't the Page Just Talk to IPFS?
+
+Reading is easy. A page can load a file through a **gateway**, a normal website that fetches IPFS files for you. No key needed.
+
+**Uploading** is different. In the last lesson you saw that somebody has to pin the file. If that is a service like Pinata, it needs to know whose account to use, so every upload carries a secret key. And a web page can't keep a secret. All of its code is sent to the visitor. Whatever your page knows, every visitor can know.
 
 ```
-BROKEN:  Frontend ──(API key exposed in JS bundle)──► Pinata
+BROKEN:  Page ──(secret key inside the page)──► Pinata
 
-SECURE:  Frontend ──(Auth Request)──► Backend Proxy (Express / Next API)
-                                            │ (Server-side PINATA_API_KEY)
-                                            ▼
-                                      Pinata / IPFS ──► Returns CID to Frontend
+SAFE:    Page ──(login)──► Your backend ──(secret key)──► Pinata
+                                                             │
+         Page ◄───────────────── CID ◄───────────────────────┘
 ```
+
+Your backend stands in the middle. The page says "please upload this". The backend checks who is asking, adds the key, and passes it on.
+
+<MistakeCallout>
+  **"But it's in .env!"** A `.env` file only keeps a value out of your code. Build tools deliberately copy some of them into the page: names that start with `REACT_APP_`, `VITE_` or `NEXT_PUBLIC_`. The prefix means "this is safe for everyone to see". Never put it on a secret.
+</MistakeCallout>
+
+---
+
+### 2. Who Owns What?
+
+Before you build any feature, ask which layer owns it.
+
+| Layer | What it owns | If it goes down |
+| :--- | :--- | :--- |
+| **Blockchain** | The truth: votes, owners, fingerprints | It keeps running without you |
+| **IPFS** | The files: photos, documents | Files stay up while somebody pins them |
+| **Backend** | The secrets: API keys, logins, limits | Uploads stop. Votes are still safe |
+| **Frontend** | What you see, and asking the wallet to sign | People can still reach the contract another way |
 
 <LessonImage
   src="/images/track-1/web3_api_ownership_model.png"
-  alt="Web3 API Design — The Three-Tier Ownership Model"
-  caption="Web3 APIs use a proxy backend to hide API keys from the browser, validating sessions before forwarding heavy media to IPFS and storing only light CID hashes on-chain."
+  alt="The frontend talks to a backend, which talks to IPFS and the smart contract"
+  caption="The backend guards the uploads. One detail to add to the picture: when a user votes, their own wallet sends that transaction straight to the network."
 />
 
-Each layer has one clear job:
-1. **Trust (Blockchain):** Proofs, votes, and ownership rules.
-2. **Files (IPFS):** Images and heavy media addressed by CID.
-3. **Auth & Secrets (Backend Proxy):** Holds API keys, validates sessions, and rate-limits uploads.
-4. **Interface (Frontend):** Renders UI and triggers wallet signatures—never holds secrets.
+Look at the last column. To test a design, imagine your server on fire. If the votes are still correct and countable, you built it right.
 
-<RealityCheck>
-  Your backend is the **access-control proxy**, not the trust layer. Even if your Express server goes offline, all on-chain votes and proofs remain intact and verifiable.
-</RealityCheck>
+One thing the backend must **never** own is a user's private key. Voting is signed by the voter's wallet. If your server signs for people, then your server is the one voting.
 
 ---
 
-### 2. The ChainElect Backend Proxy Pattern
+### 3. Read the Upload Route
+
+This is a small Express server. `isAuthenticated` is your own login check.
 
 ```javascript
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB
+});
+
 app.post('/api/upload-image', isAuthenticated, upload.single('file'), async (req, res) => {
-  if (!req.session.userId) return res.status(401).json({ error: 'Unauthorized' });
+  const allowed = ['image/png', 'image/jpeg'];
+  if (!req.file || !allowed.includes(req.file.mimetype)) {
+    return res.status(400).json({ error: 'Please send a PNG or JPEG' });
+  }
 
-  const formData = new FormData();
-  formData.append('file', req.file.buffer, { filename: req.file.originalname });
+  const form = new FormData();
+  form.append('network', 'public');
+  form.append('file', new Blob([req.file.buffer]), req.file.originalname);
 
-  const pinataResponse = await axios.post(
-    'https://api.pinata.cloud/pinning/pinFileToIPFS',
-    formData,
-    { headers: { ...formData.getHeaders(), Authorization: `Bearer ${process.env.PINATA_API_KEY}` } }
-  );
+  const response = await fetch('https://uploads.pinata.cloud/v3/files', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.PINATA_JWT}` },
+    body: form,
+  });
+  if (!response.ok) return res.status(502).json({ error: 'Upload failed' });
 
-  res.json({ cid: pinataResponse.data.IpfsHash });
+  const { data } = await response.json();
+  res.json({ cid: data.cid });
 });
 ```
 
-<MistakeCallout>
-  **The `.env` False Security Trap:** Putting a key in `.env` does NOT hide it if it starts with `VITE_`, `REACT_APP_`, or `NEXT_PUBLIC_`. Only server-only env vars in Node/Next.js Route Handlers stay private.
-</MistakeCallout>
+Read it as a row of questions:
+
+1. **Are you logged in?** `isAuthenticated` runs first, before any file is accepted.
+2. **Is the file small enough?** `multer`, the library that receives the file, refuses anything above 2 MB.
+3. **Does it say it is an image?** The browser supplies this type, so it can lie. It stops accidents, not a determined attacker.
+4. **Only now use the key.** It has no public prefix, so it stays on the server.
+5. **Return only the CID.** The page never sees the key.
+
+You would also limit how many uploads each user can make per hour. Being logged in doesn't make someone polite.
+
+---
+
+### 4. Find the Mistakes in the AI's Version
+
+Esha asked for "a Next.js route that uploads to Pinata". It works on the first try. Find **two** problems.
+
+```javascript
+// app/api/upload/route.js
+export async function POST(request) {
+  const form = await request.formData();
+  form.append('network', 'public');
+
+  const response = await fetch('https://uploads.pinata.cloud/v3/files', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.NEXT_PUBLIC_PINATA_JWT}` },
+    body: form,
+  });
+  return Response.json(await response.json());
+}
+```
+
+**Mistake 1: the secret has a public name.** The route runs on the server, so it looks safe. But `NEXT_PUBLIC_` tells Next.js it may copy the value into the page wherever the page mentions it. One careless line in one component, and your key is in the bundle, just as mine was.
+
+**Mistake 2: there is no door.** No login, no size limit, no type check. The key may be hidden, but anyone who finds `/api/upload` can use your account anyway. **Hiding a key is half the job. The other half is deciding who may use it.**
+
+<RealityCheck>
+  If a key ever leaks, deleting it from your code isn't enough. Old builds and your Git history still contain it. Cancel the key at the provider first, create a new one, and then fix the code.
+</RealityCheck>
 
 <AIAgentPlaybook
-  title="Build a Secure Upload Proxy With Your AI Agent"
-  prompt="Create a Next.js App Router POST route (`/api/upload`) that accepts a file, validates file size/type and user session, uploads it to Pinata/IPFS using a server-only `process.env.PINATA_JWT` (never `NEXT_PUBLIC_`), and returns `{ cid }` to the client."
+  title="Build an Upload Route That Guards the Key"
+  prompt="Write a server route for [Express or Next.js] that uploads an image to Pinata and returns only the CID. In this order: check the user's login, limit the file to 2 MB, allow only PNG and JPEG, limit each user to 20 uploads an hour, and only then call Pinata. Read the key from PINATA_JWT on the server. Never use a NEXT_PUBLIC_, VITE_ or REACT_APP_ name for it. Afterwards, list every way a stranger could still misuse this route."
   watchFor={[
-    "Check that the AI did NOT use `NEXT_PUBLIC_PINATA_JWT` or `VITE_PINATA_KEY` anywhere in client components.",
-    "Ensure file size limits and MIME-type validation exist so attackers can't spam your Pinata account."
+    "Check the order. A login check that runs after the upload protects nothing.",
+    "The route must return only the CID, not the provider's whole reply or an error that includes the key."
   ]}
   deployChecks={[
-    "Search your built client bundle (`grep -r 'PINATA' .next/static` or DevTools) to verify zero secrets leaked.",
-    "Add `.env.local` to `.gitignore` before committing."
+    "Build the site, then search the built files for the first few characters of your key. You should find nothing.",
+    "Call the route while logged out, and again with a 10 MB file. Both must be refused."
   ]}
 />
 
-<LessonChallenge>
-  Open DevTools → Network on any minting or IPFS upload site. Check the request headers on file upload—does it hit a `/api/...` proxy on their server, or leak a third-party API key straight from the browser?
+<LessonChallenge id="how-i-designed-apis-for-web3-server-on-fire">
+Your voting app has a contract, candidate photos on IPFS, a backend and a website. The backend goes offline in the middle of the election. List what still works, what stops, and one thing you could change so that voting carries on.
 </LessonChallenge>
 
 <LessonQuiz
-  quizId="track-1/module-4/how-i-designed-apis-for-web3"
-  title="Chapter Check: Web3 API & Secret Hygiene"
-  scope="chapter"
+  quizId="track-1/module-4"
+  title="Module Mastery Check: Evolutionary Voting System"
+  scope="module"
   trackSlug="track-1"
   moduleSlug="module-4"
   lessonSlug="how-i-designed-apis-for-web3"
   questions={[
     {
-      question: "Why did `REACT_APP_PINATA_API_KEY` leak in ChainElect even though it was in `.env`?",
+      question: "A vote function loops over every earlier voter. It works with 5 people. What happens as thousands join?",
       options: [
-        "Because `REACT_APP_`, `VITE_`, and `NEXT_PUBLIC_` variables are bundled into public browser JavaScript",
-        "Because Pinata broadcasts all keys on-chain",
-        "Because `.env` files are always public in Express"
+        "The network splits the loop across several blocks",
+        "Each vote costs more, until voting is impossible for everyone",
+        "Only the newest voters are affected"
+      ],
+      correctIndex: 1,
+      explanation: "The loop runs inside one transaction, and one transaction has a limit. Once the list is too long, no call can finish.",
+      topic: "Block Gas Limit"
+    },
+    {
+      question: "Which change saved the most gas in our voting contract?",
+      options: [
+        "Replacing the loop with a mapping",
+        "Packing two fields into one slot",
+        "Using custom errors"
       ],
       correctIndex: 0,
-      explanation: "Frontend build tools inline public-prefixed env vars into the client bundle sent to every user's browser.",
-      topic: "Web3 API Security"
+      explanation: "Packing saved a few thousand gas. Removing the growing loop saved millions. Fix the design first.",
+      topic: "O(1) Design"
     },
     {
-      question: "In the 4-layer Web3 architecture, what is the backend Express/Next.js API responsible for?",
+      question: "AI shortens registerCandidate to one line that writes a new struct. Why is that dangerous?",
       options: [
-        "Replacing the blockchain as the source of truth",
-        "Holding secret API keys, validating user sessions, rate-limiting, and proxying uploads",
-        "Mining blocks"
+        "Short functions can't be tested",
+        "Structs can't be written in one line",
+        "Anyone could call it, and calling it again sets a candidate's votes back to zero"
       ],
-      correctIndex: 1,
-      explanation: "The backend protects secrets and enforces rate limits/auth while the blockchain holds trustless proofs.",
-      topic: "Web3 API Security"
+      correctIndex: 2,
+      explanation: "The deleted lines were the owner check and the already registered check. They were the protection.",
+      topic: "Storage Packing"
     },
     {
-      question: "When prompting Cursor or Claude Code to build an IPFS upload endpoint, what must you specify?",
+      question: "Where should a candidate's photo live, and what should the contract hold?",
       options: [
-        "Call Pinata directly from a React `useEffect` with `NEXT_PUBLIC_PINATA_JWT`",
-        "Use a server-only Route Handler with `process.env.PINATA_JWT` and validate file size/type",
-        "Store the 5 MB image inside Solidity `bytes`"
+        "The photo on IPFS, and a hash of the profile in the contract",
+        "The photo in the contract, and a link to it on IPFS",
+        "Both in the contract, marked private"
+      ],
+      correctIndex: 0,
+      explanation: "The contract keeps a small fingerprint. Anyone can fetch the profile, hash it and check that it wasn't swapped.",
+      topic: "Hybrid Architecture"
+    },
+    {
+      question: "An AI tool writes process.env.NEXT_PUBLIC_PINATA_JWT in a server route, and it works. What do you do?",
+      options: [
+        "Keep it, because the route runs on the server",
+        "Rename it without the public prefix, and replace the key if it was ever deployed",
+        "Move the key into the smart contract"
       ],
       correctIndex: 1,
-      explanation: "Server-side route handlers keep credentials off the client and let you enforce upload limits.",
+      explanation: "The prefix allows the value into the page. If it may already have been published, treat the key as leaked.",
       topic: "Prompting & AI Setup"
     }
   ]}

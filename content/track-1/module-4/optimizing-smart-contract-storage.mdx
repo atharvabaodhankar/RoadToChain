@@ -6,9 +6,9 @@ trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
 module: 4
 moduleName: "Evolutionary Voting System"
-lesson: 4
+lesson: 3
 difficulty: "intermediate"
-estimatedMinutes: 10
+estimatedMinutes: 14
 tags: ["gas", "packing", "optimization"]
 hasDiagram: true
 hasMistake: false
@@ -19,123 +19,188 @@ heroProjectContribution: "Final optimized version of our capstone voting contrac
 
 # Optimizing Smart Contract Storage: The Swiss Clock
 
-We started Module 4 with a naive voting contract that stored `string` names, looped over `address[]`, and bricked under real load. By packing storage slots, using `bytes32` IDs, and moving queries to events, I cut gas consumption on that contract by **over 85%**.
+Our voting contract no longer falls over. The loop is gone, and voter 1,000 pays what voter 2 pays. So are we done?
 
-<LessonImage
-  src="/images/track-1/storage_slot_packing.png"
-  alt="Storage Slot Packing — Optimizing Gas Costs"
-  caption="Packing struct variables sequentially to fit within single 32-byte slots reduces on-chain storage SSTORE operations, saving up to 50% in transaction gas fees."
-/>
-
-<RealityCheck>
-  Every `SSTORE` costs 5,000–20,000 gas. Packing adjacent fields into a single 32-byte slot isn't micro-optimization—it's how you keep user fees affordable and avoid block gas limits.
-</RealityCheck>
+Not quite. There is a harder question to ask of every line: **does this really need to be in storage?** A Swiss watch has no spare parts. Every wheel is there because the watch needs it. Let's treat storage the same way.
 
 ---
 
-### 1. The Production-Grade `OptimizedVoting`
+### 1. What You Pay For
+
+You know that storage is a row of **slots**, and that each slot holds 32 bytes. Here is roughly what touching one costs:
+
+| Action | Rough gas cost |
+| :--- | :--- |
+| Read a slot for the first time in a transaction | 2,100 |
+| Change a slot that already holds something | 5,000 |
+| Fill a slot that was empty | 22,000 |
+
+A whole vote in version 2 costs about 58,000 gas, and 21,000 of that is the flat fee every transaction pays. Most of the rest is slots. So **fewer slots means a smaller bill**, and almost nothing else you do to the code matters as much.
+
+---
+
+### 2. Version 3
 
 ```solidity
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.20;
+pragma solidity ^0.8.20;
 
 contract OptimizedVoting {
-    // 1. Packed into ONE 32-byte slot (31 bytes + 1 byte)
     struct Candidate {
         uint248 voteCount;
-        bool isActive;
+        bool isRegistered;
     }
 
-    // 2. bytes32 IDs instead of on-chain strings
+    address public immutable owner;
     mapping(bytes32 => Candidate) public candidates;
     mapping(address => bool) public hasVoted;
-    uint256 public totalVotersCount;
 
+    error NotOwner();
+    error AlreadyRegistered();
     error AlreadyVoted();
-    error CandidateNotActive();
+    error UnknownCandidate();
 
-    event VoteCast(address indexed voter, bytes32 indexed candidateId);
     event CandidateRegistered(bytes32 indexed candidateId);
+    event VoteCast(address indexed voter, bytes32 indexed candidateId);
 
-    function registerCandidate(bytes32 _candidateId) public {
-        candidates[_candidateId] = Candidate({ voteCount: 0, isActive: true });
-        emit CandidateRegistered(_candidateId);
+    constructor() {
+        owner = msg.sender;
     }
 
-    function vote(bytes32 _candidateId) public {
+    function registerCandidate(bytes32 candidateId) external {
+        if (msg.sender != owner) revert NotOwner();
+        if (candidates[candidateId].isRegistered) revert AlreadyRegistered();
+
+        candidates[candidateId] = Candidate({voteCount: 0, isRegistered: true});
+        emit CandidateRegistered(candidateId);
+    }
+
+    function vote(bytes32 candidateId) external {
+        Candidate storage candidate = candidates[candidateId];
+        if (!candidate.isRegistered) revert UnknownCandidate();
         if (hasVoted[msg.sender]) revert AlreadyVoted();
-        if (!candidates[_candidateId].isActive) revert CandidateNotActive();
 
         hasVoted[msg.sender] = true;
-        candidates[_candidateId].voteCount += 1;
-        totalVotersCount += 1;
+        candidate.voteCount += 1;
 
-        emit VoteCast(msg.sender, _candidateId);
+        emit VoteCast(msg.sender, candidateId);
     }
 }
 ```
 
-Why this works at any scale:
-- **1-slot `Candidate`:** `uint248` (31B) + `bool` (1B) = 32B -> single `SSTORE`.
-- **O(1) everywhere:** No loops, no dynamic voter array.
-- **Custom errors:** Cheaper deployment and revert gas than string messages.
+Four changes, and each one removes a slot or a string.
+
+**The struct fits in one slot.** A `uint248` takes 31 bytes and a `bool` takes 1. Together that is exactly 32. So `vote` can check that the candidate exists *and* add a vote while touching one slot instead of two. Is `uint248` big enough? It counts far beyond the number of people who will ever live.
+
+**The name is gone.** A candidate is now a `bytes32` ID, which always fits in one slot. A long name needs several, and no rule in this contract ever looks at the name.
+
+**`owner` is `immutable`.** It is set once in the constructor and saved inside the contract's code, not in a slot. Checking it no longer needs a storage read.
+
+**`totalVotes` is gone.** Nothing in the contract uses it to make a decision. A page that wants the total can count the `VoteCast` events.
+
+You also see **custom errors**, such as `AlreadyVoted()`, in place of text messages. They are cheaper to deploy, and cheaper when a call is refused.
+
+<LessonImage
+  src="/images/track-1/storage_slot_packing.png"
+  alt="Small values spread over four storage slots compared with the same values packed into two"
+  caption="Solidity packs small values together only when they sit next to each other in the code. The waste on the left appears when a large value sits between them."
+/>
+
+---
+
+### 3. Did It Work?
+
+Don't believe an optimisation until you have measured it. Here are all three versions, compiled with Solidity 0.8.28 with its optimizer on:
+
+| | Version 1 | Version 2 | Version 3 |
+| :--- | :--- | :--- | :--- |
+| Vote after 100 voters | 304,715 | 57,836 | 51,341 |
+| Vote after 1,000 voters | 2,542,115 | 57,836 | 51,341 |
+| Add a candidate with a 49-letter name | 99,127 | 99,171 | 45,393 |
+
+Look at where the big win is. Removing the loop saved millions of gas. Packing saved a few thousand. Fix the design first, and polish afterwards.
+
+<RealityCheck>
+  Packing only helps when the values are used together. Squeezing in a `uint8` that is read on its own can even cost slightly more, because the EVM has to cut it out of the slot. If the saving is tiny and the code gets harder to read, leave it alone.
+</RealityCheck>
+
+---
+
+### 4. Find the Mistakes in the AI's Version
+
+Manas asked AI to "make registering candidates as cheap as possible". It did. What went missing?
+
+```solidity
+function registerCandidate(bytes32 candidateId) external {
+    candidates[candidateId] = Candidate({voteCount: 0, isRegistered: true});
+    emit CandidateRegistered(candidateId);
+}
+```
+
+**Mistake 1: anyone can register a candidate.** The owner check disappeared.
+
+**Mistake 2: anyone can erase an election.** Call it with Radhika's ID on voting day. The line writes a fresh struct over the old one, and Radhika's `voteCount` goes back to 0. No error, no warning.
+
+Those two checks cost a little gas. They were never waste. **When AI makes code cheaper, read what it deleted before you read what it added.**
+
+So where did Radhika's name go? Voters still need to see it, and a photo too. And how do they know that ID `0x8f3a...` is really Radhika? That is the next lesson.
 
 <AIAgentPlaybook
-  title="Run a Gas-Optimization Pass With Your AI Agent"
-  prompt="Optimize this Solidity contract's storage layout: pack adjacent struct fields into 32-byte slots, replace on-chain `string` identifiers with `bytes32`, replace `require(..., 'string')` with custom `error`s, and eliminate any unbounded loops. Show `forge test --gas-report` before and after."
+  title="Optimise Without Losing the Guards"
+  prompt="Here is my Solidity contract and its tests: [paste both]. First list every storage slot, what is in it, and which function needs it to make a decision. Then suggest changes that remove slots: packing fields that are used together, immutable values, short IDs instead of text, and events for data only the website needs. Show a before and after table of gas for each function. For every line you delete, tell me what it was protecting. Do not remove any check."
   watchFor={[
-    "Make sure shrinking integer types (like `uint248` or `uint64`) won't overflow in your use case.",
-    "Verify you didn't break frontend/ABI compatibility without updating your TypeScript ABI."
+    "Compare the old and new versions side by side. Every require or revert in the old one must still exist in the new one.",
+    "If a number type got smaller, work out the largest value it must ever hold and check that it fits."
   ]}
   deployChecks={[
-    "Run `forge inspect <Contract> storage-layout --pretty` to confirm zero wasted slots.",
-    "Run `forge test --gas-report` to verify real gas savings."
+    "Run forge inspect OptimizedVoting storage-layout and read which slot each variable is in.",
+    "Run forge test with the same tests before and after. An optimisation must not change what the contract allows."
   ]}
 />
 
-<LessonChallenge>
-  Compare `NaiveVoting` vs `OptimizedVoting` at 1,000 votes: why does `vote()` in `OptimizedVoting` cost the exact same gas for voter #1 and voter #1,000?
+<LessonChallenge id="optimizing-smart-contract-storage-pack-it">
+You add three fields to Candidate: an address (20 bytes), a uint64 for the registration time (8 bytes) and a second bool (1 byte). Keep voteCount, but choose a smaller type for it. How few slots can you use, and in what order would you write the fields?
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-4/optimizing-smart-contract-storage"
-  title="Module 4 Mastery Check: Scalable Web3 Architecture"
-  scope="module"
+  title="Chapter Check: Storage That Earns Its Place"
+  scope="chapter"
   trackSlug="track-1"
   moduleSlug="module-4"
   lessonSlug="optimizing-smart-contract-storage"
   questions={[
     {
-      question: "In `OptimizedVoting`, why do `uint248 voteCount` and `bool isActive` fit into a single storage slot?",
+      question: "Why do uint248 voteCount and bool isRegistered fit in one slot?",
       options: [
-        "31 bytes + 1 byte = 32 bytes, matching the EVM's 32-byte slot width",
-        "Solidity always ignores `bool` size",
-        "Because `Candidate` is stored in `memory`"
+        "They take 31 bytes and 1 byte, which is exactly 32",
+        "Solidity doesn't store bool values",
+        "Structs always use one slot"
       ],
       correctIndex: 0,
-      explanation: "Sequential fields totaling <= 32 bytes are packed into one slot, cutting `SSTORE` costs in half.",
+      explanation: "A slot is 32 bytes wide. Neighbouring fields share a slot when they fit together.",
       topic: "Storage Packing"
     },
     {
-      question: "Why does `OptimizedVoting` use `bytes32 _candidateId` instead of `string _name`?",
+      question: "Why was it safe to take the candidate's name out of the contract?",
       options: [
-        "`bytes32` fits in one slot and keeps names/bios off-chain where storage is cheap",
-        "Solidity cannot pass `string` into functions",
-        "`bytes32` encrypts the candidate name"
+        "Names are secret",
+        "Solidity can't store text",
+        "No rule in the contract uses the name to decide anything"
       ],
-      correctIndex: 0,
-      explanation: "Off-chain metadata mapped to a 32-byte ID avoids paying 20,000 gas per 32 bytes of text.",
-      topic: "Hybrid Architecture"
+      correctIndex: 2,
+      explanation: "Storage is for what the contract needs to enforce its rules. A name is only for people looking at the page.",
+      topic: "Storage Packing"
     },
     {
-      question: "After asking your AI agent to pack a struct, which Foundry command confirms the exact slot layout?",
+      question: "AI made a function 5,000 gas cheaper. What do you do first?",
       options: [
-        "`forge inspect <Contract> storage-layout --pretty`",
-        "`forge fmt`",
-        "`cast balance`"
+        "Deploy it before gas prices change",
+        "Compare it with the old version and find out which lines disappeared",
+        "Ask for another 5,000"
       ],
-      correctIndex: 0,
-      explanation: "`forge inspect ... storage-layout` shows every variable's slot and byte offset.",
+      correctIndex: 1,
+      explanation: "The easiest way to make code cheaper is to delete a check. Make sure that isn't where the saving came from.",
       topic: "Prompting & AI Setup"
     }
   ]}

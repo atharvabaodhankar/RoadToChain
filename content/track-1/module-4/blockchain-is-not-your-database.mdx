@@ -1,120 +1,250 @@
 ---
-title: "Blockchain is NOT your database — gas cost & storage mistakes"
-description: "Why treating smart contracts like relational databases leads to gas failure, how state storage actually costs gas, and introduction to off-chain hashes."
+title: "Blockchain is NOT your database — hybrid design rules"
+description: "Why my first voting app failed only sometimes, what it costs to store data in a contract, and where files, fingerprints and search belong."
 track: 1
 trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
-label: "Lesson 3"
+label: "Lesson 4"
 module: 4
 moduleName: "Evolutionary Voting System"
-lesson: 3
+lesson: 4
 difficulty: "advanced"
-estimatedMinutes: 10
-tags: ["hybrid", "storage", "gas", "database"]
+estimatedMinutes: 15
+tags: ["hybrid", "storage", "ipfs", "database"]
 hasDiagram: true
 hasMistake: true
 hasProject: true
-realProjectSource: "ProofChain"
+realProjectSource: "ChainElect and ProofChain"
 heroProjectContribution: "Core architectural pattern utilized in the capstone ProofChain ledger integration."
 ---
 
-# Blockchain is NOT Your Database: Gas Cost & Storage Mistakes
+# Blockchain is NOT Your Database: Hybrid Design Rules
 
-When I designed my first dApp, I tried to store user bios, blog posts, and a 10 KB profile image directly in Solidity state. In MetaMask, that single upload asked for **0.25 ETH (~$500)** in gas.
+**ChainElect** was my first voting app. With me and a few test accounts, it worked. Then a lot of my friends tried it, and it broke. MetaMask showed errors, and parts of the page kept retrying and never worked.
 
-Every byte written via `SSTORE` is replicated across thousands of validator nodes forever: **20,000 gas per 32-byte slot**. A 1,000-character bio eats ~32 slots = **640,000 gas**.
+The confusing part was that it didn't always fail. Sometimes it worked, and sometimes it didn't. That feels like a bug in the code. It wasn't one.
 
-<LessonImage
-  src="/images/track-1/blockchain_not_database_1780577385959.png"
-  alt="Blockchain is NOT Your Database — Storage Cost Reality"
-  caption="Storing raw files or dynamic arrays on-chain wastes massive gas; the correct pattern stores data on IPFS/Web2 and registers only a 32-byte cryptographic hash proof on-chain."
-/>
+I was trying to keep too much data on the blockchain. I didn't know yet that big data belongs somewhere else, and that only a short reference to it goes on-chain. So I used some of the most expensive storage there is as a filing cabinet.
 
-<RealityCheck>
-  "Decentralized" does not mean putting every byte on Ethereum. Store heavy files on IPFS/S3, keep searchable metadata in Postgres, and put **only a 32-byte `bytes32` hash proof** on-chain.
-</RealityCheck>
+We left the last lesson with a small version of the same problem. The contract knows Radhika only as a 32-byte ID. The name and photo have to live somewhere. Where? And why would too much data fail only *sometimes*? Let's start there.
 
 ---
 
-### 1. The Hybrid Hash-Proof Architecture
+### 1. Why Did It Fail Only Sometimes?
+
+It is easy to imagine the blockchain as a hard disk that fills up. Then, one day, it says "disk full". But there is no such message, because that isn't the limit.
+
+The limit is on **how much work one transaction may do**. Every 32 bytes you save fill one more slot, and filling an empty slot costs about 22,000 gas. One transaction may use only so much gas. On Ethereum, the cap is 16,777,216.
+
+Do the division. That is about 750 slots, or 24 KB, before you pay for anything else:
+
+| What you store in a contract | New slots | Rough gas cost | Fits in one transaction? |
+| :--- | :--- | :--- | :--- |
+| One 32-byte value | 1 | 45,000 | Yes |
+| A 1,000-letter bio | 33 | 750,000 | Yes |
+| A 10 KB picture | about 320 | 7,300,000 | Yes, at a painful price |
+| A 30 KB picture | about 960 | over 21,000,000 | Never |
+
+Now "sometimes" makes sense. The same function, with the same code, works for a short entry and fails for a long one. This is the most likely reason ChainElect worked in my small tests and then failed with a crowd.
+
+That cap isn't the only wall, either:
+
+- **The block has a limit too.** All the transactions in a block share its gas, so a very big one has to compete for room.
+- **Your own app may set a lower limit.** If the page sends every transaction with a fixed gas limit, a bigger entry runs out earlier.
+- **Nodes refuse transactions with too many bytes.** Many Ethereum nodes stop at 128 KB, however much gas you offer.
+
+When a transaction runs out of gas, nothing is saved. You still pay for the work that was done.
+
+<KeyConfusion>
+  **"So can I cut my file into pieces and send many small transactions?"**
+
+  You can, and each piece will fit. But you pay for every slot all the same, and your page now has to handle the case where piece 7 of 12 fails. You got around the limit, not the cost.
+</KeyConfusion>
+
+And why is a slot so expensive in the first place? When you save a row in a normal database, one company keeps it. When you save a slot in a contract, every full node on the network keeps it, with no end date.
+
+Cost is only half of it. A database can answer "show me the newest ten posts about cricket". A contract can't search or sort like that. It is a safe, not a librarian.
+
+Open [ChainElect's contract](https://github.com/atharvabaodhankar/ChainElect/blob/master/contracts/MyContract.sol) today, and you'll find only what voting needs: the candidates' names, the votes, and the addresses of voters and admins. The voters' photos and profiles are kept off-chain, in a hosted database called Supabase.
+
+---
+
+### 2. Store the Fingerprint, Not the File
+
+You already know a tool that turns anything into 32 bytes: a **hash**. A 10 MB file and a one-line note both become one 32-byte fingerprint. Change a single pixel, and the fingerprint is completely different.
+
+So keep the file outside the chain, and put only its fingerprint in the contract. Later, anyone can hash the file again and compare.
+
+That is how Radhika's ID can work too. Make the ID the hash of Radhika's profile. Now nobody can quietly swap the name or photo once voting starts, because the changed profile would no longer match the ID people voted for.
+
+My project **ProofChain** is built on this idea. You never give the contract your document. You give it the document's hash, and it records who registered it and when.
+
+<LessonImage
+  src="/images/track-1/blockchain_not_database_1780577385959.png"
+  alt="A normal database compared with contract storage, and the pattern of keeping the file off-chain and its hash on-chain"
+  caption="The box at the bottom is the part to remember: the file goes off-chain, the fingerprint goes on-chain. Prices in the picture change all the time."
+/>
+
+---
+
+### 3. So Where Does the File Live? Meet IPFS
+
+You could put the file on your own server. But if you stop paying for it, the file is gone, and a fingerprint with no file proves nothing.
+
+**IPFS**, the InterPlanetary File System, is another option. It is a network of computers that share files with each other. What makes it special is how you ask for a file.
+
+A normal web address says **where** a file is. The owner can put a different file there tomorrow, and the address stays the same.
+
+IPFS asks for **what** the file is. When you add a file, IPFS works out an address from its contents, called a **CID** (content identifier). It looks like `bafybeigdyr...`. Think of asking a librarian for "the book with exactly these words in it", not "the third book on shelf nine". Any computer that has the file can hand it to you, and you can check that it is the right one. Change the file, and you get a different CID.
+
+Three things people get wrong about IPFS:
+
+- **"It stores my file forever."** It doesn't. A file stays available only while at least one computer chooses to keep it. Asking a computer to keep it is called **pinning**. Companies such as Pinata will pin files for you, usually for a fee.
+- **"It's private."** It isn't. Anyone with the CID can read the file, and you can't force others to delete their copies. Never put private documents there without encrypting them first.
+- **"It's a blockchain."** It isn't. It has no blocks and no gas. It only moves files.
+
+---
+
+### 4. Give Every Piece a Home
 
 ```
-[ 10 MB PDF ] ──► Browser hashes (SHA-256 / Keccak-256) ──► 32-byte fingerprint
-      │                                                           │
-      ▼                                                           ▼
-[ Upload to IPFS ]                                  [ registerProof(bytes32 hash) ]
-      │                                                   (1 SSTORE = 20,000 gas!)
-      ▼                                                           │
-[ Save CID + metadata in Postgres ] ◄──── Emit ProofRegistered ───┘
+   Radhika's profile (name, bio, photo)
+        │                         │
+        │ the file                │ hash it: 32 bytes
+        ▼                         ▼
+   ┌──────────┐            ┌──────────────┐
+   │   IPFS   │            │   Contract   │
+   └──────────┘            └──────────────┘
+        │ CID                     │ event
+        └───────────┬─────────────┘
+                    ▼
+        ┌───────────────────────┐
+        │ Database: fast search │
+        └───────────────────────┘
 ```
 
-If anyone alters a single pixel of the file on IPFS or a row in Postgres, its hash no longer matches the 32-byte fingerprint locked on-chain.
+- **Contract:** what must be enforced or proven. Votes, owners, fingerprints.
+- **IPFS:** files anyone should be able to fetch and check.
+- **Normal database, such as Postgres or Firebase:** copies that make the page fast. Search, sorting, "newest first".
 
-<MistakeCallout>
-  **The Off-Chain Indexing Blindspot:** Don't build search, sorting, or pagination inside Solidity. Emit events and query an off-chain database or subgraph; hit the chain only to verify proofs or sign transactions.
-</MistakeCallout>
+How does the database find out about new votes? A small program listens to the contract's events and saves them. That is the job of an [indexer](/learn/track-2/module-5/why-blockchain-needs-indexers), and you will build one in Track 2.
+
+---
+
+### 5. Read the Small Contract
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract ProofRegistry {
+    mapping(bytes32 => address) public proofOwner;
+
+    event ProofRegistered(bytes32 indexed fileHash, address indexed owner, string cid);
+
+    function registerProof(bytes32 fileHash, string calldata cid) external {
+        require(fileHash != bytes32(0), "Empty hash");
+        require(proofOwner[fileHash] == address(0), "Already registered");
+
+        proofOwner[fileHash] = msg.sender;
+        emit ProofRegistered(fileHash, msg.sender, cid);
+    }
+}
+```
+
+One slot per file, whether the file is a tweet or a film. The CID is text, so it goes in the event, where it is much cheaper. The second `require` says the first person to register a file keeps it.
+
+**Now find two mistakes in the AI's version:**
+
+```solidity
+struct Proof {
+    address owner;
+    string fileUrl;
+    string description;
+}
+mapping(bytes32 => Proof) public proofs;
+
+function registerProof(bytes32 fileHash, string calldata fileUrl, string calldata description) external {
+    proofs[fileHash] = Proof(msg.sender, fileUrl, description);
+}
+```
+
+**Mistake 1: it is a database again.** Two strings of any length go into storage, and no rule ever uses them.
+
+**Mistake 2: anyone can steal a proof.** Nothing checks whether the hash is already registered. Manas can send Radhika's file hash and become its owner.
 
 <RealityCheck>
-  **The Query Fallacy:** You cannot run sorting, full-text search, or filtering inside Solidity without exhausting gas. Emit lightweight events whenever state changes, and let an off-chain indexer or Postgres cache serve fast queries.
+  A fingerprint proves that a file hasn't changed since it was registered. It doesn't prove that the file is true, or that the person who registered it made it.
 </RealityCheck>
 
 <AIAgentPlaybook
-  title="Split On-Chain Proofs From Off-Chain Data With AI"
-  prompt="Refactor this feature using a hybrid architecture: store the file/JSON off-chain (IPFS/Postgres) and write a minimal Solidity contract `ProofRegistry` that stores only `mapping(bytes32 => address) public proofOwner` and emits `ProofRegistered(bytes32 indexed hash, address indexed owner, uint256 timestamp)`. Include a Foundry test."
+  title="Decide Where Every Field Lives"
+  prompt="I am building [describe your app]. List every piece of data it handles. For each one choose a home: smart contract, IPFS, or normal database, and give one sentence of reasoning. Use the contract only for what must be enforced or proven. Mark anything personal or private, and never suggest putting it on-chain or on IPFS unencrypted. Then write the smallest Solidity 0.8.20 contract that covers only the first group, and say which hash function the website must use so its fingerprints match."
   watchFor={[
-    "Make sure the AI didn't sneak `string ipfsUrl` or `string metadata` into contract storage when `bytes32` + an event works.",
-    "Check that duplicate proof registration is handled intentionally (revert or allow)."
+    "Question every string in contract storage. Ask which require line needs it. If none does, it belongs somewhere else.",
+    "A CID and your own file hash are different values, because IPFS builds its own structure around the file. Code that compares one with the other will always fail."
   ]}
   deployChecks={[
-    "Run `forge test --gas-report` and confirm `registerProof` uses ~45k–50k gas total, regardless of file size.",
-    "Verify your frontend computes the exact same hash algorithm (Keccak-256 or SHA-256) as your verification UI."
+    "Register a file on a testnet, change one letter in it and hash it again. The check must fail.",
+    "Try to register the same hash from a second account. It must be refused."
   ]}
 />
 
-<LessonChallenge>
-  Inspect an NFT contract like Bored Ape Yacht Club on Etherscan: does it store the actual image bytes on-chain, or does `tokenURI(uint256)` return an `ipfs://` pointer?
+<LessonChallenge id="blockchain-is-not-your-database-sort-the-data">
+Sakshi is building an app for college certificates. She has the student's name, home address, the certificate as a PDF, the date of issue, and a list of every certificate per year. Decide where each one should live, and name the one that must never be public.
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-4/blockchain-is-not-your-database"
-  title="Chapter Check: Hybrid Storage Architecture"
+  title="Chapter Check: A Home for Every Piece"
   scope="chapter"
   trackSlug="track-1"
   moduleSlug="module-4"
   lessonSlug="blockchain-is-not-your-database"
   questions={[
     {
-      question: "How much does it cost to store a 10 MB PDF proof on-chain using the hybrid hash pattern?",
+      question: "Someone changes one word in a file whose hash is already in the contract. What happens?",
       options: [
-        "10 MB worth of SSTORE slots (thousands of dollars)",
-        "Only 1 storage slot (~20,000 gas) for the 32-byte cryptographic hash, regardless of file size",
-        "Zero gas"
+        "The contract updates its hash",
+        "The file's new hash no longer matches the one in the contract",
+        "Nothing, because one word is too small to matter"
       ],
       correctIndex: 1,
-      explanation: "A cryptographic hash compresses any file size into 32 bytes, keeping on-chain gas flat and tiny.",
+      explanation: "Any change gives a completely different hash. The contract keeps the old one, so the change is easy to see.",
       topic: "Hybrid Architecture"
     },
     {
-      question: "If someone alters one word in an off-chain document whose hash is registered on-chain, what happens?",
+      question: "You add a photo to IPFS from your laptop, then close the laptop for good. Nobody else pinned it. What happens to the photo?",
       options: [
-        "The hash changes completely and no longer matches the on-chain proof",
-        "The blockchain updates the hash automatically",
-        "Nothing—hashes ignore small edits"
+        "It stays online forever",
+        "The blockchain keeps a copy",
+        "It can become impossible to fetch, because no computer is keeping it"
+      ],
+      correctIndex: 2,
+      explanation: "A CID is an address, not a promise. At least one computer has to keep the file, which is what pinning is for.",
+      topic: "IPFS"
+    },
+    {
+      question: "An AI tool stores a long description string in your contract. What do you ask?",
+      options: [
+        "Which rule in the contract needs this text to make a decision?",
+        "Could the text be longer?",
+        "Should the variable be private, so it is hidden?"
       ],
       correctIndex: 0,
-      explanation: "Cryptographic hashes are collision-resistant and avalanche-sensitive: a 1-bit change produces a completely different 32-byte hash.",
-      topic: "Hybrid Architecture"
+      explanation: "If no rule uses it, it doesn't belong in storage. Making it private doesn't hide it either, because everything on-chain can be read.",
+      topic: "Prompting & AI Setup"
     },
     {
-      question: "Where should fast search, filtering, and pagination live in a production Web3 app?",
+      question: "The same function saves a short text but fails with a long one. The code hasn't changed. What is the most likely reason?",
       options: [
-        "Inside a Solidity `for` loop",
-        "In an off-chain SQL/indexer cache fed by contract events",
-        "Inside MetaMask"
+        "The blockchain's disk is full",
+        "The long text needs more gas than one transaction may use",
+        "MetaMask only accepts short words"
       ],
       correctIndex: 1,
-      explanation: "Off-chain indexers and Postgres give instant queries while the blockchain remains the source of truth for proofs.",
-      topic: "Prompting & AI Setup"
+      explanation: "Every 32 bytes fill another slot, and each slot costs gas. There is no 'disk full', only a limit on the work in one transaction.",
+      topic: "Hybrid Architecture"
     }
   ]}
 />

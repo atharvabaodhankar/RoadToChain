@@ -1,6 +1,6 @@
 ---
 title: "How I broke my first voting system — a gas disaster"
-description: "A flagship case study in Solidity anti-patterns: on-chain string storage, array traversals, and hitting the Block Gas Limit."
+description: "Too much data broke my first voting app. A loop that grows with every voter hits the same gas limit more quietly. Measure it, then remove it."
 track: 1
 trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
@@ -9,7 +9,7 @@ module: 4
 moduleName: "Evolutionary Voting System"
 lesson: 2
 difficulty: "intermediate"
-estimatedMinutes: 11
+estimatedMinutes: 16
 tags: ["gas", "reverts", "mistake", "loops", "diagram"]
 hasDiagram: true
 hasMistake: true
@@ -20,133 +20,214 @@ heroProjectContribution: "Primary anti-pattern case study that motivates our ent
 
 # How I Broke My First Voting System: A Gas Disaster
 
-When I launched my first voting contract for a 400-person developer hackathon, everything worked in Hardhat with 5 candidates and 3 test voters.
+When my first voting app, **ChainElect**, was ready, I did what everyone does. I asked a lot of my friends to try it. With me and a few test accounts, it had worked every time. With a crowd, it broke. MetaMask showed errors, and parts of the page kept retrying and never came back.
 
-Then 400 developers opened the app at once. By vote #200, gas hit $15 on Polygon. By vote #350, MetaMask warned that transactions would fail—and users who forced them through burned real gas only to watch their votes revert with `Out of Gas`. We had to finish tallying the hackathon on a whiteboard.
+It wasn't a bug in the code. I was trying to keep too much data on the blockchain. Everything you save there costs gas, and one transaction may use only so much gas. A small entry fits. A big one doesn't. So sometimes it worked and sometimes it failed. You'll get that story in full in [Blockchain is not your database](/learn/track-1/module-4/blockchain-is-not-your-database), two lessons from now.
+
+But there is a second way to run into the same limit, and it is much harder to see: a loop that gets longer with every person who votes. ChainElect's contract has one too. It sits in the function that resets an election, so an ordinary voter never runs it.
+
+In this lesson we put that loop in the worst possible place, inside `vote()`, and measure what a crowd does to it. We'll use the practice contract from the last lesson. It is correct. It follows every rule. And one `for` loop inside it gets more expensive with every person who votes.
 
 ---
 
-### 1. Why the Contract Hit a Brick Wall
+### 1. What Does Voter 300 Pay For?
 
-```
-  [ Voter calls vote() ]
-         │
-         ▼
-  [ Loop over voterList (O(N)) ]
-         │
-         ├───────────────────────────┐
-         ▼ (N <= 50)                 ▼ (N >= 800)
-  [ Fits in Block Gas Limit ]   [ Exceeds Block Gas Limit ]
-         │                           │
-         ▼                           ▼
-     Confirmed!               Reverts — gas burned!
+Here is the part of version 1 to worry about:
+
+```solidity
+for (uint256 i = 0; i < voters.length; i++) {
+    require(voters[i] != msg.sender, "Already voted");
+}
 ```
 
-Every block has a hard **Block Gas Limit** (~30M gas on Ethereum). Inside an unbounded loop, each `SLOAD` costs 100–2,100 gas. Once `N` grows large enough, **no amount of gas fee can make the transaction fit in a block**.
+Imagine a guard at a door with a paper list. To let you in, the guard reads every name from the top to check that you haven't been in already. For the third guest, that takes a second. For guest 300, the queue goes round the building. And each guest who gets in makes the list longer for everybody behind them.
+
+Every step of this loop reads one address from storage, and storage reads are expensive: about 2,100 gas the first time a transaction touches a slot. Here is the `NaiveVoting` contract from the last lesson, measured with Solidity 0.8.28:
+
+| Voters already in the list | Gas for the next vote |
+| :--- | :--- |
+| 1 | 58,601 |
+| 100 | 304,715 |
+| 400 | 1,050,515 |
+| 1,000 | 2,542,115 |
+
+That is roughly **2,500 extra gas per earlier voter**. How close was your estimate from the last challenge? We call this shape **O(N)**: when the list doubles, the work in the loop doubles.
+
+---
+
+### 2. From Expensive to Impossible
+
+Couldn't people just pay more? Up to a point. Then there is a wall.
+
+Each block only has room for a certain amount of gas in total: the **block gas limit**. Ethereum also caps a single transaction, at about 16.7 million gas. Paying a higher price per unit doesn't help, because the limit is on how much work you do, not on how much you pay.
+
+```
+  [ Someone calls vote() ]
+            │
+            ▼
+  [ Loop reads every earlier voter ]
+            │
+      ┌─────┴──────────────────┐
+      ▼                        ▼
+  short list               very long list
+  fits the limit           can never fit
+      │                        │
+      ▼                        ▼
+  vote counted             vote() is dead, for everyone
+```
+
+With the numbers above, `vote()` hits that cap at around 6,700 voters. From then on, nobody can vote again. Ever. You can't edit the contract, so you can't remove the loop.
+
+"But my club has 400 people. That is nowhere near 6,700." True, and a vote can still fail. Your wallet estimates the gas **before** it sends. If thirty other votes land first, your loop is now thirty steps longer than the estimate. If the spare gas doesn't cover it, the vote runs out halfway, and you still pay.
 
 <LessonImage
   src="/images/track-1/gas_disaster_antipatterns_1780577437441.png"
-  alt="Gas Disaster — Anti-Patterns That Break Smart Contracts"
-  caption="Iterating over unbounded dynamic arrays inside write functions causes gas consumption to grow linearly until it hits the Block Gas Limit, bricking the contract."
+  alt="Three patterns that break contracts: looping over a growing array, storing text on-chain, and mixing heavy work into a write"
+  caption="Three patterns to look for in any contract. The numbers in the picture are rough illustrations. The measured ones are in the table above."
 />
 
 <RealityCheck>
-  Many beginners assume `view` functions are always free. They are only free when called *externally* by a user client—when called *internally* by another contract during a write transaction, they **cost full gas**.
-</RealityCheck>
-
-<RealityCheck>
-  Unbounded loops in write functions are a Denial-of-Service vulnerability: an attacker can spam dummy entries until legitimate users can never execute the function again.
+  A growing loop is also a gift to an attacker. If joining the list is cheap, someone can join from thousands of addresses until the function no longer fits. Nobody's key was stolen, and your contract is still finished.
 </RealityCheck>
 
 ---
 
-### 2. The Scale-Safe O(1) Fix
+### 3. The Fix: Stop Reading the List
+
+What does the contract need to know? Not "who are all the voters?". Only "has **this** person voted?". That is one locker, not a list, and you already know the tool for it: a mapping.
 
 ```solidity
-// ✅ THE SCALE-SAFE ARCHITECTURE
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
 contract ScalableVoting {
-    mapping(bytes32 => uint256) public votesReceived;
+    struct Candidate {
+        string name;
+        uint256 voteCount;
+    }
+
+    address public owner;
+    Candidate[] public candidates;
     mapping(address => bool) public hasVoted;
-    uint256 public totalVotersCount;
+    uint256 public totalVotes;
 
-    event VoteCast(address indexed voter, bytes32 indexed candidateId);
+    event VoteCast(address indexed voter, uint256 indexed candidateIndex);
 
-    function vote(bytes32 _candidateId) public {
+    constructor() {
+        owner = msg.sender;
+    }
+
+    function addCandidate(string calldata name) external {
+        require(msg.sender == owner, "Only the owner can add candidates");
+        candidates.push(Candidate({name: name, voteCount: 0}));
+    }
+
+    function vote(uint256 candidateIndex) external {
+        require(candidateIndex < candidates.length, "No such candidate");
         require(!hasVoted[msg.sender], "Already voted");
 
         hasVoted[msg.sender] = true;
-        votesReceived[_candidateId] += 1;
-        totalVotersCount += 1;
+        candidates[candidateIndex].voteCount += 1;
+        totalVotes += 1;
 
-        emit VoteCast(msg.sender, _candidateId);
+        emit VoteCast(msg.sender, candidateIndex);
     }
 }
 ```
 
-- **Zero loops:** Gas is identical for voter #1 and voter #10,000,000.
-- **No on-chain strings:** Candidate names live off-chain mapped to `bytes32` IDs.
-- **Event-driven UI:** Frontends and indexers listen to `VoteCast` for history.
+Three things changed:
 
-<MistakeCallout>
-  **The Off-Chain Indexing Blindspot:** Solidity is for verification, not search. Emit lightweight events for dashboards and keep contract state strictly `O(1)`.
-</MistakeCallout>
+- **`hasVoted` replaces the loop.** One read, however many people voted before you. That is **O(1)**.
+- **`totalVotes` replaces the list's length.** Adding 1 each time is cheaper than keeping everybody just to count them.
+- **`VoteCast` replaces the list itself.** If your page wants to show who voted, it reads the events.
+
+Measured the same way, every vote after the first costs 57,836 gas. Voter 2 and voter 100 pay the same.
+
+<KeyConfusion>
+  **"View functions are free. So can I loop inside one?"**
+
+  Free only when you call it from outside, like pressing a blue button in Remix. If a function that changes something calls your view function, its loop becomes part of that transaction, and somebody pays for every step.
+</KeyConfusion>
+
+---
+
+### 4. Find the Mistake in the AI's Version
+
+Esha asked an AI tool to "remove the loop from vote()". It did. Is the problem fixed?
+
+```solidity
+modifier onlyNewVoter() {
+    for (uint256 i = 0; i < voters.length; i++) {
+        require(voters[i] != msg.sender, "Already voted");
+    }
+    _;
+}
+
+function vote(uint256 candidateIndex) external onlyNewVoter {
+    require(candidateIndex < candidates.length, "No such candidate");
+    voters.push(msg.sender);
+    candidates[candidateIndex].voteCount += 1;
+}
+```
+
+**The loop moved. It didn't leave.** A modifier runs as part of the function, so every voter still pays for the whole list. `vote()` now looks clean, and that makes it worse: you have to open the modifier to see the cost.
 
 <AIAgentPlaybook
-  title="Refactor O(N) Loops to O(1) Mappings With AI"
-  prompt="Audit this Solidity contract for any O(N) loops over user-growable arrays. Replace them with O(1) mappings, running counters (`totalVotersCount`), and indexed events. Add a Foundry test verifying `vote()` gas stays constant at 10 vs 1,000 voters."
+  title="Hunt for Growing Loops With AI"
+  prompt="Here is my Solidity contract: [paste it]. List every loop, including loops inside modifiers, internal functions and view functions. For each one tell me: what list it walks through, who can make that list longer, and which transactions end up running it. Then replace any loop over a list that users can grow with a mapping, a counter or an event. Add a Foundry test that measures the gas of the main function for user 2 and user 1,000."
   watchFor={[
-    "Check that the AI didn't replace one loop with another hidden loop inside a modifier or helper.",
-    "Verify candidate names or descriptions aren't still stored as `string` in contract state."
+    "Open every modifier and helper yourself. A loop that moved is not a loop that was removed.",
+    "If the AI swaps a list for a mapping, check that the mapping is updated in the same function that reads it."
   ]}
   deployChecks={[
-    "Run `forge test --gas-report` and confirm `min` and `max` gas for `vote()` are nearly identical.",
-    "Verify your frontend reads candidate metadata off-chain and logs via `VoteCast` events."
+    "Compare the gas for user 2 and user 1,000. The two numbers should be almost the same.",
+    "Search the contract for the words for and while. For each match, name the most items it can ever have."
   ]}
 />
 
-<LessonChallenge>
-  Compare `ScalableVoting` to `NaiveVoting`: why does `totalVotersCount += 1` completely eliminate the need to store `address[] voterList` on-chain?
+<LessonChallenge id="how-i-broke-my-first-voting-system-find-the-loop">
+The organiser wants a closeElection function that finds the winner by looping over the candidates. Is that loop as dangerous as the one over voters? Think about who can make each list longer, then explain your answer in two or three sentences.
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-4/how-i-broke-my-first-voting-system"
-  title="Chapter Check: Gas Disasters & O(1)"
+  title="Chapter Check: The Gas Disaster"
   scope="chapter"
   trackSlug="track-1"
   moduleSlug="module-4"
   lessonSlug="how-i-broke-my-first-voting-system"
   questions={[
     {
-      question: "What happens when a single transaction requires more gas than the network's Block Gas Limit?",
+      question: "A function now needs more gas than one transaction is allowed to use. What can a user do?",
       options: [
-        "It splits across two blocks automatically",
-        "It is impossible to include in a block—the transaction reverts and burns gas",
-        "The validator pays the extra gas"
+        "Offer a higher price per unit of gas",
+        "Nothing. The call can't succeed while the loop is that long",
+        "Wait for a quieter time of day"
       ],
       correctIndex: 1,
-      explanation: "A transaction must fit inside one block's gas limit. Exceeding it permanently bricks that function.",
+      explanation: "The limit is on the amount of work, not the price. No fee makes a transaction that is too big fit.",
       topic: "Block Gas Limit"
     },
     {
-      question: "In `ScalableVoting`, how do you know how many people voted without looping over an array?",
+      question: "How does ScalableVoting know how many people voted, without keeping a list?",
       options: [
-        "Maintain a `uint256 public totalVotersCount` counter incremented in O(1) time on each vote",
-        "Call `mapping.length`",
-        "Store every voter in a `string`"
+        "It asks the mapping for its length",
+        "It reads its own past events",
+        "It adds 1 to a counter each time someone votes"
       ],
-      correctIndex: 0,
-      explanation: "A simple `uint256` counter gives you instant O(1) reads with flat gas.",
+      correctIndex: 2,
+      explanation: "Mappings have no length, and contracts can't read events. A counter gives the answer in one read.",
       topic: "O(1) Design"
     },
     {
-      question: "When asking Antigravity or Kiro to prove a contract has no O(N) gas scaling, what should `forge test --gas-report` show?",
+      question: "An AI tool says it removed the loop from vote(). What do you check first?",
       options: [
-        "Gas grows by 50% after 500 users",
-        "`min` and `max` gas for `vote()` remain flat regardless of total voter count",
-        "Gas is 0"
+        "Whether the loop moved into a modifier or helper that vote() still runs",
+        "Whether the contract has fewer lines",
+        "Whether vote() is now a view function"
       ],
-      correctIndex: 1,
-      explanation: "Flat min/max gas across small and large states proves O(1) execution.",
+      correctIndex: 0,
+      explanation: "Modifiers and internal functions run inside the same transaction, so a loop in there costs just as much.",
       topic: "Prompting & AI Setup"
     }
   ]}
