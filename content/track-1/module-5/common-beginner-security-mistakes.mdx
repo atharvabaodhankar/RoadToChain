@@ -1,6 +1,6 @@
 ---
 title: "Common Beginner Security Mistakes"
-description: "Origin authentication exploits, missing validations, and unsafe state assumptions."
+description: "Five lines that look reasonable and aren't: tx.origin, unchecked inputs, ignored results, false assumptions, and comments the code doesn't follow."
 track: 1
 trackName: "Solidity & Smart Contract Engineering"
 trackColor: "#3b82f6"
@@ -8,7 +8,7 @@ module: 5
 moduleName: "Security & Production Reality"
 lesson: 3
 difficulty: "intermediate"
-estimatedMinutes: 9
+estimatedMinutes: 12
 tags: ["security", "origin", "auth", "mistakes"]
 hasDiagram: true
 hasMistake: true
@@ -19,115 +19,228 @@ heroProjectContribution: "Essential security validations required to pass initia
 
 # Common Beginner Security Mistakes: Spoofed Caller IDs
 
-Early on, I saw `tx.origin` in Solidity docs and thought: *"Great! `tx.origin` always gives me the human MetaMask wallet that started the transaction, even if a contract sits in the middle."*
+Early on, I found `tx.origin` in the Solidity docs and thought: *"Great! This always gives me the real person who started the transaction, even if a contract sits in the middle."*
 
-That single assumption opens a classic **phishing drain**: if an owner clicks "Claim Free NFT" on a malicious site, that phishing contract can call `vault.withdrawAll(attacker)`—and inside your vault, `tx.origin` is *still* the owner!
+That is exactly what it does. And that is exactly why it is dangerous.
 
-<LessonImage
-  src="/images/track-1/beginner_security_mistakes.png"
-  alt="Beginner Security Mistakes"
-  caption="Using tx.origin for access control opens a phishing vulnerability where a malicious contract can proxy the owner's signature; always use msg.sender instead."
-/>
-
-<RealityCheck>
-  **Never** use `tx.origin` for authentication or access control. Always use `msg.sender`, which checks the immediate caller.
-</RealityCheck>
+None of the five mistakes in this lesson needs a clever attacker. Each one is a line that looks reasonable, compiles, and passes a quick test. So read them the way you'd look at photos of poisonous mushrooms: the goal is to recognise them in the wild.
 
 ---
 
-### 1. The `tx.origin` Phishing Exploit
+### 1. Trusting tx.origin
+
+When a contract calls another contract, there are two answers to "who is calling?".
+
+- `msg.sender` is whoever is calling **right now**: the last one in the chain.
+- `tx.origin` is the account that **started** the whole transaction.
+
+Suppose Tejas calls contract A, and A calls contract B. Inside B, `msg.sender` is A, and `tx.origin` is Tejas.
+
+Now look at this vault, which Tejas owns:
 
 ```solidity
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.20;
+pragma solidity ^0.8.20;
 
-contract VulnerableVault {
+contract TrustingVault {
     address public owner;
-    constructor() { owner = msg.sender; }
 
-    // ❌ VULNERABLE: Phishing contract can proxy the owner's tx.origin!
-    function withdrawAll(address payable _to) public {
-        require(tx.origin == owner, "Not owner");
-        _to.transfer(address(this).balance);
+    constructor() payable {
+        owner = msg.sender;
+    }
+
+    function withdrawAll(address payable to) external {
+        require(tx.origin == owner, "Not owner"); // the mistake
+
+        (bool success, ) = to.call{value: address(this).balance}("");
+        require(success, "Transfer failed");
     }
 }
 
-contract AttackPhishingContract {
-    VulnerableVault public vault;
+contract FreeNftTrap {
+    TrustingVault public vault;
     address payable public attacker;
 
-    constructor(address _vault) {
-        vault = VulnerableVault(_vault);
+    constructor(TrustingVault target) {
+        vault = target;
         attacker = payable(msg.sender);
     }
 
-    fallback() external payable {
-        vault.withdrawAll(attacker); // tx.origin is still the victim owner!
+    function claimFreeNft() external {
+        vault.withdrawAll(attacker);
     }
 }
 ```
 
-<MistakeCallout>
-  **The Unchecked Return Value Trap:** Never ignore the `bool` returned by `.call` or `.send`. If `.send()` fails, it returns `false` *without reverting*—so always use `(bool ok, ) = to.call{value: amt}(""); require(ok);` or OpenZeppelin `Address.sendValue`.
-</MistakeCallout>
+Tejas sees a website offering a free NFT and presses **Claim**. The trap calls the vault. The vault asks, "Did Tejas start this?" Yes. So it sends everything to the attacker.
+
+It is like a guard who lets a stranger in because you are standing somewhere in the same queue. Change the check to `msg.sender == owner`, and the vault sees the trap contract at the door and refuses.
+
+<LessonImage
+  src="/images/track-1/beginner_security_mistakes.png"
+  alt="Three common mistakes: checking tx.origin, not checking inputs, and number overflow in old Solidity"
+  caption="Mistake 3 is mostly history. Since Solidity 0.8, a number that gets too big makes the transaction revert. If AI gives you code that starts with an older version, ask for a new one."
+/>
+
+---
+
+### 2. Not Checking What Comes In
+
+Every input is a question: what is the worst value someone could send?
+
+- **An address** can be `address(0)`. Set that as the owner or the place fees go, and control or money is lost for good.
+- **An amount** can be 0, or enormous. If a fee has no upper limit, one wrong call can set it to 100%.
+- **An ID** can point to something that doesn't exist. A mapping doesn't complain. It just answers with 0, `false` or the empty address.
+
+The last one surprises people. Asking a mapping about a user who never signed up looks exactly like asking about a user with nothing.
+
+---
+
+### 3. Not Looking at the Answer
+
+Solidity has older ways to send ETH. One of them, `.send()`, returns `false` when the payment fails, and then **carries on** with the next line. A bare `.call` does the same.
+
+```solidity
+(bool success, ) = to.call{value: amount}("");
+require(success, "Transfer failed");
+```
+
+The second line matters as much as the first. Without it, your contract can write "paid" for money that never left. You will also see `.transfer()` in older code. It does revert when it fails, but it gives the receiver so little gas that some smart contract wallets can't accept the payment. That is why we use `.call` and check the result.
+
+---
+
+### 4. Assuming Things That Aren't Guaranteed
+
+Read this line and ask whether it is always true:
+
+```solidity
+require(address(this).balance == totalDeposits, "Books don't match");
+```
+
+It looks like good bookkeeping. But ETH can be pushed into a contract without calling any of its functions. One stranger sends a tiny amount that way, the two numbers never match again, and every function with this line is stuck. Use your own records to make decisions, and don't expect the balance to equal them exactly.
+
+<RealityCheck>
+  Here is one more wrong assumption: `private` does not mean secret. It only stops other contracts from reading a variable. Anybody can read your contract's storage from outside, so never put a password or an answer in there.
+</RealityCheck>
+
+---
+
+### 5. Believing the Comment
+
+This one is mine. My social app, **Socio3**, lets people report bad posts, and enough reports remove a post. We wanted popular posts to be safe, so the rule was meant to compare reports with likes. Here is the idea, much simplified:
+
+```solidity
+uint256 public reportsPerLike = 2; // reports must be 2x the likes
+
+function reportPost(uint256 postId) external {
+    // (the check for one report per address is left out here)
+    reportCount[postId] += 1;
+
+    // remove posts with many reports and few likes
+    if (reportCount[postId] >= 3) {
+        isRemoved[postId] = true;
+    }
+}
+```
+
+Read only the comments, and the rule sounds fair. Now read only the code. Where are the likes?
+
+Nowhere. `reportsPerLike` is set at the top, and nothing ever reads it. The real rule is: **three reports remove any post, even one with a thousand likes.** And new addresses are free, so three reports may not even be three people.
+
+The code compiled, and the comments described the rule we wanted. That is why it is so easy to miss. A comment is a wish. Only the code runs.
+
+So when you read a contract, do it twice. First cover the comments and say what each line does. Then uncover them and compare. And for every setting, search for its name: if it appears only where it is declared or changed, it does nothing.
+
+---
+
+### 6. Find the Mistakes in the AI's Version
+
+Esha asked AI for a function that pays a competition winner. Find **two** mistakes from this lesson. One is in what it does, and one is in what it doesn't do.
+
+```solidity
+function payWinner(address payable winner, uint256 amount) external {
+    require(msg.sender == owner, "Not owner");
+
+    paid[winner] = true;
+    winner.send(amount);
+    emit WinnerPaid(winner, amount);
+}
+```
+
+**Mistake 1: nobody looks at the answer.** If `send` fails, the contract still records the winner as paid and announces it to the world. The winner has nothing, and the records say otherwise.
+
+**Mistake 2: nobody checks what comes in.** An empty `winner` address sends the prize where no one can ever reach it. And nothing stops the owner from paying the same winner twice, although `paid` is sitting right there.
+
+The compiler does warn about the unused `send` result. Read compiler warnings. They are free advice.
 
 <AIAgentPlaybook
-  title="Scan for Beginner Security Bugs With Your AI Agent"
-  prompt="Audit this Solidity codebase for: (1) any use of `tx.origin` for auth, (2) unchecked low-level `.call` / `.send` return values, (3) missing zero-address checks in constructors/setters, and (4) missing `nonReentrant` on ETH/token withdrawals. Fix each and add Foundry regression tests."
+  title="Run the Five Checks on Any Contract"
+  prompt="Review this Solidity contract: [paste it]. Check only these five things. (1) Is tx.origin used to decide who is allowed? (2) For every function input, what is the worst value someone could send, and which line stops it? (3) Is the result of every call and send checked? (4) Which lines assume something that isn't guaranteed, such as an exact ETH balance or that an ID exists? (5) Does each comment, variable name and error message match what the code really does, and is any setting never used? Answer in a table with the exact line quoted. If you find nothing for a check, say so. Do not change the code yet."
   watchFor={[
-    "Ensure the AI replaces `tx.origin` with `msg.sender` (never just add a comment).",
-    "Check that every `.call{value: ...}` checks `require(success)`."
+    "If the AI says an input is checked, find the require line yourself.",
+    "Be suspicious of a long list of small issues. Ask which one could lose money, and start there."
   ]}
   deployChecks={[
-    "Run `forge test` with an adversarial proxy-call test proving intermediate contracts cannot bypass `onlyOwner`.",
-    "Run static analysis (`slither .`) before testnet deployment."
+    "Search the project for tx.origin, .send( and .call. Read every match yourself.",
+    "Compile and read every warning. Fix it, or write down why it is harmless."
   ]}
 />
 
-<LessonChallenge>
-  If Atharva calls `ContractA`, which calls `ContractB`, what are `msg.sender` and `tx.origin` inside `ContractB`?
+<LessonChallenge id="common-beginner-security-mistakes-who-is-calling">
+Atharva calls ContractA, which calls ContractB, which calls ContractC. Inside ContractC, what are msg.sender and tx.origin? Then explain which one you would use to protect ContractC, and why.
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-5/common-beginner-security-mistakes"
-  title="Chapter Check: Auth & Return-Value Hygiene"
+  title="Chapter Check: Five Common Mistakes"
   scope="chapter"
   trackSlug="track-1"
   moduleSlug="module-5"
   lessonSlug="common-beginner-security-mistakes"
   questions={[
     {
-      question: "Atharva's wallet calls `PhishingContract`, which calls `Vault.withdraw()`. Inside `Vault`, what are `msg.sender` and `tx.origin`?",
+      question: "Tejas presses a button on a fake site. It calls FreeNftTrap, which calls the vault Tejas owns. What does the vault see?",
       options: [
-        "Both are Atharva's wallet",
-        "`msg.sender` is `PhishingContract`; `tx.origin` is Atharva's wallet",
-        "`msg.sender` is Atharva; `tx.origin` is `PhishingContract`"
+        "msg.sender is Tejas, and tx.origin is the trap",
+        "msg.sender is the trap, and tx.origin is Tejas",
+        "Both are Tejas"
       ],
       correctIndex: 1,
-      explanation: "`msg.sender` is the immediate caller (`PhishingContract`), while `tx.origin` is the original EOA that signed the transaction.",
+      explanation: "The trap is the one calling right now. Tejas only started the transaction, which is why tx.origin is fooled.",
       topic: "tx.origin vs msg.sender"
     },
     {
-      question: "Why is ignoring the `bool` return value of `payable(user).send(amount)` dangerous?",
+      question: "A function uses .send() and ignores the result. The payment fails. What happens next?",
       options: [
-        "`.send()` does not revert on failure—it returns `false`, letting the rest of your function run as if payment succeeded",
-        "`.send()` always reverts with no error message",
-        "`.send()` sends double the ETH"
+        "The function carries on as if the payment worked",
+        "The transaction reverts by itself",
+        "The network tries again later"
       ],
       correctIndex: 0,
-      explanation: "Always check the `bool` success return value (or use `Address.sendValue`) so failed transfers revert the transaction.",
+      explanation: "send returns false and nothing else happens. Unless your code checks it, the records will be wrong.",
       topic: "Unchecked Calls"
     },
     {
-      question: "What should you include in your AI security review prompt before deploying a contract?",
+      question: "AI tells you that 'all inputs are validated'. What is the best reply?",
       options: [
-        "Ask the AI to check for `tx.origin` auth, unchecked `.call`/`.send` returns, and missing zero-address checks",
-        "Ask the AI to skip `require` checks to save gas",
-        "Ask the AI to mark all functions `payable`"
+        "Thank you, deploying now",
+        "Add more comments, please",
+        "For each input, show me the worst value and the exact line that refuses it"
       ],
-      correctIndex: 0,
-      explanation: "Explicitly naming common vulnerability classes gives your AI agent a concrete checklist to audit against.",
+      correctIndex: 2,
+      explanation: "Ask for evidence you can check. A quoted line is easy to confirm. A general statement isn't.",
       topic: "Prompting & AI Setup"
+    },
+    {
+      question: "A contract declares likesNeeded = 10, and a comment says popular posts are protected. No function ever reads likesNeeded. What is true?",
+      options: [
+        "Posts with 10 likes are protected, because the variable is public",
+        "The comment protects them until someone changes it",
+        "Likes protect nothing, whatever the comment says"
+      ],
+      correctIndex: 2,
+      explanation: "Only code that runs can enforce a rule. A setting that nothing reads has no effect.",
+      topic: "Reading Code"
     }
   ]}
 />

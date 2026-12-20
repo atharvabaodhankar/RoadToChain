@@ -9,7 +9,7 @@ module: 5
 moduleName: "Security & Production Reality"
 lesson: 1
 difficulty: "advanced"
-estimatedMinutes: 10
+estimatedMinutes: 15
 tags: ["security", "reentrancy", "hacks", "diagram"]
 hasDiagram: true
 hasMistake: true
@@ -20,132 +20,203 @@ heroProjectContribution: "Core security pattern understanding required to pass s
 
 # Reentrancy Explained: The Slow ATM Dispenser
 
-When I first read about **The DAO hack** ($60M drained in 2016, forcing Ethereum to hard-fork), I assumed the attacker found some exotic cryptography flaw. They didn't. They exploited **four lines of code** that paid out ETH *before* updating the user's balance.
+When I first read about **The DAO hack**, I assumed the attacker had found some exotic flaw in the cryptography. In 2016, about $60 million worth of ETH was drained from one contract. The damage was so big that most of the Ethereum community agreed to change the blockchain itself to undo it.
 
-When a contract sends ETH via `msg.sender.call{value: amount}("")`, it **hands control** to the recipient's `receive()` function—letting an attacker contract call `withdraw()` again before the first call ever reaches `balances[msg.sender] = 0`.
+It wasn't cryptography. It was a few lines in the wrong order. The contract paid out the money *before* it wrote down that the money was gone.
 
-```
-  [ Attacker Contract ] ──1. Call withdraw() ──> [ VulnerableVault ]
-           │                                             │
-      3. Re-enter                                    2. Send ETH
-      withdraw() ────────────────────────────────────────┤
-           │                                             ▼
-           ▼                                      (Control handed over!)
-  [ Loop drains vault until empty ]
-```
-
-<LessonImage
-  src="/images/track-1/reentrancy_attack.png"
-  alt="Reentrancy Attack"
-  caption="A reentrancy attack occurs when a vulnerable vault sends ETH before resetting the sender's balance, allowing a malicious fallback function to recursively drain funds."
-/>
-
-<RealityCheck>
-  Reentrancy is not ancient history—variants like cross-function and read-only reentrancy still drain millions in DeFi every year. Any external call or ETH transfer is a potential re-entry point.
-</RealityCheck>
+You can learn to spot this in ten seconds. Let's do it slowly first.
 
 ---
 
-### 1. Vulnerable vs. Checks-Effects-Interactions (CEI)
+### 1. The ATM That Writes Things Down Too Late
+
+Imagine an ATM with a strange habit. You have 100 in your account. You ask for 100. It hands you the cash, and only **after** you walk away does it update your balance.
+
+So you don't walk away. With the cash in your hand, you press the button again. The ATM checks your balance. It still says 100. Out comes another 100. And again, until the machine is empty.
+
+That is **reentrancy**: entering a function again before its first run has finished.
+
+"But code runs one line at a time," you may say. "How can anyone press the button in the middle?" That is the surprising part.
+
+---
+
+### 2. Sending ETH Wakes Up the Other Side
 
 ```solidity
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.20;
+pragma solidity ^0.8.20;
 
 contract VulnerableVault {
     mapping(address => uint256) public balances;
 
-    // ❌ VULNERABLE: Interaction happens BEFORE state update
-    function withdraw() public {
-        uint256 amount = balances[msg.sender];
-        require(amount > 0, "No balance");
-
-        (bool success, ) = msg.sender.call{value: amount}("");
-        require(success, "Transfer failed");
-
-        balances[msg.sender] = 0; // Too late!
+    function deposit() external payable {
+        balances[msg.sender] += msg.value;
     }
-}
 
-contract SecureVault {
-    mapping(address => uint256) public balances;
-
-    // ✅ SECURE: Checks -> Effects -> Interactions
-    function withdraw() public {
-        // 1. CHECK
+    function withdraw() external {
         uint256 amount = balances[msg.sender];
         require(amount > 0, "No balance");
 
-        // 2. EFFECT (update state BEFORE external call)
-        balances[msg.sender] = 0;
-
-        // 3. INTERACTION (send ETH last)
         (bool success, ) = msg.sender.call{value: amount}("");
         require(success, "Transfer failed");
+
+        balances[msg.sender] = 0;
     }
 }
 ```
 
-<MistakeCallout>
-  **Belt-and-Suspenders Defense:** Always follow **Checks-Effects-Interactions (CEI)** *and* add OpenZeppelin's `ReentrancyGuard` (`nonReentrant` modifier) on any function that moves ETH or tokens.
-</MistakeCallout>
+One line here needs a careful look:
+
+```solidity
+(bool success, ) = msg.sender.call{value: amount}("");
+```
+
+It sends `amount` of ETH to the caller. `success` tells you whether it arrived. But if the caller is a **contract**, this line does more than move money. It runs code in that contract: a special function called `receive()`. Until `receive()` finishes, the vault is paused, waiting on exactly this line.
+
+So what would an attacker put in there?
+
+```solidity
+contract Attacker {
+    VulnerableVault public vault;
+
+    constructor(VulnerableVault target) {
+        vault = target;
+    }
+
+    function attack() external payable {
+        vault.deposit{value: msg.value}();
+        vault.withdraw();
+    }
+
+    receive() external payable {
+        if (address(vault).balance >= msg.value) {
+            vault.withdraw();
+        }
+    }
+}
+```
+
+`receive()` presses the button again. The vault hasn't reached `balances[msg.sender] = 0` yet, so the check passes again. If ten people put in 1 ETH each, the attacker adds 1 ETH and leaves with 11.
+
+<LessonImage
+  src="/images/track-1/reentrancy_attack.png"
+  alt="Timeline of a reentrancy attack: deposit, withdraw, and withdraw again before the balance is updated"
+  caption="Follow step 4. The balance still says 1 ETH, because the line that clears it hasn't run yet."
+/>
+
+---
+
+### 3. The Fix Is the Order
+
+```solidity
+function withdraw() external {
+    // 1. Checks: is this allowed?
+    uint256 amount = balances[msg.sender];
+    require(amount > 0, "No balance");
+
+    // 2. Effects: write it down
+    balances[msg.sender] = 0;
+
+    // 3. Interactions: only now talk to the outside
+    (bool success, ) = msg.sender.call{value: amount}("");
+    require(success, "Transfer failed");
+}
+```
+
+The same lines, with one of them moved. If the attacker calls back in now, the balance is already 0 and the first `require` refuses. The failure undoes the whole attack.
+
+This order has a name: **Checks-Effects-Interactions**. Check the rules, update your own records, and only then call anyone else.
+
+There is also a second lock. OpenZeppelin's `ReentrancyGuard` gives you a modifier called `nonReentrant`. It works like the lock on a toilet door: while someone is inside, nobody else gets in, including the person who is already inside. Use both. The order is your real protection, and the lock is there for the day somebody gets the order wrong.
+
+---
+
+### 4. Find the Mistake in the AI's Version
+
+Radhika asked AI to "make the vault safe from reentrancy". It added the lock. It also added a way to move your balance to a friend. Is it safe?
+
+```solidity
+function withdraw() external nonReentrant {
+    uint256 amount = balances[msg.sender];
+    require(amount > 0, "No balance");
+
+    (bool success, ) = msg.sender.call{value: amount}("");
+    require(success, "Transfer failed");
+
+    balances[msg.sender] = 0;
+}
+
+function moveBalance(address friend) external {
+    uint256 amount = balances[msg.sender];
+    balances[msg.sender] = 0;
+    balances[friend] += amount;
+}
+```
+
+**The lock is on one door, and the house has two.** During the payout, the attacker can't call `withdraw` again. But they can call `moveBalance`. Their balance still shows the full amount, so it moves to a second account they own. They have the ETH *and* the balance.
+
+The AI added the lock and left the order wrong. Move `balances[msg.sender] = 0` above the payment, and both doors are closed.
+
+<RealityCheck>
+  This isn't only about sending ETH. **Any** call to a contract you didn't write can run code you didn't expect, and that code can call you back. When you see one, look at what your contract hasn't written down yet.
+</RealityCheck>
 
 <AIAgentPlaybook
-  title="Audit & Test Reentrancy With Your AI Agent"
-  prompt="Audit this Solidity contract for reentrancy (including cross-function reentrancy). Enforce Checks-Effects-Interactions and add OpenZeppelin `ReentrancyGuard` (`nonReentrant`). Write a Foundry exploit test with a malicious `receive()` contract that attempts to drain `withdraw()` and assert the attack reverts."
+  title="Make AI Attack Your Withdraw Function"
+  prompt="Here is my Solidity contract: [paste it]. Find every line that calls another address, including ETH transfers and token calls. For each one, list which storage variables are still out of date at that moment, and which other functions read those variables. Then reorder the code as Checks-Effects-Interactions and add OpenZeppelin's nonReentrant to every function that moves money. Write a Foundry test with an Attacker contract whose receive() calls back in, and show that it steals money from the old version and fails on the new one."
   watchFor={[
-    "Make sure the AI updates *all* state (`balances[msg.sender] = 0`) *before* `.call{value: ...}`.",
-    "Check that `nonReentrant` is applied to every withdraw/claim path, not just one."
+    "Adding nonReentrant is not enough. Check that the balance is updated above the external call.",
+    "The test must succeed in stealing from the old version. If it doesn't, it isn't testing the attack."
   ]}
   deployChecks={[
-    "Run `forge test` including the adversarial `Attacker` contract test.",
-    "Run `slither .` if installed to double-check for reentrancy warnings."
+    "For every external call, point at the line above it that updates the records.",
+    "Run forge test and read the attacker test by name. Try this only on your own contracts, on a local or test network."
   ]}
 />
 
-<LessonChallenge>
-  In `SecureVault`, if `msg.sender.call{value: amount}("")` returns `false` and you forgot `require(success)`, why would the user lose their balance permanently without receiving ETH?
+<LessonChallenge id="reentrancy-explained-forgotten-success">
+Take the fixed withdraw function and imagine that someone deletes the line that checks success. A payment fails. What does the user's balance say now, and where is their ETH?
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-5/reentrancy-explained"
-  title="Chapter Check: Reentrancy & CEI"
+  title="Chapter Check: Reentrancy"
   scope="chapter"
   trackSlug="track-1"
   moduleSlug="module-5"
   lessonSlug="reentrancy-explained"
   questions={[
     {
-      question: "What is the correct order of operations in the Checks-Effects-Interactions (CEI) pattern?",
+      question: "Why can an attacker call withdraw again before the first call has finished?",
       options: [
-        "Send ETH first, check balance second, update state last",
-        "Check conditions, update contract state (`balances = 0`), then perform external calls",
-        "Update state inside the recipient's `receive()` function"
+        "Sending ETH to a contract runs that contract's code, while the vault waits",
+        "The network runs two transactions at the same time",
+        "The attacker has stolen the owner's key"
+      ],
+      correctIndex: 0,
+      explanation: "The payment hands control to the receiver. Their receive() function can call anything, including the vault.",
+      topic: "Reentrancy"
+    },
+    {
+      question: "What is the safe order inside a withdraw function?",
+      options: [
+        "Send the ETH, check the balance, set it to zero",
+        "Check the balance, send the ETH, set it to zero",
+        "Check the balance, set it to zero, send the ETH"
+      ],
+      correctIndex: 2,
+      explanation: "Checks, Effects, Interactions. If the records are already updated, calling back in gains nothing.",
+      topic: "Reentrancy"
+    },
+    {
+      question: "AI added nonReentrant to withdraw, but the balance is still cleared after the payment. What is your verdict?",
+      options: [
+        "Safe, because the lock stops every attack",
+        "Not fixed, because another function without the lock can still use the old balance",
+        "Safe, as long as the contract is verified"
       ],
       correctIndex: 1,
-      explanation: "Zeroing out the user's balance before making the external call ensures any re-entrant call fails the balance check.",
-      topic: "Reentrancy & CEI"
-    },
-    {
-      question: "Why should you combine CEI with OpenZeppelin's `nonReentrant` modifier?",
-      options: [
-        "It prevents cross-function reentrancy across shared state even when functions are complex",
-        "It reduces deployment gas to zero",
-        "It replaces `require(success)`"
-      ],
-      correctIndex: 0,
-      explanation: "A mutex lock (`nonReentrant`) blocks any re-entry into guarded functions while an execution is still in progress.",
-      topic: "Reentrancy & CEI"
-    },
-    {
-      question: "What is the best Foundry test to ask Cursor or Claude Code to write for a `withdraw()` function?",
-      options: [
-        "An adversarial test deploying an `Attacker` contract whose `receive()` calls `withdraw()` recursively",
-        "Only test withdrawing to an EOA wallet",
-        "Skip tests if `nonReentrant` is imported"
-      ],
-      correctIndex: 0,
-      explanation: "An adversarial attacker contract test proves your reentrancy protection actually blocks recursive drains.",
+      explanation: "The lock only guards functions that carry it. Fix the order first, then add the lock as a second layer.",
       topic: "Prompting & AI Setup"
     }
   ]}

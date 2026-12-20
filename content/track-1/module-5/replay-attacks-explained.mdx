@@ -8,7 +8,7 @@ module: 5
 moduleName: "Security & Production Reality"
 lesson: 2
 difficulty: "advanced"
-estimatedMinutes: 10
+estimatedMinutes: 13
 tags: ["security", "signatures", "replays"]
 hasDiagram: true
 hasMistake: true
@@ -19,122 +19,193 @@ heroProjectContribution: "Core signature security foundations required to protec
 
 # Replay Attacks: The Photocopied Bank Check
 
-When I first built an off-chain voucher/signature check, I thought signing `"Pay Tejas 1 ETH"` once meant Tejas could claim 1 ETH once. Instead, Tejas could submit that exact same signature **ten times**—or replay it on another chain—because an off-chain signature has no built-in "spent" flag.
+When I first built a voucher system with signatures, I thought it was simple. I sign "Pay Tejas 1 ETH", Tejas hands the signature to the contract, and Tejas gets 1 ETH. Once.
 
-<LessonImage
-  src="/images/track-1/replay_attack_nonce.png"
-  alt="Replay Attacks Explained"
-  caption="Without unique nonces and chain IDs in signature hashes, an offline approval signature can be copied and replayed multiple times on the same or forks of the network."
-/>
+Why once? Because I *meant* once. But nothing in my code said so. Tejas could hand in exactly the same signature **ten times** and be paid ten times. Every time, the contract would check it and find it perfectly valid.
 
-<RealityCheck>
-  A cryptographic signature is infinitely copyable offline data. Unless your contract binds it to a **per-user nonce**, **`block.chainid`**, and **`address(this)`** (ideally via EIP-712), it can be replayed.
-</RealityCheck>
+And it would be right. The signature *was* valid. That is what makes this bug so easy to miss.
 
 ---
 
-### 1. Vulnerable vs. Replay-Safe Signature Verification
+### 1. A Signature Has No Memory
+
+Think of a paper cheque. The bank takes it, stamps it "PAID" and keeps it. You can't use it twice, because the paper is gone.
+
+Now imagine a bank that accepts **photocopies** and never writes down which cheques it has paid. One cheque would be enough to empty the account.
+
+A digital signature is always a photocopy. It is a short piece of data, and copying it is free. It proves one thing: *this person approved this message*. It doesn't know whether it has been used before. If that matters, **your contract has to remember.**
+
+Using a valid signature a second time is called a **replay attack**.
+
+Why use signed vouchers at all? Because signing is free. The organiser can sign two hundred vouchers without sending a single transaction, and each winner pays the gas for their own claim.
+
+---
+
+### 2. The Version That Pays Twice
+
+```solidity
+function claim(uint256 amount, bytes calldata signature) external {
+    bytes32 messageHash = keccak256(abi.encode(msg.sender, amount));
+    address approvedBy = messageHash.toEthSignedMessageHash().recover(signature);
+    require(approvedBy == signer, "Not signed by the organiser");
+
+    (bool success, ) = msg.sender.call{value: amount}("");
+    require(success, "Transfer failed");
+}
+```
+
+Take it line by line:
+
+- `keccak256(abi.encode(...))` packs the details together and hashes them. This must be exactly what the organiser signed.
+- `toEthSignedMessageHash()` adds the standard prefix that wallets put on signed messages.
+- `recover(signature)` works out **which address** made this signature for this hash.
+- The `require` checks that it was the organiser's.
+
+`msg.sender` is inside the hash, so Manas can't cash Tejas's voucher. Good. But call it again with the same two values, and every line passes again.
+
+<LessonImage
+  src="/images/track-1/replay_attack_nonce.png"
+  alt="Two replay attacks: the same signature used on a second network, and the same signature used twice on one contract"
+  caption="This lesson is about the right side: the same signature, sent again. The left side, a copy used on another network, comes back in Track 6."
+/>
+
+---
+
+### 3. Give Every Voucher a Number
+
+Real cheques have a number printed on them. The bank crosses it off when it pays. We do the same.
+
+You have met the word for this: a **nonce**, a number used once. Your account has one that counts your transactions. Here we make our own, one for each voucher.
 
 ```solidity
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.20;
+pragma solidity ^0.8.20;
 
-import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
-contract SecureValidator {
+contract PrizeVouchers {
     using ECDSA for bytes32;
     using MessageHashUtils for bytes32;
 
-    address public signer;
-    mapping(address => uint256) public nonces;
+    address public immutable signer;
+    mapping(uint256 => bool) public usedNonces;
 
-    constructor(address _signer) {
-        require(_signer != address(0), "Zero signer");
-        signer = _signer;
+    constructor(address organiser) payable {
+        require(organiser != address(0), "Organiser is missing");
+        signer = organiser;
     }
 
-    function claimFundsSecure(uint256 _amount, uint256 _nonce, bytes calldata _signature) public {
-        require(_nonce == nonces[msg.sender], "Invalid nonce");
+    function claim(uint256 amount, uint256 nonce, bytes calldata signature) external {
+        require(!usedNonces[nonce], "Voucher already used");
 
-        // Bind to user, amount, nonce, chainId, and THIS contract address
-        bytes32 messageHash = keccak256(abi.encodePacked(
-            msg.sender,
-            _amount,
-            _nonce,
-            block.chainid,
-            address(this)
-        ));
+        bytes32 messageHash = keccak256(
+            abi.encode(msg.sender, amount, nonce, address(this), block.chainid)
+        );
+        address approvedBy = messageHash.toEthSignedMessageHash().recover(signature);
+        require(approvedBy == signer, "Not signed by the organiser");
 
-        address recovered = messageHash.toEthSignedMessageHash().recover(_signature);
-        require(recovered == signer, "Invalid signature");
+        usedNonces[nonce] = true;
 
-        nonces[msg.sender] += 1; // Invalidate signature forever
-        payable(msg.sender).transfer(_amount);
+        (bool success, ) = msg.sender.call{value: amount}("");
+        require(success, "Transfer failed");
     }
 }
 ```
 
+Three things make it work, and you need all three:
+
+1. **Check** that this number hasn't been used.
+2. **Sign** the number, by putting it inside the hash.
+3. **Cross it off** before paying. That is Checks-Effects-Interactions from the last lesson.
+
+What are `address(this)` and `block.chainid` doing in there? They write "only for this contract, on this network" on the voucher. Without them, the same signature would also work on a second copy of the contract. [Track 6](/learn/track-6/module-1/replay-attacks-nonces) covers those cases, and expiry dates too.
+
 <MistakeCallout>
-  **The `ecrecover` Zero-Address Trap:** Raw `ecrecover` returns `address(0)` on malformed signatures—if `signer` was ever `address(0)`, any junk bytes would pass! Use OpenZeppelin's `ECDSA.recover` (which reverts on `address(0)`) and check `_signer != address(0)`.
+  **The empty address trap.** Solidity has a built-in function for this job, `ecrecover`. Give it a broken signature and it doesn't fail. It quietly returns `address(0)`. If `signer` was never set, that is `address(0)` too, so rubbish counts as approval. OpenZeppelin's `recover` refuses instead, which is why we use it.
 </MistakeCallout>
 
+---
+
+### 4. Find the Mistake in the AI's Version
+
+Sakshi told AI to "add a nonce so vouchers can't be reused". It checks the number and crosses it off. What is still wrong?
+
+```solidity
+function claim(uint256 amount, uint256 nonce, bytes calldata signature) external {
+    require(!usedNonces[nonce], "Voucher already used");
+
+    bytes32 messageHash = keccak256(abi.encode(msg.sender, amount));
+    address approvedBy = messageHash.toEthSignedMessageHash().recover(signature);
+    require(approvedBy == signer, "Not signed by the organiser");
+
+    usedNonces[nonce] = true;
+
+    (bool success, ) = msg.sender.call{value: amount}("");
+    require(success, "Transfer failed");
+}
+```
+
+**The nonce isn't in the hash.** The organiser never signed it, so Tejas can pick any number. Claim with nonce 1, then 2, then 3. Same signature, new number, paid every time. It is a cheque where the customer writes in the cheque number.
+
+Whenever you review code like this, ask about every input: **did the signer actually sign this value?**
+
 <AIAgentPlaybook
-  title="Implement EIP-712 Replay-Proof Signatures With AI"
-  prompt="Implement signature verification using OpenZeppelin `EIP712` and `ECDSA` with a per-user `nonces[user]++` mapping. Include `block.chainid` and `address(this)` in the domain separator. Write Foundry tests proving: (1) valid signature succeeds, (2) replaying the same signature reverts."
+  title="Ask AI to Replay Its Own Signature"
+  prompt="Write a Solidity 0.8.20 contract where an organiser signs vouchers off-chain and winners claim ETH with them. Use OpenZeppelin ECDSA and MessageHashUtils. Every voucher has its own nonce. Before the code, list every value inside the signed hash and say what goes wrong if it is left out. Then write Foundry tests using vm.sign: a valid claim works, the same claim again is refused, the same signature with a different nonce is refused, and the same signature sent by another account is refused."
   watchFor={[
-    "Check that the AI uses OpenZeppelin `ECDSA.recover` (not raw `ecrecover` without a `!= address(0)` check).",
-    "Verify `nonces[user]` is incremented *before* any external transfer (CEI)."
+    "Compare the function's inputs with the values in the hash. Anything the caller can change must be inside the hash.",
+    "The nonce must be marked as used before the ETH is sent."
   ]}
   deployChecks={[
-    "Run `forge test` with a replay test that calls the claim function twice with the same signature.",
-    "Confirm your frontend `signTypedData` domain (`name`, `version`, `chainId`, `verifyingContract`) matches the Solidity `EIP712` constructor."
+    "Run forge test and find the test that sends the same signature twice. It must be refused.",
+    "In tests, use keys created for testing. Never put a real private key in a test file or a prompt."
   ]}
 />
 
-<LessonChallenge>
-  If you omitted `address(this)` from the signed hash in `SecureValidator`, how could an attacker replay Tejas's signature if you deployed a second copy of the contract on the same chain?
+<LessonChallenge id="replay-attacks-explained-second-copy">
+Suppose address(this) were left out of the hash. The organiser deploys a second PrizeVouchers contract for next year's event, with the same signer. What can last year's winners do, and why doesn't usedNonces stop them?
 </LessonChallenge>
 
 <LessonQuiz
   quizId="track-1/module-5/replay-attacks-explained"
-  title="Chapter Check: Signature Replay Protection"
+  title="Chapter Check: Signatures Used Twice"
   scope="chapter"
   trackSlug="track-1"
   moduleSlug="module-5"
   lessonSlug="replay-attacks-explained"
   questions={[
     {
-      question: "Which three fields must a signed message include to prevent same-chain, cross-chain, and cross-contract replays?",
+      question: "Tejas sends the same valid signature a second time. Nothing in the contract tracks used vouchers. What happens?",
       options: [
-        "Only `msg.sender` and `amount`",
-        "A sequential `nonce`, `block.chainid`, and `address(this)`",
-        "The user's email and timestamp"
+        "It is refused, because a signature expires after one use",
+        "His wallet blocks it",
+        "He is paid again, because the signature is still valid"
       ],
-      correctIndex: 1,
-      explanation: "The nonce blocks repeats on the same contract, `block.chainid` blocks cross-chain replays, and `address(this)` blocks replays on other contracts.",
+      correctIndex: 2,
+      explanation: "A signature only proves approval. Remembering that it was used is the contract's job.",
       topic: "Signature Replay"
     },
     {
-      question: "Why is raw `ecrecover` dangerous if you don't check `recovered != address(0)`?",
+      question: "Why must the nonce be inside the signed hash?",
       options: [
-        "Malformed signatures return `address(0)`, which can bypass checks if `signer` is uninitialized",
-        "`ecrecover` costs 1 million gas",
-        "`ecrecover` leaks the user's private key"
+        "Otherwise the caller can choose a new number and reuse the signature",
+        "Otherwise the hash is too short",
+        "Otherwise the claim costs more gas"
       ],
       correctIndex: 0,
-      explanation: "Always use OpenZeppelin's `ECDSA.recover`, which rejects zero-address recoveries and signature malleability.",
+      explanation: "If the signer didn't sign the number, the number proves nothing. The caller can write in anything.",
       topic: "Signature Replay"
     },
     {
-      question: "What test should you ask Antigravity or Kiro to write for any signature-gated function?",
+      question: "Which test tells you the most about an AI-written claim function?",
       options: [
-        "Only test a valid signature once",
-        "Submit the exact same valid signature a second time and assert it reverts",
-        "Skip signature tests on local Anvil"
+        "A single valid claim that works",
+        "The same valid claim sent twice, where the second one must be refused",
+        "A check that the contract compiles"
       ],
       correctIndex: 1,
-      explanation: "A replay test immediately proves your nonce or spent-hash invalidation actually works.",
+      explanation: "The broken version passes the first test too. Only sending it twice shows the bug.",
       topic: "Prompting & AI Setup"
     }
   ]}

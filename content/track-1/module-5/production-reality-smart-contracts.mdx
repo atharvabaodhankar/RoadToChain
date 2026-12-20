@@ -8,7 +8,7 @@ module: 5
 moduleName: "Security & Production Reality"
 lesson: 4
 difficulty: "intermediate"
-estimatedMinutes: 10
+estimatedMinutes: 14
 tags: ["audits", "upgrades", "monitoring"]
 hasDiagram: true
 hasMistake: false
@@ -19,93 +19,208 @@ heroProjectContribution: "Core process foundations required to deploy secure and
 
 # Production Reality: The Space Station Launch
 
-When I shipped Web2 apps, a bug meant pushing a fix and watching Vercel redeploy in 45 seconds. When I deployed to mainnet for the first time, **that safety net vanished**. Once live, my contract floated in public space—immutable and open to every bot on the internet.
+When I shipped normal web apps, a bug meant pushing a fix and watching Vercel redeploy in 45 seconds. Deploy a contract to mainnet, and **that safety net is gone**. It is out there, unchangeable, and open to every bot on the internet.
 
-Surviving mainnet meant treating deployment like a space station launch with **defense in depth**:
+My own projects still run on testnets while I prepare for Polygon mainnet, and this lesson is the list I'm working through. I think of it as launching a space station. You can't drive up there with a screwdriver. Whatever you will need in an emergency has to be on board before the rocket leaves.
 
-1. **Independent Audits:** Second set of expert eyes + fuzzing before mainnet.
-2. **Circuit Breakers (`Pausable`):** `whenNotPaused` lets a multi-sig freeze withdrawals if an exploit hits.
-3. **Timelocks (`TimelockController`):** 24–48 hour delay on admin/upgrade actions so users can exit if they disagree.
-4. **Real-Time Telemetry:** Alerts (Tenderly / Defender) on unexpected balance drops or admin calls.
+So what do you pack?
 
-<LessonImage
-  src="/images/track-1/production_smart_contracts.png"
-  alt="Production Reality of Smart Contracts"
-  caption="Production dApps implement a defense-in-depth system: pre-launch audits, emergency circuit breakers (pause keys), administrative timelocks, and real-time telemetry monitoring."
-/>
+---
+
+### 1. Before Launch: Let Someone Else Look
+
+You can't proofread your own writing well, because you see what you meant. Code is the same.
+
+An **audit** is a review by security experts who weren't involved in writing the code. They read it line by line, try to break it, and give you a report. Before you pay for one, do the cheap things: tests for every refusal, a read-through with the questions from this track, and a free scanner such as Slither.
+
+There is one more good rehearsal: a **fork test**. Foundry can copy the current state of a real network onto your laptop. You test against the real contracts and real balances, and spend nothing.
 
 <RealityCheck>
-  An audit is **not** a 100% guarantee—audited protocols get hacked every month. Circuit breakers, timelocks, and monitoring are what limit the blast radius when something goes wrong.
+  An audit is not a guarantee. It covers one version of the code, for a limited time, and audited contracts have been hacked. Change a line after the audit, and that line hasn't been audited.
 </RealityCheck>
 
+---
+
+### 2. After Launch: The Emergency Switch
+
+If something goes wrong at 3 AM, what can you actually do? With an unchangeable contract, only what you built in. The most common tool is a **pause**.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+
+contract ClubSavings is Ownable, Pausable {
+    mapping(address => uint256) public balances;
+
+    constructor() Ownable(msg.sender) {}
+
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    function unpause() external onlyOwner {
+        _unpause();
+    }
+
+    function deposit() external payable whenNotPaused {
+        balances[msg.sender] += msg.value;
+    }
+
+    function withdraw() external {
+        uint256 amount = balances[msg.sender];
+        require(amount > 0, "No balance");
+
+        balances[msg.sender] = 0;
+        (bool success, ) = msg.sender.call{value: amount}("");
+        require(success, "Transfer failed");
+    }
+}
+```
+
+`Pausable` from OpenZeppelin keeps one true or false value. The `whenNotPaused` modifier refuses a call while it is true.
+
+Look at what is **not** paused: `withdraw`. That is a decision, not an accident. If withdrawals can be paused, you can stop a thief. But you can also lock everybody's money in, and they have to trust you not to. Neither answer is always right. Choose on purpose, and tell your users which one you chose.
+
 <MistakeCallout>
-  **The Un-Pause Trap:** Never un-pause a contract after an incident until you've reproduced the root cause on a local mainnet fork and verified the fix—otherwise the attacker's bot resumes draining in the very next block.
+  **Switching back on too early.** Don't unpause because things look quiet. The attacker's bot may still be watching. First repeat the attack on a fork, then prove that your fix stops it.
 </MistakeCallout>
 
 ---
 
-### Case Study: ZeroLeak's On-Chain Time Lock
+### 3. Who Holds the Switch?
 
-In **ZeroLeak**, exam papers cannot be decrypted early—not even by an admin—because `ExamRegistry.sol` enforces `block.timestamp >= paper.unlockTimestamp` directly on-chain:
+Every power you keep for emergencies is a power somebody can steal. If one person's key can pause, change fees or move money, then that one laptop is your whole security.
 
-<LiveCodeBlock repo="ZeroLeak" file="contracts/contracts/ExamRegistry.sol" lines="1-75" />
+Serious projects use three more tools. You only need the idea for now:
+
+- **Several keys instead of one.** A multisig is a wallet that needs, say, 3 of 5 people to approve. A **timelock** makes each admin action wait a day or two in public, so users can leave if they don't like it. Both are in [Track 6](/learn/track-6/module-3/multisigs-and-timelocks).
+- **A way to replace the code.** In an [upgradeable contract](/learn/track-6/module-3/contract-upgrades-uups), the address stays and the logic behind it can be swapped. You can fix bugs. But whoever controls the swap can change every rule.
+- **Someone watching.** A monitoring service sends you an alert when money leaves unusually fast or an admin function is called. Events make this possible, which is one more reason to emit them.
+
+<LessonImage
+  src="/images/track-1/production_smart_contracts.png"
+  alt="Checklists for before, during and after deploying a contract"
+  caption="Use it as a packing list. Audit prices and times vary a lot, and a small practice project doesn't need every box."
+/>
+
+---
+
+### 4. A Real Rule, and Its Limit
+
+In my project **ZeroLeak**, exam papers must not open early. This is the rule, in the contract itself:
+
+<LiveCodeBlock repo="ZeroLeak" file="contracts/contracts/ExamRegistry.sol" lines="162-173" />
+
+`block.timestamp` is the time of the current block. Call `unlockPaper` a minute early, and it refuses everybody, including the person who scheduled the exam. There is no admin exception.
+
+But be precise about what this line protects. It protects the **action**, not the **data**. Everything in a contract's storage can be read from outside at any time, locked or not. So a clock in a contract can't hide a paper. Only encryption can do that, and only if the key isn't sitting in the same contract. "What does this line really guarantee?" is the question that separates a careful review from a hopeful one.
+
+---
+
+### 5. Find the Mistakes in the AI's Version
+
+Manas asked AI to "add an emergency pause" to `ClubSavings`. Find **one** mistake, and **one** decision nobody asked Manas about.
+
+```solidity
+function pause() external {
+    _pause();
+}
+
+function withdraw() external whenNotPaused {
+    uint256 amount = balances[msg.sender];
+    require(amount > 0, "No balance");
+
+    balances[msg.sender] = 0;
+    (bool success, ) = msg.sender.call{value: amount}("");
+    require(success, "Transfer failed");
+}
+```
+
+**The mistake:** `pause` has no `onlyOwner`. Any stranger can switch the contract off, again and again. The safety feature has become the attack.
+
+**The silent decision:** withdrawals now stop too. Put the two together, and any stranger can lock up everyone's savings for free.
 
 <AIAgentPlaybook
-  title="Add Circuit Breakers & Fork Tests With Your AI Agent"
-  prompt="Add OpenZeppelin `Pausable` (`whenNotPaused`) to state-changing user functions in this contract, gated by a `PAUSER_ROLE` multi-sig. Then write a Foundry mainnet-fork test (`forge test --fork-url $RPC_URL`) verifying normal flow, emergency `pause()`, and that paused calls revert."
+  title="Write the Emergency Plan Before You Launch"
+  prompt="Here is my Solidity contract: [paste it]. Make a table of every function that only a special account can call: who can call it, what is the worst thing they could do with it, and what a user could do to protect themselves. Then tell me what I could actually do in the first ten minutes if (a) the owner key is stolen, (b) someone finds a bug in withdraw, (c) the website is hacked but the contract is fine. Use only functions that exist in the contract. If there is nothing I could do, say so clearly."
   watchFor={[
-    "Ensure `pause()` is restricted to a multi-sig or `PAUSER_ROLE`—never callable by random users.",
-    "Make sure emergency `withdraw` / user exit paths aren't accidentally trapped if the protocol is paused."
+    "Every emergency function needs its own guard. Check pause and unpause first.",
+    "If the plan mentions a function that isn't in your contract, the AI invented it."
   ]}
   deployChecks={[
-    "Run `forge test --fork-url $MAINNET_RPC_URL` against a real chain fork before broadcasting.",
-    "Set up block-explorer verification and balance-drop alerts immediately after deploy."
+    "Practise on a testnet: pause, try every function, then unpause.",
+    "Before mainnet, write down who holds each admin key and what happens if that person loses it."
   ]}
 />
 
-<LessonChallenge>
-  If smart contracts are immutable, how do teams upgrade logic without changing the contract address? Look up **UUPS Proxy (`delegatecall`)** and consider why pairing it with a **Timelock** protects users.
+<LessonChallenge id="production-reality-smart-contracts-3am">
+Your club's savings contract holds money for 50 members. At 3 AM you see withdrawals that look wrong. Using only the functions in ClubSavings, what can you do, and what can't you do? Name one thing you would add before launch, and the new risk it brings.
 </LessonChallenge>
 
 <LessonQuiz
-  quizId="track-1/module-5/production-reality-smart-contracts"
-  title="Module 5 Mastery Check: Security & Production"
+  quizId="track-1/module-5"
+  title="Module Mastery Check: Security & Production Reality"
   scope="module"
   trackSlug="track-1"
   moduleSlug="module-5"
   lessonSlug="production-reality-smart-contracts"
   questions={[
     {
-      question: "Why do production protocols put admin upgrades and fee changes behind a 48-hour Timelock?",
+      question: "A withdraw function checks the balance, sends the ETH, then sets the balance to zero. What is wrong?",
       options: [
-        "To make gas fees cheaper",
-        "So users have time to inspect pending changes and withdraw funds if an admin key is compromised or malicious",
-        "Because Solidity requires a 48-hour compile step"
+        "The receiver can call back in before the balance is cleared, and be paid again",
+        "The balance should never be set to zero",
+        "Nothing, because all three steps are there"
+      ],
+      correctIndex: 0,
+      explanation: "The steps are right and the order is wrong. Update your records before you call anyone else.",
+      topic: "Reentrancy"
+    },
+    {
+      question: "A contract checks that a nonce is unused, but the nonce isn't part of the signed message. Is it safe?",
+      options: [
+        "Yes, because each number only works once",
+        "No, because the caller can reuse the signature with a new number",
+        "Yes, if the numbers are large"
       ],
       correctIndex: 1,
-      explanation: "Timelocks give users a transparent exit window before any governance or upgrade change takes effect.",
-      topic: "Production & Governance"
+      explanation: "The signer must sign the nonce. Otherwise the caller can write in any number they like.",
+      topic: "Signature Replay"
     },
     {
-      question: "What is the purpose of OpenZeppelin's `Pausable` (`whenNotPaused`) in a live contract?",
+      question: "Why do we check msg.sender and not tx.origin to see if the owner is calling?",
       options: [
-        "To act as an emergency circuit breaker that freezes vulnerable functions during an active exploit",
-        "To speed up block confirmations",
-        "To hide contract source code"
+        "msg.sender costs less gas",
+        "tx.origin only works on testnets",
+        "With tx.origin, a trap contract that the owner calls by mistake can act as the owner"
       ],
-      correctIndex: 0,
-      explanation: "Circuit breakers let responders halt damage while investigating an incident.",
-      topic: "Production & Governance"
+      correctIndex: 2,
+      explanation: "tx.origin stays the same through every contract in the chain. msg.sender shows who is really at the door.",
+      topic: "tx.origin vs msg.sender"
     },
     {
-      question: "How can you test your AI-generated contract against real mainnet state without spending real ETH?",
+      question: "A team changed one function after its audit. What do you now know about that function?",
       options: [
-        "Use `forge test --fork-url $RPC_URL` to run tests on a local fork of mainnet",
-        "Deploy directly to mainnet with 1 wei",
-        "Disable all tests in `foundry.toml`"
+        "It is covered, because the contract was audited",
+        "It hasn't been audited",
+        "It is safe if it compiles"
+      ],
+      correctIndex: 1,
+      explanation: "An audit covers the exact code that was reviewed. New lines need a new look.",
+      topic: "Production Safety"
+    },
+    {
+      question: "AI adds a pause feature to your contract. What do you check first?",
+      options: [
+        "Who can call pause and unpause, and whether users can still withdraw",
+        "Whether the event has a nice name",
+        "Whether the contract got shorter"
       ],
       correctIndex: 0,
-      explanation: "Foundry fork testing simulates real on-chain contracts and balances locally at zero cost.",
+      explanation: "An unguarded pause lets a stranger stop your contract. And trapping withdrawals is a decision you should make, not the AI.",
       topic: "Prompting & AI Setup"
     }
   ]}
