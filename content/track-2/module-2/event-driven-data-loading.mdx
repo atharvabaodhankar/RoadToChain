@@ -1,6 +1,6 @@
 ---
 title: "Event-driven data loading — the correct pattern"
-description: "How to use smart contract events as the source of truth for frontend data, with real-time listeners, optimistic UI updates, and the bridge to off-chain indexing."
+description: "Using contract events as the source of truth: historical replays, real-time WebSocket subscriptions, and the bridge to off-chain indexing."
 track: 2
 trackName: "Full Stack Web3"
 trackColor: "#14b8a6"
@@ -19,115 +19,128 @@ heroProjectContribution: "The event-driven pattern that bridges direct contract 
 
 # Event-Driven Data Loading: The Correct Pattern
 
-Once I stopped hammering `voters(address)` in a loop and learned to bound `eth_getLogs`, I hit the cleanest middle-ground pattern for medium-scale dApps: **event-driven data loading**.
+So far I had two bad habits. I asked the contract the same questions again and again, and I re-read its whole history every time someone opened the page.
 
-Instead of polling storage every few seconds, you treat contract events as your notification bus—replay recent events once on load, then patch React state live as new events land.
+Then it clicked. I was acting like someone who phones the cricket stadium every ten seconds to ask for the score. What do normal people do? They look at the scoreboard once, and then they **listen to the commentary**.
+
+That is this whole lesson: catch up once, then listen.
 
 ---
 
-### 1. Events as the Notification Bus
+### 1. The Commentary: Your Contract's Events
 
-In ChainElect's `MyContract.sol`, every meaningful state change announces itself:
+Each time something important happens, the contract announces it:
 
 ```solidity
-event VoterRegistered(address indexed voter);
+event CandidateAdded(uint256 indexed id, string name);
 event VotingStarted(uint256 endTime);
 event Voted(address indexed voter, uint256 indexed candidateId);
-event VotingEnded();
-event CandidateAdded(string name);
 ```
 
-Notice why `voter` and `candidateId` are `indexed`—up to 3 parameters per event can be indexed as log topics so RPC nodes and subgraphs can filter by them fast.
+Why is `candidateId` marked `indexed`? Because it lets you ask a node for "only votes for candidate 2" and skip the rest. Without that word, you must download every vote and filter them yourself.
+
+I know, because I left it out. ChainElect's contract on Amoy says `event Voted(address voter, uint256 candidateId)`, with no `indexed` anywhere. A deployed contract can't be edited, so that filter will never work there. One missing word, decided on the day you deploy.
 
 ---
 
-### 2. Replay Once, Then Stream Live
+### 2. Catch Up Once, Then Listen
 
 ```
-INITIAL LOAD
-Paginated events from DEPLOY_BLOCK ──► Replay into local state ({ tally, totalVotes })
-
-REAL-TIME UPDATES
-Subscribe to Voted event (WebSocket) ──► New event arrives ──► Patch tally in place
-                                                               (Zero extra RPC reads!)
+Page opens
+   │
+   ├─ 1. CATCH UP   read past events, page by page ──► build the tally
+   │
+   └─ 2. LISTEN     a new Voted event arrives ──────► add 1 to the tally
 ```
 
 <LessonImage
   src="/images/track-2/event_driven_data_loading_1780630982827.png"
-  alt="Event-Driven Data Synchronization Flow"
-  caption="Instead of polling the blockchain with heavy read calls, the client application listens to real-time event logs, executing lightweight updates to UI state as transactions are confirmed."
+  alt="Events travel from the contract through a node to a React listener, which updates the page"
+  caption="The page stops asking 'has anything changed?' and waits to be told."
 />
 
-```javascript
-// context/src/pages/Results.jsx (event-driven approach)
-const loadResultsFromEvents = async () => {
-  const votedEvents = await getEventsPaginated(contract, "Voted", DEPLOY_BLOCK, latestBlock);
+You wrote step 1 in the last lesson. wagmi has a hook for step 2. I keep each vote under its own name, and you'll see why in a moment:
 
-  const tally = {};
-  votedEvents.forEach((event) => {
-    const { candidateId } = event.returnValues;
-    tally[candidateId] = (tally[candidateId] || 0) + 1;
-  });
+```tsx
+// Every vote has its own key, so the same one can't be counted twice
+const [votes, setVotes] = useState<Record<string, bigint>>({});
 
-  setVoteTally(tally);
-  setTotalVotes(votedEvents.length);
-};
+useWatchContractEvent({
+  ...voting,
+  eventName: "Voted",
+  onLogs(logs) {
+    setVotes((previous) => {
+      const next = { ...previous };
+      for (const log of logs) {
+        const key = `${log.transactionHash}-${log.logIndex}`;
+        if (log.removed) delete next[key];
+        else next[key] = log.args.candidateId!;
+      }
+      return next;
+    });
+  },
+  onError: (error) => console.error("Stopped listening:", error),
+});
 
-// Subscribe to NEW votes without re-scanning history
-useEffect(() => {
-  if (!contract) return;
-  const sub = contract.events
-    .Voted()
-    .on("data", (event) => {
-      const { candidateId } = event.returnValues;
-      setVoteTally((prev) => ({
-        ...prev,
-        [candidateId]: (prev[candidateId] || 0) + 1,
-      }));
-      setTotalVotes((prev) => prev + 1);
-    })
-    .on("error", console.error);
-
-  return () => sub.unsubscribe();
-}, [contract]);
+const votesFor = (id: bigint) =>
+  Object.values(votes).filter((candidateId) => candidateId === id).length;
 ```
+
+- `onLogs` runs whenever new events arrive. It gets a list, because one block can hold several votes.
+- `transactionHash` plus `logIndex` is a vote's full name. One transaction can emit many events, so the hash alone isn't enough.
+- `log.removed` is for a rare case, explained below.
+- When the user leaves the page, the hook stops listening. You have nothing to clean up.
+
+Put the votes from step 1 into the same `votes` object, with the same keys.
 
 ---
 
-### 3. The Bridge to Indexing
+### 3. "Why Not Just Do Count + 1?"
 
-Event-driven loading works well up to ~50,000 events or ~10,000 blocks of history. Beyond that, replaying history inside every visitor's browser slows down again:
+It looks so much simpler, I know. But think about what can go wrong:
 
-```
-Browser replay:  User opens page → Replay 50,000 events in JS → 8 seconds
-The Graph (M2.5): Indexer replays once → Postgres + GraphQL  → 80ms
-```
+- **The same vote arrives twice.** Your connection drops for a moment, comes back, and the last events are sent again. `count + 1` counts them twice. Writing the same key twice changes nothing.
+- **Catching up and listening overlap.** A vote that lands while you are still catching up can show up in both steps. The key saves you again.
+- **A block is replaced.** Sometimes two blocks are made at almost the same moment, and the network keeps only one. This is a **reorganisation**, or **reorg**. A vote from the dropped block is sent again with `removed: true`. Usually it lands in a later block, but until then, it isn't there.
 
-The mental model you build here is literally how The Graph works internally—except an indexer runs that replay once on a server instead of repeating it in every user's browser.
+<MistakeCallout>
+  **Start listening before you finish catching up.** If you catch up first and start listening afterwards, every vote in that small gap is lost, and nothing tells you. Overlap is safe, because of the keys. A gap is not.
+</MistakeCallout>
+
+---
+
+### 4. Who Phones Whom?
+
+There are two ways to listen:
+
+- **Polling.** Your app asks the node every few seconds, "anything new?" It works with a normal `https://` RPC URL. wagmi and viem do this for you.
+- **WebSocket.** The line stays open and the node speaks up when something happens. It is faster, and it needs a URL that starts with `wss://`.
+
+Start with polling. Is a vote that appears three seconds late a problem for your users? Usually not, and you have one less thing that can break.
 
 <RealityCheck>
-  Real-time event subscriptions (`contract.events.Voted()`) require a **WebSocket** RPC endpoint (`wss://...`), not a plain HTTP URL (`https://...`), and many browser wallets don't proxy WebSockets reliably. Use a dedicated `wss://` read client or `viem` `watchContractEvent` with polling fallback, and always clean up subscriptions on unmount.
+  Listening fixed half of my problem. Step 1 still reads the history in every visitor's browser, and that history grows every day. The pattern is right: replay the past once, then follow along. It is just running in the wrong place. In [module 5](/learn/track-2/module-5/why-blockchain-needs-indexers), we move exactly this pattern to a computer that does it once for everyone.
 </RealityCheck>
 
+<LessonChallenge id="event-driven-two-browsers">
+Open your voting page in two browsers with two different accounts. Vote in one and watch the other. How long does it take? Then turn the Wi-Fi off in the second browser, vote twice more in the first, and turn it back on. Is the tally right? If not, which step from this lesson is missing?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Build an Event Listener Hook With Clean Unmount Cleanup"
-  prompt="Create a React hook using wagmi/viem (`useWatchContractEvent`) that listens for `Voted(address indexed voter, uint256 indexed candidateId)` events, deduplicates by `transactionHash + logIndex`, updates local vote tally state incrementally, and supports polling fallback if WebSocket transport is unavailable."
+  title="Build a Live Tally That Can't Double-Count"
+  prompt="Write a React hook called useVotes with wagmi 3 and viem 2. It should start listening for Voted events with useWatchContractEvent, then load past votes using my existing getVotes function, which starts at the deployment block. Save every vote in one object, using transactionHash and logIndex together as the key, and calculate the totals from that object. Never use count + 1. Remove a vote if its log has removed set to true. When the connection returns or the tab becomes visible again, read the missed blocks again. Return the totals and a status: catching up, live or disconnected. Use HTTP polling."
   watchFor={[
-    "Check that events are deduplicated (`txHash-logIndex`) so a reorg or duplicate poll doesn't double-count a vote in UI state.",
-    "Verify the hook cleans up listeners on component unmount so switching pages doesn't leak subscriptions."
+    "Any setCount(c => c + 1) inside an event handler. It will be wrong the first time an event arrives twice.",
+    "Listening that starts only after the history has loaded. Votes in between are lost."
   ]}
   deployChecks={[
-    "Test casting a vote from a second browser/account and confirm the tally updates without a full page reload.",
-    "Verify the RPC transport config handles HTTP polling fallback if `wss://` is missing or blocked."
+    "Compare your tally with getCandidate on the contract. If they differ, the contract is right and your page is wrong.",
+    "Refresh the page in the middle of a vote and check that the total is still correct."
   ]}
 />
 
-<LessonChallenge>
-  In ChainElect's contract, identify which events are marked as `indexed` (e.g. `Voted(address indexed voter, uint256 indexed candidateId)`). Why does marking an event parameter as `indexed` matter for querying? Try filtering `getPastEvents('Voted', { filter: { candidateId: '1' } })` — would this work without the `indexed` keyword?
-</LessonChallenge>
-
 <LessonQuiz
-  quizId="track-2/module-2/event-driven-data-loading"
+  quizId="track-2/module-2"
   title="Module 2 Mastery Check: Fetching & Events"
   scope="module"
   trackSlug="track-2"
@@ -135,37 +148,59 @@ The mental model you build here is literally how The Graph works internally—ex
   lessonSlug="event-driven-data-loading"
   questions={[
     {
-      question: "Why does ChainElect mark `voter` and `candidateId` as `indexed` in `event Voted(address indexed voter, uint256 indexed candidateId)`?",
+      question: "Esha's live tally sometimes shows one vote too many after the internet drops. What is the best fix?",
       options: [
-        "It encrypts those two fields on-chain",
-        "It places them into log topics so RPC nodes and indexers can filter events by voter or candidate without scanning every log payload",
-        "It reduces gas to zero"
+        "Refresh the page every minute",
+        "Save each vote under its transaction hash and log index, then count the saved votes",
+        "Subtract one whenever the connection returns"
       ],
       correctIndex: 1,
-      explanation: "Indexed parameters become searchable EVM log topics (max 3 per event), enabling fast filtered queries.",
-      topic: "Event-Driven Data Loading"
-    },
-    {
-      question: "Esha's live vote dashboard double-counts a vote whenever the RPC polls the same block twice. What should she tell Cursor to add to her `useWatchContractEvent` handler?",
-      options: [
-        "Deduplicate incoming events by `transactionHash + logIndex` before updating React state",
-        "Remove the cleanup function from `useEffect`",
-        "Switch from `indexed` parameters to `string` storage arrays"
-      ],
-      correctIndex: 0,
-      explanation: "Tracking seen `txHash-logIndex` keys guarantees idempotent UI updates even across polling overlaps or WebSocket reconnects.",
+      explanation: "Saving the same vote twice under the same key changes nothing, so repeats are harmless.",
       topic: "Prompting & AI Setup"
     },
     {
-      question: "When comparing direct contract loops (`getAllVoters`), chunked `eth_getLogs`, and event-driven UI state, why do production apps still move to an indexer (Module M2.5)?",
+      question: "Why mark candidateId as indexed in the Voted event?",
       options: [
-        "Smart contracts stop emitting events after deployment",
-        "Browser-side historical replay still scales linearly with block age and cannot replace server-side sorting/filtering at large scale",
-        "WebSockets cost gas per emitted event"
+        "So a node can return only the votes for one candidate",
+        "So that nobody else can read it",
+        "So that voting costs no gas"
       ],
-      correctIndex: 1,
-      explanation: "Replaying tens of thousands of historical events inside every user's browser eventually gets slow—indexers do the replay once off-chain.",
+      correctIndex: 0,
+      explanation: "Indexed values can be searched by the node. You have to decide this before you deploy.",
+      topic: "Event-Driven Data Loading"
+    },
+    {
+      question: "An event arrives with removed: true. What does that mean?",
+      options: [
+        "The voter pressed 'undo'",
+        "The contract was deleted",
+        "The block it was in was replaced, so for now it did not happen"
+      ],
+      correctIndex: 2,
+      explanation: "This is a reorg. Take the vote out. It usually comes back in a later block.",
+      topic: "Event-Driven Data Loading"
+    },
+    {
+      question: "A page reads 300 posts with one readContract call each. What is the first fix to try?",
+      options: [
+        "Send the reads together with multicall",
+        "Put the calls inside Promise.all",
+        "Ask users to wait longer"
+      ],
+      correctIndex: 0,
+      explanation: "Promise.all still sends 300 requests. Multicall packs them into a few.",
       topic: "RPC Read Scaling"
+    },
+    {
+      question: "AI gives you a log search that starts at block 0 and returns [] on any error. How many problems do you see?",
+      options: [
+        "None",
+        "One: it should start at block 1",
+        "Two: it should start at the deployment block, and it must not hide errors"
+      ],
+      correctIndex: 2,
+      explanation: "Starting at 0 gets refused by most public nodes, and the hidden error makes it look like nothing ever happened.",
+      topic: "eth_getLogs Limits"
     }
   ]}
 />

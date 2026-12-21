@@ -1,6 +1,6 @@
 ---
 title: "The hidden limits of eth_getLogs"
-description: "Why event log queries break at scale. Block range limits, RPC node restrictions, and why historical lookups hit silent walls."
+description: "Why event log queries break at scale. Block range limits, RPC node restrictions, and the silent empty array bug."
 track: 2
 trackName: "Full Stack Web3"
 trackColor: "#14b8a6"
@@ -13,106 +13,150 @@ tags: ["events", "eth_getLogs", "rpc", "limits", "mistake"]
 hasDiagram: true
 hasMistake: true
 hasProject: false
-realProjectSource: "ChainElect"
+realProjectSource: "Socio3"
 heroProjectContribution: "The eth_getLogs scaling wall that makes event indexing (Module M2.5) the only production-ready solution."
 ---
 
 # The Hidden Limits of `eth_getLogs`
 
-After `getAllVoters()` blew up my RPC quota, I thought I found a clever shortcut: **stop reading storage and read emitted events instead**.
+Reading a contract item by item is slow, and sooner or later everyone finds the same clever shortcut. Every vote emits an event. So why read the contract at all? **Just ask for all the events.**
 
 ```javascript
-// Looks innocent — grab every VoteCast event from genesis
-const events = await web3.eth.getPastEvents("VoteCast", {
+// Looks innocent: give me every vote since the beginning
+const events = await web3.eth.getPastEvents("Voted", {
   fromBlock: 0,
   toBlock: "latest",
 });
 ```
 
-On local Hardhat (50 blocks total), it worked instantly. Two weeks after deploying ChainElect to Polygon Amoy, the UI rendered **zero events**—no error, no warning, just an empty `[]` where 400 votes should have been.
+On your local Hardhat chain, it works instantly. Then you put the app on Polygon Amoy, and the page shows **zero votes**. No error, no warning. Just an empty list, `[]`, where the votes should have been.
+
+I met these limits in **Socio3**, my social app. It had to collect its events in many small pieces, the node kept answering "Rate limit exceeded", and the feed took 5 to 10 seconds to appear. So what is going on?
 
 ---
 
-### 1. The Invisible Block Range Ceiling
+### 1. What You Are Really Asking For
 
-Three hours of digging through RPC docs revealed the trap: **Polygon Amoy's public RPC capped `eth_getLogs` to 500 blocks per query**. My contract was deployed at block 8,200,000, the chain was at 8,201,800, and querying `fromBlock: 0` silently stopped before ever reaching my deployment block.
+In Track 1 you met [events](/learn/track-1/module-1/events-explained): the contract's public megaphone. Every event is written into the block where it happened. These records are also called **logs**, and the RPC method that fetches them is `eth_getLogs`.
 
-```
-Query: fromBlock = 0, toBlock = 'latest' (Block 8,201,800)
+So the question above means: *"Please look through every block since the chain began, and find the ones that mention my contract."*
 
-[Block 0]──[Block 500]  ×──────────────────[Block 8,200,000]──[8,201,800]
-      └── returned ──┘                        (my contract lives here!)
-```
+Imagine walking into a newspaper office and asking them to check every issue ever printed for your name. One week of papers? Sure. All of them? They'll say no.
+
+A chain on your laptop has maybe 50 blocks. That's one week of papers. Amoy has tens of millions.
+
+---
+
+### 2. Every Node Says No Differently
+
+Nodes protect themselves with a **block range limit**: the most blocks you may search in one question. Nobody agrees on the number. These are real answers to that same "from block 0" question, checked in December 2026:
+
+| Where | Limit | What it said |
+| :--- | :--- | :--- |
+| PublicNode, Polygon Amoy | 10,000 blocks | `exceed maximum block range: 10000` |
+| dRPC free plan, Polygon Amoy | 100 blocks | `ranges over 100 blocks are not supported on free plan` |
+| Base's public node, Base Sepolia | 200 blocks | `eth_getLogs is limited to a 200 range` |
+| Alchemy, free plan | 10 blocks | From its documentation |
+| Hardhat or Anvil on your laptop | None | It just works |
+
+Read the last row again. The one place where this code works is the place where you test it.
+
+These numbers change, so don't memorise them. Look up the limit for your own node.
 
 <LessonImage
   src="/images/track-2/eth_getlogs_block_range_limits_1780630973844.png"
-  alt="RPC Query Limits on eth_getLogs Range"
-  caption="Public RPC nodes enforce strict block range limits (typically 2,000 to 50,000 blocks) on event log searches to prevent memory exhaustion, causing naive history queries to fail in production."
+  alt="A short block range is allowed, while a very wide range is blocked"
+  caption="The numbers in this picture are only examples. Your provider's limit may be much smaller."
 />
 
 ---
 
-### 2. Provider Limits in the Real World
+### 3. So Where Did the Error Go?
 
-| Provider | Block Range Limit | Max Events Returned |
-| :--- | :--- | :--- |
-| **Alchemy (free tier)** | 2,000 blocks (some tiers 10 blocks!) | 10,000 events |
-| **QuickNode / Infura (free)** | 10,000 blocks | 10,000 events |
-| **Polygon Amoy public RPC** | ~500 blocks | ~500 events |
-| **Local Hardhat / Anvil** | Unlimited | Unlimited |
+All of those nodes clearly say "no". Then why would a page show an empty list and stay quiet? Usually because of code like this, which AI writes all the time:
 
-Because local Hardhat has **zero** block limits, this bug stays completely invisible until you hit a live testnet or mainnet RPC.
-
----
-
-### 3. Paginating Block Ranges (and Why It Still Hits a Wall)
-
-If you must query `eth_getLogs` directly, never pass `fromBlock: 0`. Always start at your contract's **deployment block** and step forward in chunks:
-
-```javascript
-const getEventsPaginated = async (contract, eventName, deployBlock, latestBlock) => {
-  const PAGE_SIZE = 499;
-  const allEvents = [];
-
-  for (let start = deployBlock; start <= latestBlock; start += PAGE_SIZE + 1) {
-    const end = Math.min(start + PAGE_SIZE, latestBlock);
-    const events = await contract.getPastEvents(eventName, {
-      fromBlock: start,
-      toBlock: end,
-    });
-    allEvents.push(...events);
-  }
-
-  return allEvents;
-};
+```typescript
+// ❌ "No votes" and "the question was refused" now look the same
+const votes = await client.getLogs({ fromBlock: 0n }).catch(() => []);
 ```
 
-That fixes the empty array—but if your contract was deployed 200,000 blocks ago, one page load still fires **400+ sequential RPC calls**. That is a ticking time bomb as blocks keep growing.
-
-<RealityCheck>
-  Every 2 seconds Polygon produces another block. A paginated `eth_getLogs` scan that takes 10 calls this week will take 1,000 calls next year. Any production app querying raw `eth_getLogs` from genesis/deployBlock in the browser is building in guaranteed degradation. That is why indexers (Module M2.5) run once off-chain.
-</RealityCheck>
+`.catch(() => [])` turns every failure into an empty list. Some nodes also cut the search short without an error. Either way, the lesson is the same: **an empty list means "I found nothing in the part I searched"**. It doesn't mean nothing happened.
 
 <MistakeCallout>
-  **The Silent Empty Array Bug:** Public RPCs don't always throw an error when `eth_getLogs` exceeds range limits—many truncate or return `[]` if your `fromBlock: 0` window has no events in the scanned slice. Always store `DEPLOY_BLOCK` as a constant and assert your query chunk size against your RPC provider's limit.
+  The bug is not the limit. The bug is that the page can't tell the difference between "nobody voted" and "I could not check". In a voting app, those are very different sentences.
 </MistakeCallout>
 
+---
+
+### 4. Search One Page at a Time
+
+Two changes fix it. Start at the block where your contract was deployed, because nothing can be older than that. Then move forward in small steps.
+
+```typescript
+import { parseAbiItem, type PublicClient } from "viem";
+
+const voted = parseAbiItem(
+  "event Voted(address indexed voter, uint256 indexed candidateId)"
+);
+
+export async function getVotes(
+  client: PublicClient,
+  address: `0x${string}`,
+  deployBlock: bigint,
+  step = 2000n
+) {
+  const latest = await client.getBlockNumber();
+  const votes = [];
+
+  for (let from = deployBlock; from <= latest; from += step) {
+    const end = from + step - 1n;
+    const to = end > latest ? latest : end;
+    votes.push(
+      ...(await client.getLogs({ address, event: voted, fromBlock: from, toBlock: to }))
+    );
+  }
+  return votes;
+}
+```
+
+- `latest` is read once, so the finish line doesn't move while you run.
+- `from + step - 1n` matters, because both ends of the range are included. Without the `- 1n`, the edge blocks are searched twice and some votes are counted twice.
+- There is no `catch`. If a page fails, the whole function fails, and your interface can say so.
+
+Set `step` to a number your node allows.
+
+---
+
+### 5. Fixed? For Now
+
+Let's do the maths. When this lesson was checked, Amoy made about **one block every second**. That is 86,400 blocks a day. In steps of 2,000:
+
+- after one day: about **43** requests
+- after one month: about **1,300** requests
+- after one year: about **15,800** requests
+
+And that is for **every visitor, on every page load**, even if nobody has voted since yesterday. The cost doesn't follow your votes. It follows the clock.
+
+<RealityCheck>
+  Reading history in the browser is fine for a young contract, a small admin tool or a script you run once. For a public page that should still work next year, somebody has to read the history **once** and keep the result. That tool has a name, and you will build one in [module 5](/learn/track-2/module-5/why-blockchain-needs-indexers).
+</RealityCheck>
+
+<LessonChallenge id="eth-getlogs-limits-do-the-maths">
+Take a contract you have deployed on a testnet. Find its deployment block on the block explorer, and find the range limit of the RPC URL you use. How many requests do you need to read its whole history today? In six months? Then decide: at what number would you stop doing this in the browser, and why?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Build a Safe Chunked `getLogs` Helper With Your AI Agent"
-  prompt="Write a TypeScript `fetchLogsInChunks` utility using viem's `publicClient.getLogs` that starts from `CONTRACT_DEPLOY_BLOCK` (never block `0`), steps in configurable `MAX_BLOCK_RANGE` chunks (default 1,000), auto-halves the chunk size if the RPC returns a range/log-limit error, and stops cleanly at `latest`."
+  title="Build a Log Reader That Tells the Truth"
+  prompt="Write a TypeScript function with viem 2 that reads all Voted events from my contract. Start at a DEPLOY_BLOCK constant, never at block 0. Read the latest block once, then move forward in steps that don't overlap. Make the step size a setting. If the node says the range is too large, halve the step and try the same blocks again, and stop with a clear error if the step reaches 1. If the node answers 429, wait and retry a few times. Never turn an error into an empty list. Return the events together with the first and last block that were really searched."
   watchFor={[
-    "Make sure the AI did NOT hardcode `fromBlock: 0n` anywhere in the hook or script.",
-    "Check that there is an adaptive backoff or chunk-halving fallback when an RPC rejects a block range."
+    "Any .catch or try block that returns an empty array. This is the exact bug from this lesson.",
+    "Off-by-one steps. fromBlock and toBlock are both included, so the next page must start one block after the last one ended."
   ]}
   deployChecks={[
-    "Look up your contract's exact deployment block on the block explorer and set it in config/env.",
-    "Test `fetchLogsInChunks` against your live testnet RPC (not just local Anvil) before deploying."
+    "Run it against a public testnet, not only a local chain. A local chain hides the limit.",
+    "Cast three votes yourself and check that the function finds exactly three. Then run it with a step of 10 and check that it still finds three."
   ]}
 />
-
-<LessonChallenge>
-  Find your contract's deployment block number on Amoy PolygonScan. Calculate how many 500-block pages you'd need to paginate through to fetch all events from deployment to today. Now calculate what this will look like in 6 months if the chain produces 1 block every 2 seconds.
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-2/module-2/eth-getlogs-limits"
@@ -123,36 +167,36 @@ That fixes the empty array—but if your contract was deployed 200,000 blocks ag
   lessonSlug="eth-getlogs-limits"
   questions={[
     {
-      question: "Why did Atharva's `getPastEvents({ fromBlock: 0, toBlock: 'latest' })` work on local Hardhat and then return `[]` on Polygon Amoy?",
+      question: "Why did 'give me all events from block 0' work on a laptop and not on Polygon Amoy?",
       options: [
-        "Hardhat has no block-range ceiling, whereas public RPCs cap `eth_getLogs` ranges (e.g., 500–2,000 blocks) and cut off before the deployment block",
-        "Polygon Amoy deletes events after 24 hours",
-        "`eth_getLogs` only works for ERC-20 `Transfer` events"
+        "Amoy deletes events after a day",
+        "Events only work on local chains",
+        "The local chain had few blocks and no limit, while public nodes refuse very wide searches"
       ],
-      correctIndex: 0,
-      explanation: "Local nodes let you scan from block 0 with no cap; live RPC providers enforce strict block-range ceilings to protect node memory.",
+      correctIndex: 2,
+      explanation: "The one place with no limit is the place where you test. Always try a public testnet too.",
       topic: "eth_getLogs Limits"
     },
     {
-      question: "Manas asks Antigravity to write a `getLogs` fetcher for a contract deployed 6 months ago. Which two constraints MUST be in the prompt?",
+      question: "Manas's page says 'No votes yet'. The code has .catch(() => []) after getLogs. What do you know?",
       options: [
-        "Use `fromBlock: 0n` and disable error handling",
-        "Start at `CONTRACT_DEPLOY_BLOCK` and paginate in bounded block chunks with automatic chunk-halving on RPC limit errors",
-        "Switch to `window.ethereum` polling every 100ms"
+        "Either there are no votes, or the question failed. You can't tell which",
+        "There are certainly no votes",
+        "The contract is broken"
       ],
-      correctIndex: 1,
-      explanation: "Starting at the deployment block skips millions of empty blocks, and bounded/adaptive chunking prevents silent truncation or 400 errors.",
+      correctIndex: 0,
+      explanation: "The catch hides the difference. Let the error through and show it.",
       topic: "Prompting & AI Setup"
     },
     {
-      question: "Why is browser-side paginated `eth_getLogs` still only a temporary fix as a dApp ages?",
+      question: "Nobody has voted for a month. Why does the paged search still get slower every day?",
       options: [
-        "The gap between `deployBlock` and `latestBlock` grows linearly every day, increasing the number of RPC pages per load",
-        "Browser `localStorage` deletes event logs after 1 hour",
-        "Smart contracts stop emitting events after 10,000 blocks"
+        "Old votes get bigger",
+        "New blocks keep arriving, and each one has to be searched",
+        "The contract charges more gas over time"
       ],
-      correctIndex: 0,
-      explanation: "Every new block widens the historical range your client has to scan—eventually forcing you toward an off-chain indexer.",
+      correctIndex: 1,
+      explanation: "The work grows with the number of blocks, not with the number of votes.",
       topic: "eth_getLogs Limits"
     }
   ]}

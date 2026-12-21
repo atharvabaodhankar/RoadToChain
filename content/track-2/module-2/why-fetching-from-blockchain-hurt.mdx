@@ -19,112 +19,126 @@ heroProjectContribution: "The read-scaling problem that forces the introduction 
 
 # Why Fetching from Blockchain Hurt: The `getAllVoters()` Disaster
 
-ChainElect's admin dashboard felt instant with 5 candidates and 30 voters.
+Your voting app has an admin page that lists every voter. You test it with 30 voters, and it feels instant.
 
-Then I seeded 1,000 test voters to simulate a real college election and opened the admin panel. The spinner spun for 12 seconds, finally flashed stale numbers, and on 4G mobile threw a blank white screen. Nothing changed in my React code—only `N` changed, and that broke everything.
+Now imagine that a real college uses it, and 1,000 voters sign up. You open the same page. The spinner turns and turns. On mobile data, you get a blank white screen.
 
----
+Nobody changed one line of React. Only the list got longer. So what broke?
 
-### 1. 1,000 Voters = 1,000 RPC Calls
-
-Here was the culprit inside ChainElect v0.1:
-
-```javascript
-// ❌ Fires N separate HTTP requests on every page load
-const loadAllVoters = async () => {
-  const voterAddresses = await contract.methods.getAllVoters().call();
-
-  const voterDetails = await Promise.all(
-    voterAddresses.map((address) => contract.methods.voters(address).call())
-  );
-
-  setVoters(voterDetails);
-};
-```
-
-At 30 voters: 30 RPC calls—barely noticeable. At 1,000 voters: 1,000 concurrent `eth_call` requests slammed into the Polygon Amoy RPC node. After ~200 requests, the node started returning `429 Too Many Requests`. One request timed out, `Promise.all` rejected, and the entire voter list vanished.
+I know this shape well, because I wrote it myself. ChainElect's results page asks the contract about each candidate, one request at a time. With a handful of candidates, you never notice.
 
 ---
 
-### 2. Why RPC Nodes Choke on List Queries
+### 1. One Page, 1,001 Questions
 
+Here is how that voter list is usually written the first time. Say the contract has a `getAllVoters()` function that returns every address:
+
+```typescript
+// ❌ One question for the list, then one more for every voter
+const addresses = await client.readContract({
+  ...voting, functionName: "getAllVoters",
+});
+
+const voters = await Promise.all(
+  addresses.map((address) =>
+    client.readContract({ ...voting, functionName: "voters", args: [address] })
+  )
+);
 ```
-Admin panel loads
-       │
-       ▼
-getAllVoters() ──► 1 RPC call ──► [addr1, addr2, ..., addr1000]
-       │
-       ▼
-Promise.all(1,000 individual eth_call requests)
-       │
-       ▼
-RPC node hits rate limit (~200 concurrent) ──► 429 / timeout ──► Blank UI
-```
+
+It reads well, and that is the trap. The first call gets a list of addresses. Then `map` asks the node about each address, one by one, and `Promise.all` sends all of those questions at the same moment.
+
+With 30 voters, that is 31 questions. With 1,000 voters, it is 1,001. This shape is so common that it has a name, the **N+1 problem**: one question to get the list, and N more to get the details.
 
 <LessonImage
   src="/images/track-2/rpc_read_scaling_disaster_1780630963009.png"
-  alt="The Read-Scaling Bottleneck: Direct RPC List Queries"
-  caption="Querying lists directly from smart contract storage using loops or individual RPC calls is an anti-pattern. As N grows, latency increases linearly until requests hit rate limits or timeout thresholds."
+  alt="Ten reads reach the node easily, while a thousand reads hit the rate limit"
+  caption="The code is identical on both sides. Only the length of the list is different."
 />
 
-Unlike PostgreSQL—which maintains pooled connections and executes `SELECT * FROM voters` in one shot—an RPC node treats every `.call()` as a stateless HTTP call against EVM storage.
-
-```
-Cost of loading N voters = N × (RPC latency)
-At N = 1,000, latency = 100ms:
-  Sequential loop:  100 seconds ❌
-  Promise.all fan:  Rate-limited (HTTP 429) ❌
-  Multicall3 batch: 1 RPC roundtrip ✓ (short-term bandaid)
-```
+Somewhere along the way, the node has had enough and starts to answer `429 Too Many Requests`. You met that error in Track 0. Here is the cruel part: **999 good answers don't save you.** `Promise.all` is all or nothing. One refused request, and the whole list is thrown away. That is your white screen.
 
 ---
 
-### 3. The Immediate Bandaid: Multicall3
+### 2. "Why Not Just Ask More Slowly?"
 
-Before adding an indexer (Module M2.5), **Multicall3** lets you pack hundreds of read calls into a single RPC roundtrip:
+Fair question. Do the maths. If one question takes 100 milliseconds:
 
-```javascript
-// Batch 1,000 reads into 1 RPC call using Multicall3 (or viem's multicall)
-import { Multicall } from "ethereum-multicall";
+- 1,000 questions one after another take **100 seconds**. Nobody waits that long.
+- 1,000 questions at once get you blocked.
 
-const multicall = new Multicall({ web3Instance: web3, tryAggregate: true });
+A normal database doesn't have this problem, because you can say "give me all the voters" in one question. A contract can't work that way. It only answers the exact functions somebody wrote into it, one call at a time.
 
-const callsForAllVoters = voterAddresses.map((address) => ({
-  reference: address,
-  contractAddress: CONTRACT_ADDRESS,
-  abi: contractABI,
-  calls: [{ reference: "voterData", methodName: "voters", methodParameters: [address] }],
-}));
+So we need a way to put many questions in one envelope.
 
-const results = await multicall.call(callsForAllVoters);
+---
+
+### 3. One Envelope: Multicall
+
+**Multicall** is a small public contract that does exactly this. It lives at the same address on most networks. You hand it a list of reads, it calls each one for you, and it sends all the answers back together.
+
+viem has it built in:
+
+```typescript
+const results = await client.multicall({
+  contracts: addresses.map((address) => ({
+    ...voting,
+    functionName: "voters",
+    args: [address],
+  })),
+  allowFailure: true,
+  batchSize: 8192,
+});
+
+const voters = results
+  .filter((r) => r.status === "success")
+  .map((r) => r.result);
+const failed = results.length - voters.length;
 ```
 
-Load time drops from 12 seconds to ~800ms. Still, Multicall can't sort, search, or paginate 50,000 rows—for that, you need event indexing.
+- `contracts` is the list of questions. Nothing is sent while you build it.
+- `allowFailure: true` gives every answer its own `status`. One bad read no longer ruins the rest.
+- `batchSize` is how full each envelope may be, in bytes. viem splits a long list into several envelopes for you.
+- `failed` matters. If some rows are missing, **tell the user**. A short list that looks complete is worse than an error.
 
-<RealityCheck>
-  The "1,000 RPC calls on page load" bug is a rite of passage for every Web3 builder. Once a UI displays more than ~50 on-chain items—or needs filtering, pagination, or sorting—direct contract reads are the wrong tool. Pre-index events with The Graph (Module M2.5).
-</RealityCheck>
+Does it help? A test of 1,000 reads against ChainElect's live contract took **36 requests** with viem's default size, and **5** with the size above. Not 1,000.
+
+In a React component, wagmi's `useReadContracts` does the same thing as a hook.
 
 <MistakeCallout>
-  **The `Promise.all` All-or-Nothing Trap:** Using `Promise.all` across dozens of RPC calls means a single flaky timeout blanks your entire screen. When you must batch individual calls, use `Promise.allSettled` (or viem's `multicall` with `allowFailure: true`) so one failed call doesn't kill the whole list.
+  It's easy to read `Promise.all` as "wait for all of them". It really means "wait for all of them, **and fail if any one fails**". When the calls can't be batched, use `Promise.allSettled`, which gives you every result, good or bad.
 </MistakeCallout>
 
+---
+
+### 4. What the Envelope Does Not Fix
+
+Multicall brings the page back. But look at what we still do: we fetch **every** voter to show a page of 20.
+
+Want the latest voters first? Fetch all of them, then sort. Want only those who have voted? Fetch all, then filter. At 50,000 voters, you're back where you started, with fuller envelopes.
+
+And there is a question that state can't answer at all: *when* did each person vote? The contract only remembers how things are now. The history is somewhere else, in its events. So that is where we look next.
+
+<RealityCheck>
+  There is no magic number where this breaks. It depends on your node, your users and their connection. A useful habit: whenever you see a contract read inside a loop, ask **"who controls how long this list gets?"** If the answer is "our users", it will grow until it hurts.
+</RealityCheck>
+
+<LessonChallenge id="why-fetching-hurt-count-the-cost">
+In the first lesson, you counted the calls in ChainElect's `Results.jsx`. Rewrite that candidate loop with one `multicall`, in code or on paper. How many requests does the page send now for 5 candidates? For 100? Then suppose candidate 3 fails to load. What should the user see?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Replace N+1 Contract Loops With Multicall Batching"
-  prompt="Refactor this React hook so it never runs `Promise.all` with individual `readContract` calls in a loop. Use viem's `publicClient.multicall({ contracts, allowFailure: true })` (chunked into batches of 100) with retry/backoff on 429 errors, and surface partial results gracefully."
+  title="Find and Fix the Loops That Will Hurt You"
+  prompt="Search this project for contract reads that happen inside a loop, a map, or a component that is repeated in a list. For each one, show the file and line, say what controls the length of the list, and tell me how many RPC requests it makes for 10, 100 and 1,000 items. Then replace them with viem's multicall, or useReadContracts in React components, with allowFailure turned on. If some reads fail, keep the good rows and show how many are missing. If the node answers 429, wait and try again a few times, waiting longer each time, then stop and show an error."
   watchFor={[
-    "Confirm the AI did NOT keep `Promise.all(items.map(...))` hitting the RPC one item at a time.",
-    "Check that chunking (e.g., 100–200 calls per multicall) is used so huge lists don't exceed RPC payload/gas limits."
+    "Promise.all still wrapped around single readContract calls. That is the old bug in new clothes.",
+    "Errors that disappear. If failed reads are dropped without a word, the user sees a short list and believes it."
   ]}
   deployChecks={[
-    "Inspect the browser Network tab while loading 200+ items and verify only 1–2 RPC calls fire instead of 200.",
-    "Test on a public testnet RPC to verify no HTTP 429 rate-limit errors appear."
+    "Open the Network tab, load 200 items, and count the RPC requests before and after.",
+    "Turn off your connection halfway through loading, and check that the page says something useful."
   ]}
 />
-
-<LessonChallenge>
-  In ChainElect's `Admin.jsx`, find where the voter list is loaded. Count the number of individual RPC calls triggered per page load. Now calculate: if Polygon Amoy's public RPC has a rate limit of 10 requests per second, how long would loading 500 voters take sequentially? What does this tell you about relying on public RPC nodes for production UIs?
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-2/module-2/why-fetching-from-blockchain-hurt"
@@ -135,37 +149,37 @@ Load time drops from 12 seconds to ~800ms. Still, Multicall can't sort, search, 
   lessonSlug="why-fetching-from-blockchain-hurt"
   questions={[
     {
-      question: "Why did ChainElect's admin panel crash with a blank screen once Atharva added 1,000 test voters?",
+      question: "999 reads worked and one was refused. Why did the whole page go blank?",
       options: [
-        "Solidity mappings stop returning data after 500 keys",
-        "`Promise.all` fired 1,000 concurrent RPC requests, triggering rate limits/timeouts so one rejection failed the whole batch",
-        "MetaMask blocks React from rendering tables over 100 rows"
+        "The contract deleted the other answers",
+        "Promise.all fails completely if any single promise fails",
+        "React can't draw more than 500 rows"
       ],
       correctIndex: 1,
-      explanation: "Firing N parallel `eth_call` requests hits RPC rate limits fast, and `Promise.all` rejects completely if even one call fails.",
+      explanation: "All or nothing. Use multicall with allowFailure, or Promise.allSettled, to keep the good answers.",
       topic: "RPC Read Scaling"
     },
     {
-      question: "When prompting Cursor or Claude Code to fix an N+1 contract read loop without setting up a subgraph yet, what should you ask for?",
+      question: "What does Multicall do?",
       options: [
-        "Use `viem` `multicall` (with chunking and `allowFailure: true`) to pack reads into 1–2 batched RPC calls",
-        "Wrap the `for` loop in a `setInterval` that runs every 500ms",
-        "Move the `Promise.all` inside `useEffect` with no dependency array"
+        "It puts many reads into a few requests",
+        "It sorts the results inside the contract",
+        "It makes writes free"
       ],
       correctIndex: 0,
-      explanation: "Multicall executes dozens or hundreds of `eth_call` reads inside a single RPC roundtrip and prevents one bad read from breaking the UI.",
-      topic: "Prompting & AI Setup"
+      explanation: "The same questions are asked, but in far fewer trips to the node.",
+      topic: "RPC Read Scaling"
     },
     {
-      question: "What can Multicall NOT solve for a large production dApp like Socio3?",
+      question: "Tejas's page uses multicall and is fast with 500 posts. It must now show the 10 most-liked posts out of 80,000. What is the problem?",
       options: [
-        "Batching multiple view calls into one HTTP request",
-        "Server-side sorting, full-text filtering, and relational pagination across thousands of records",
-        "Reducing initial RPC roundtrips"
+        "Multicall only works with 10 items",
+        "Likes can't be read from a contract",
+        "He still has to fetch all 80,000 to find the top 10"
       ],
-      correctIndex: 1,
-      explanation: "Multicall speeds up known-key reads, but the EVM still has no `ORDER BY` or `WHERE` query engine—you need an indexer for that.",
-      topic: "RPC Read Scaling"
+      correctIndex: 2,
+      explanation: "Multicall makes asking cheaper. It can't choose, sort or filter for you.",
+      topic: "Prompting & AI Setup"
     }
   ]}
 />
