@@ -1,6 +1,6 @@
 ---
 title: "Reading and writing to contracts from React"
-description: "The complete flow for contract reads (view calls), contract writes (signed transactions), and handling pending states, receipts, and errors in a React UI."
+description: "The complete flow for reads (view calls), writes (signed transactions), pending states, receipts, and error handling."
 track: 2
 trackName: "Full Stack Web3"
 trackColor: "#14b8a6"
@@ -19,127 +19,173 @@ heroProjectContribution: "The two core contract interaction patterns (read and w
 
 # Reading and Writing to Contracts from React
 
-There are exactly two things your frontend ever does with a smart contract:
-1. **Read** — ask the contract a question (free, instant, no MetaMask popup).
-2. **Write** — send a signed transaction that changes state (costs gas, needs MetaMask approval, takes seconds to confirm).
+One ChainElect bug cost me a lot of sleep. A voter clicked **Vote**, approved it in MetaMask, watched the page refresh, and the vote count had not moved.
 
-Almost every confusing Web3 UI bug comes from blurring that line.
+The vote was fine. My code was not. I read the candidates again as soon as the transaction was **sent**. But sent is not the same as done. The vote was still waiting in the mempool, and I was proudly showing the old number.
 
----
-
-### 1. The Phantom Vote Bug
-
-When I was building ChainElect, one bug cost me three hours of sleep. A voter clicked **Vote**, approved MetaMask, watched the page reload—and the vote count stayed frozen.
-
-The culprit was one line: I called `loadCandidates()` right after `sendTransaction()` resolved. In Ethereum/Polygon, submitting a transaction only means it entered the **mempool**, not that a validator mined it yet. I was reading old state before the block landed.
+I call it the phantom vote. Most confusing bugs in a Web3 page come from the same place: mixing up the two things a page can do with a contract.
 
 ---
 
-### 2. Read vs. Write Flow
+### 1. Read or Write?
 
-```
-CONTRACT READ (view function)
-React ──► .call() / readContract ──► RPC Node ──► Returns state (0ms–500ms, free)
+You know these two from Track 0. Here is what they mean for your interface:
 
-CONTRACT WRITE (state-changing function)
-React ──► .send() / writeContract ──► MetaMask popup ──► TX hash (PENDING)
-                                                               │
-                                                Wait for block confirmation
-                                                               │
-                                                  receipt.status === 1
-                                                               │
-                                               NOW safe to re-read state ✓
-```
+| | Read | Write |
+| :--- | :--- | :--- |
+| **What it does** | Asks a question | Changes something |
+| **Cost** | Free | Gas |
+| **Wallet popup** | No | Yes |
+| **When is it finished?** | When the node answers | When the transaction is in a block |
+
+That last row is the one that got me.
 
 <LessonImage
   src="/images/track-2/contract_read_vs_write_flow_1780630945028.png"
-  alt="Solidity Read (Call) vs Write (Transaction) Flows"
-  caption="Reads are read-only view calls executed locally on an RPC node for free. Writes are signed transactions that alter blockchain state, requiring gas and mining confirmation."
+  alt="A contract read returns at once, while a write goes through signing, waiting and a block"
+  caption="A read is one step. A write has several, and the user is waiting through all of them."
 />
 
 ---
 
-### 3. The Read Pattern (Free, No Popup)
+### 2. Reading: One Hook
 
-```javascript
-// context/src/pages/Results.jsx (simplified)
-const loadCandidates = async () => {
-  const count = await contract.methods.getCandidatesCount().call();
+My contract is still on Polygon Amoy, so you can read it yourself:
 
-  const candidateList = [];
-  for (let i = 1; i <= count; i++) {
-    const [name, voteCount] = await contract.methods.getCandidate(i).call();
-    candidateList.push({ id: i, name, voteCount: parseInt(voteCount, 10) });
-  }
+```typescript
+// lib/contract.ts
+import { parseAbi } from "viem";
 
-  setCandidates(candidateList);
-};
+export const chainElect = {
+  address: "0x1b2603c6AB4e4328b1F0143e3B1721bB582Ce64b",
+  abi: parseAbi([
+    "function getCandidate(uint256 id) view returns (string name, uint256 votes)",
+    "function vote(uint256 candidateId)",
+  ]),
+  chainId: 80002,
+} as const;
 ```
 
-- **Zero gas, zero popup:** `.call()` executes locally on the RPC node.
-- **Confirmed state only:** It never sees unconfirmed mempool transactions.
+`parseAbi` lets you write an ABI as readable lines instead of JSON. In a real project, use the ABI your compiler produced.
+
+```tsx
+const { data, isLoading, error, refetch } = useReadContract({
+  ...chainElect,
+  functionName: "getCandidate",
+  args: [1n],
+});
+```
+
+This asks for candidate 1. `1n` is a **BigInt**: JavaScript's way of holding whole numbers of any size, which is what a `uint256` needs. `data` arrives as a list, `[name, votes]`. And `refetch` means "ask again". Keep an eye on that one.
 
 ---
 
-### 4. The Write Pattern (With Proper Pending State)
+### 3. Writing: Four Moments, Not One
 
-Every contract write in your UI must track **idle → pending (in mempool) → confirmed / failed**:
+Between the click and the result, the user lives through different moments, and your page needs words for each:
 
-```javascript
-// context/src/pages/Voters.jsx (production vote handler)
-const castVote = async (candidateId) => {
-  try {
-    setVoteStatus("pending");
-    setVoteError(null);
+1. **Waiting for the wallet.** The popup is open.
+2. **Sent.** You have a transaction hash, like a parcel tracking number. Nothing has changed yet.
+3. **In a block.** Now you get a **receipt**, which says whether it worked.
+4. **Refused.** The user said no in the wallet, or the contract said no.
 
-    // Wait for mining receipt — in ethers/viem, call tx.wait() or waitForTransactionReceipt()
-    const tx = await contract.methods.vote(candidateId).send({ from: account });
+```tsx
+"use client";
+import { useEffect } from "react";
+import {
+  useReadContract, useSimulateContract,
+  useWaitForTransactionReceipt, useWriteContract,
+} from "wagmi";
+import { chainElect } from "@/lib/contract";
+import { wasRejected } from "@/lib/errors";
 
-    if (tx.status) {
-      setVoteStatus("confirmed");
-      await loadCandidates(); // Safe: block is now confirmed
-    } else {
-      setVoteStatus("failed");
-      setVoteError("Transaction reverted on-chain.");
-    }
-  } catch (error) {
-    if (error.code === 4001) {
-      setVoteStatus("idle"); // User rejected MetaMask popup
-    } else {
-      setVoteStatus("failed");
-      setVoteError(error.message);
-    }
-  }
+export function Candidate({ id }: { id: bigint }) {
+  const { data, refetch } = useReadContract({
+    ...chainElect, functionName: "getCandidate", args: [id],
+  });
+
+  const rehearsal = useSimulateContract({
+    ...chainElect, functionName: "vote", args: [id],
+  });
+  const vote = useWriteContract();
+  const receipt = useWaitForTransactionReceipt({ hash: vote.data });
+
+  useEffect(() => {
+    if (receipt.isSuccess) refetch();
+  }, [receipt.isSuccess, refetch]);
+
+  return (
+    <div>
+      <p>{data ? `${data[0]}: ${data[1]} votes` : "Loading..."}</p>
+      <button
+        disabled={!rehearsal.data || vote.isPending || receipt.isLoading}
+        onClick={() => rehearsal.data && vote.mutate(rehearsal.data.request)}
+      >
+        Vote
+      </button>
+      {rehearsal.error && <p>You can't vote right now.</p>}
+      {vote.isPending && <p>Check your wallet...</p>}
+      {receipt.isLoading && <p>Sent. Waiting for a block...</p>}
+      {receipt.isSuccess && <p>Your vote is recorded.</p>}
+      {vote.error && !wasRejected(vote.error) && <p>Your wallet could not send it.</p>}
+      {receipt.error && <p>We could not confirm this vote.</p>}
+    </div>
+  );
+}
+```
+
+Follow the hash, because it ties everything together:
+
+- `useSimulateContract` is a **rehearsal**. It asks a node, "if this person voted now, would it work?" That is a read, so it's free. If the answer is no, the user finds out before paying anything.
+- `useWriteContract` sends the real thing. `vote.data` is the transaction hash.
+- `useWaitForTransactionReceipt` takes that hash and waits for the block. If the contract refused the vote, it gives you an error instead.
+- Only when `receipt.isSuccess` is true do we `refetch`. **That one line is the fix for my phantom vote.**
+
+You may ask: if the rehearsal passed, can the vote still fail? Yes. Voting could close in the seconds between the two. That's why the receipt has the last word.
+
+---
+
+### 4. Spot the Mistakes in the AI's Version
+
+Sakshi asked for a vote button and got this. It even works on a local test chain. Find **two** problems before you read on.
+
+```tsx
+const onVote = async () => {
+  await vote.mutateAsync({
+    ...chainElect, functionName: "vote", args: [id], gas: 300000n,
+  });
+  await refetch();
+  setMessage("Vote confirmed!");
 };
 ```
 
-<RealityCheck>
-  Never rely on a generic `useEffect` to "auto-refresh" state whenever a contract object updates—that triggers stale reads or infinite loops. Always re-fetch explicitly **after** `waitForTransactionReceipt` (or `tx.wait()`) confirms the block.
-</RealityCheck>
+**Mistake 1: it is the phantom vote again.** `mutateAsync` finishes when the transaction is *sent*. A local chain usually makes a block instantly, so you never see the bug until real users do.
+
+**Mistake 2: `gas: 300000n` is a guess.** If the function needs more, the transaction fails and the voter pays for it anyway. Leave it out, and the wallet works out a sensible limit.
 
 <MistakeCallout>
-  **The Hardcoded Gas Trap:** Hardcoding `gas: 300000` works in local tests and randomly reverts on mainnet or L2s when contract storage grows. Always estimate gas dynamically (`estimateGas` with a ~20% buffer, or let viem/wagmi estimate automatically) and decode revert reasons clearly for the user.
+  I did the second one too. ChainElect's vote call passes a fixed gas limit from a config file, and the comment above it says it is there "to avoid RPC errors". That hides the real question: why did the estimate fail? When a gas estimate fails, the contract is often telling you that it would refuse the call.
 </MistakeCallout>
 
+<LessonChallenge id="reading-and-writing-contracts-closed-vote">
+Point the `Candidate` component at my live contract and read candidates 1 to 4. Then connect a wallet and look at the Vote button. My election's deadline passed long ago, so what does the rehearsal say? Log `rehearsal.error` and find the contract's own reason inside it. Then write the message you would show a voter instead.
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Generate Type-Safe Contract Read & Write Hooks With AI"
-  prompt="Create a React component using wagmi + viem (`useReadContract`, `useWriteContract`, `useWaitForTransactionReceipt`) to read `getCandidate(id)` and submit `vote(candidateId)`. Show distinct UI states for wallet confirmation, pending transaction (with block explorer link), confirmed refresh, and user rejection (code 4001)."
+  title="Build a Vote Button That Never Lies"
+  prompt="Using wagmi 3 and viem 2, write a React component that reads getCandidate(id) and lets a connected user call vote(candidateId). Simulate first with useSimulateContract, send with useWriteContract, then wait with useWaitForTransactionReceipt. Show separate messages for: cannot vote and why, waiting for the wallet, sent with a block explorer link, confirmed, rejected by the user, and refused by the contract. Refetch the vote count only after the receipt arrives. Do not set a gas limit. Do not say confirmed before there is a receipt. Use my existing lib/contract.ts."
   watchFor={[
-    "Verify the AI waits for `useWaitForTransactionReceipt` (`isSuccess`) before refetching candidate vote counts—not just `writeContract` submission.",
-    "Check that the AI did NOT hardcode a fixed `gas` integer instead of letting viem estimate gas."
+    "Find every refetch and every success message. Each one must come after the receipt, not after the transaction is sent.",
+    "ethers code mixed in. tx.wait() belongs to ethers. viem and wagmi return a plain hash, which has no wait function."
   ]}
   deployChecks={[
-    "Test both a successful vote and a reverted vote (e.g., voting twice) on testnet to confirm error messages render cleanly.",
-    "Run `npm run build` to verify ABI types and hook imports compile with zero TypeScript errors."
+    "With your own contract on a testnet, try one vote that works, one you reject, and one the contract must refuse, such as voting twice.",
+    "Test on a public testnet, not only a local chain, so that you can see the waiting state."
   ]}
 />
 
-<LessonChallenge>
-  In ChainElect's `Voters.jsx`, find the function that casts a vote. Trace the full execution path: what happens if the user rejects the MetaMask popup (error code 4001)? What happens if the transaction gets included in a block but reverts (e.g. because the voter already voted)? Does the current UI handle both cases distinctly?
-</LessonChallenge>
-
 <LessonQuiz
-  quizId="track-2/module-1/reading-and-writing-contracts"
+  quizId="track-2/module-1"
   title="Module 1 Mastery Check: First Social dApp"
   scope="module"
   trackSlug="track-2"
@@ -147,37 +193,59 @@ const castVote = async (candidateId) => {
   lessonSlug="reading-and-writing-contracts"
   questions={[
     {
-      question: "In Atharva's Phantom Vote bug, why did refreshing candidate counts immediately after `sendTransaction()` show the old vote total?",
+      question: "In the phantom vote bug, why did the page show the old count?",
       options: [
-        "Because `sendTransaction()` returns when the transaction enters the mempool, before a validator confirms it in a block",
-        "Because `.call()` costs gas and gets rate-limited on the first read",
-        "Because MetaMask caches vote totals for 10 minutes"
+        "It read the count after the vote was sent, but before it was in a block",
+        "Reading costs gas, and the page had none",
+        "MetaMask remembers old vote counts"
       ],
       correctIndex: 0,
-      explanation: "A transaction hash only proves submission to the mempool. You must await the mined receipt (`tx.wait()` / `useWaitForTransactionReceipt`) before re-reading state.",
+      explanation: "A transaction hash only proves the vote was sent. Nothing changes on the chain until a block includes it.",
       topic: "Contract Reads vs Writes"
     },
     {
-      question: "Sakshi is prompting Claude Code to build a React mint button with wagmi. Which hook sequence ensures the UI only updates after on-chain confirmation?",
+      question: "Which order is right for a vote button?",
       options: [
-        "Call `useReadContract` inside `onClick` right after `writeContract()` without awaiting anything",
-        "Trigger `useWriteContract`, pass the returned hash into `useWaitForTransactionReceipt`, and call `refetch()` when `isSuccess` flips true",
-        "Put `setTimeout(..., 1000)` after opening MetaMask"
+        "Send, refetch, wait for the receipt",
+        "Refetch, send, show success",
+        "Simulate, send, wait for the receipt, refetch"
       ],
-      correctIndex: 1,
-      explanation: "`useWaitForTransactionReceipt` tracks block confirmation reliably across fast and slow networks, avoiding race conditions.",
+      correctIndex: 2,
+      explanation: "The free rehearsal catches problems early. The receipt is the proof that it happened, so the refresh comes last.",
       topic: "Prompting & AI Setup"
     },
     {
-      question: "Which statement accurately compares a contract read vs. a contract write?",
+      question: "A vote has a transaction hash and a place in a block, but its status is 'failed'. What happened?",
       options: [
-        "Reads require gas and a MetaMask signature; writes are free",
-        "Reads execute locally on an RPC node for free with no signature; writes cost gas, require signing, and mutate on-chain state",
-        "Both reads and writes must wait for validator consensus"
+        "The user clicked 'Reject'",
+        "The contract refused it while running, and gas was still charged",
+        "The node lost the transaction"
       ],
       correctIndex: 1,
-      explanation: "View/pure reads only query an RPC node's local state, whereas state-changing writes require a signed transaction and consensus.",
+      explanation: "A rejected request never leaves the wallet, so it has no hash. A failed transaction means the network tried.",
       topic: "Contract Reads vs Writes"
+    },
+    {
+      question: "Esha connects a wallet. The address appears, but votes never arrive. What should you check first?",
+      options: [
+        "Whether the wallet is on the same network as the contract",
+        "Whether Esha has restarted the computer",
+        "Whether the address is spelled correctly"
+      ],
+      correctIndex: 0,
+      explanation: "Connected and on the right network are two separate facts. Your page should check both.",
+      topic: "Chain Guards & Network Switching"
+    },
+    {
+      question: "When is a design with only React, a wallet and a contract a good choice?",
+      options: [
+        "Never",
+        "For a first version with few users and no secrets",
+        "Always, because servers are not allowed in Web3"
+      ],
+      correctIndex: 1,
+      explanation: "Start simple. Add a tool when you can name the problem it fixes.",
+      topic: "Direct RPC Architecture"
     }
   ]}
 />

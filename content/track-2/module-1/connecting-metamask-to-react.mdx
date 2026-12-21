@@ -1,6 +1,6 @@
 ---
 title: "Connecting MetaMask to React — the real way"
-description: "Network validation, chain switching, account-change listeners, and how to let AI build it cleanly."
+description: "Network validation, chain switching, event listeners, and disconnection handling. The production-grade wallet connection pattern."
 track: 2
 trackName: "Full Stack Web3"
 trackColor: "#14b8a6"
@@ -8,7 +8,7 @@ module: 1
 moduleName: "My First Social dApp"
 lesson: 2
 difficulty: "intermediate"
-estimatedMinutes: 5
+estimatedMinutes: 14
 tags: ["metamask", "react", "web3js", "wallet-connection"]
 hasDiagram: true
 hasMistake: true
@@ -19,50 +19,173 @@ heroProjectContribution: "The wallet connection foundation that every subsequent
 
 # Connecting MetaMask to React: The Real Way
 
-When I first wired MetaMask into ChainElect, I wrote `eth_requestAccounts`, saw my `0x` address render in the navbar, and called it a day. Ten minutes later a friend tested the site on Ethereum Mainnet instead of Polygon Amoy—and wondered why every button threw a silent error.
+When I first wired MetaMask into ChainElect, I called `eth_requestAccounts`, saw my `0x` address appear in the navbar, and called it a day. Ten minutes later a friend opened the site with MetaMask set to Ethereum Mainnet instead of Polygon Amoy, and wondered why every button threw a silent error.
 
-Connecting a wallet isn't one line of code. Your app breaks immediately if you don't handle **wrong networks**, **account switches**, and **users clicking Reject**.
+My code had answered one question: *"which address is this?"* It never asked the next one: *"and which network are they on?"*
+
+---
+
+### 1. A Connection Keeps Changing
+
+Think of a phone call. "Hello?" is only the start. The other person can hand the phone to someone else, walk into a tunnel, or hang up. Your page has to notice all of it:
+
+- **They hand the phone over.** The user picks another account in MetaMask. If your page still shows the old address, it is lying to them.
+- **They go into a tunnel.** The user switches to another network, and your contract isn't there.
+- **They hang up, or never pick up.** They disconnect, or click "Reject". That is a normal choice, not a crash.
 
 <LessonImage
-  src="/images/chapters/ai-agent-web3.jpg"
-  alt="AI agent building and verifying a Web3 frontend"
-  caption="Let your AI agent write the wagmi/viem hooks—your job is verifying chain checks, error states, and secret hygiene."
+  src="/images/track-2/metamask_connection_lifecycle_1780630932201.png"
+  alt="React asks MetaMask for accounts, checks the chain ID, asks for a network switch, and listens for account and chain changes"
+  caption="What the page and the wallet say to each other. The picture uses 137, which is Polygon mainnet. Our test network, Amoy, is 80002."
 />
 
-## 3 Things That Break in Real Apps
+What actually happens on the wrong network? It is stranger than an error. Your contract's address on that network usually has no code. A read fails with a confusing message. A write can be worse: a transaction sent to an address with no code **succeeds, does nothing, and still costs a fee**. On mainnet, that is real money.
 
-- **Wrong Network:** User connects on Ethereum Mainnet while your contract lives on Polygon or Base—every transaction fails or burns real ETH.
-- **Stale Account State:** User switches wallets in MetaMask, but your React UI still displays the old address and submits transactions from the wrong signer.
-- **Leaked RPC Keys:** Putting paid Alchemy/Infura API keys in `NEXT_PUBLIC_` exposes your quota to anyone opening DevTools.
+---
+
+### 2. wagmi: Someone Already Solved This
+
+You could listen for MetaMask's `accountsChanged` and `chainChanged` events yourself. I wrote a listener by hand, and you can still read it in ChainElect's `Conn_web.jsx`: when the network changes, it reloads the whole page.
+
+A better way is **wagmi**, a set of React hooks built on top of viem. viem talks to the blockchain. wagmi keeps your components up to date when the wallet changes.
+
+First, tell it which networks and wallets you support:
+
+```typescript
+// lib/wagmi.ts
+import { createConfig, http } from "wagmi";
+import { polygonAmoy } from "wagmi/chains";
+import { injected } from "wagmi/connectors";
+
+export const config = createConfig({
+  chains: [polygonAmoy],
+  connectors: [injected()],
+  transports: {
+    [polygonAmoy.id]: http("https://polygon-amoy-bor-rpc.publicnode.com"),
+  },
+  ssr: true,
+});
+```
+
+- `chains` lists the networks your app works on.
+- `injected()` means "a wallet that adds itself to the page", such as MetaMask's browser extension.
+- `transports` says which node to ask. This one is public, so there is no key to leak.
+- `ssr: true` is for Next.js, which draws the page on a server first. There is no wallet on a server.
+
+Then wrap your app once. wagmi keeps its answers in a library called TanStack Query, so it needs both wrappers:
 
 ```tsx
-// What production wallet gating looks like with wagmi + viem
-const { address, chainId, isConnected } = useAccount();
-const { switchChain } = useSwitchChain();
+// app/providers.tsx
+"use client";
+import { useState, type ReactNode } from "react";
+import { WagmiProvider } from "wagmi";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { config } from "@/lib/wagmi";
 
-if (isConnected && chainId !== baseSepolia.id) {
+export function Providers({ children }: { children: ReactNode }) {
+  const [queryClient] = useState(() => new QueryClient());
   return (
-    <button onClick={() => switchChain({ chainId: baseSepolia.id })}>
-      Switch to Base Sepolia
-    </button>
+    <WagmiProvider config={config}>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </WagmiProvider>
   );
 }
 ```
 
+---
+
+### 3. One Button, Three States
+
+```tsx
+// components/WalletButton.tsx
+"use client";
+import {
+  useConnect, useConnection, useConnectors, useDisconnect, useSwitchChain,
+} from "wagmi";
+import { polygonAmoy } from "wagmi/chains";
+
+export function WalletButton() {
+  const { address, chainId, isConnected } = useConnection();
+  const connectors = useConnectors();
+  const connect = useConnect();
+  const switchChain = useSwitchChain();
+  const disconnect = useDisconnect();
+
+  if (!isConnected) {
+    return (
+      <button
+        disabled={connect.isPending}
+        onClick={() => connect.mutate({ connector: connectors[0] })}
+      >
+        {connect.isPending ? "Check your wallet..." : "Connect wallet"}
+      </button>
+    );
+  }
+
+  if (chainId !== polygonAmoy.id) {
+    return (
+      <button onClick={() => switchChain.mutate({ chainId: polygonAmoy.id })}>
+        Switch to Polygon Amoy
+      </button>
+    );
+  }
+
+  return <button onClick={() => disconnect.mutate()}>{address}</button>;
+}
+```
+
+Read it as two questions, in order. Are you connected? Are you on the right network? Only if both are yes does it show your address. When the user changes something in MetaMask, `useConnection` gives new values and React draws the button again. You write no listeners.
+
+`mutate` looks odd the first time. It is TanStack Query's word for "go and do this action now".
+
+<RealityCheck>
+  AI tools have read years of old wagmi code, so check the version. This lesson uses **wagmi 3**. In version 2, `useConnection` was called `useAccount`, and you wrote `connect()` instead of `connect.mutate()`. The old names still work for now, but they are on their way out. If you see `useContractWrite` or `configureChains`, that is version 1, and it won't run.
+</RealityCheck>
+
+---
+
+### 4. When They Click "Reject"
+
+Wallets report a refusal with the code **4001**. Libraries often wrap that error inside another one, so checking `error.code === 4001` can miss it. viem can look inside:
+
+```typescript
+// lib/errors.ts
+import { BaseError, UserRejectedRequestError } from "viem";
+
+export function wasRejected(error: unknown) {
+  return (
+    error instanceof BaseError &&
+    error.walk((e) => e instanceof UserRejectedRequestError) !== null
+  );
+}
+```
+
+If `wasRejected(connect.error)` is true, say "Connection cancelled" and leave the button ready to press again. No red banner. They said no, and that's fine.
+
 <MistakeCallout>
-  **Don't Hand-Roll Raw `window.ethereum`:** Writing custom `window.ethereum.on("accountsChanged", ...)` and `chainChanged` listeners from scratch causes stale closures, memory leaks, and mobile wallet failures. Always tell your AI agent to use **wagmi + viem** (or Privy/RainbowKit).
+  My mistake was believing that an address on the screen meant the app was ready. Being connected and being on the right network are two separate facts. Check both, every time, before you let anyone press a button that sends a transaction.
 </MistakeCallout>
 
+<LessonChallenge id="connecting-metamask-break-it">
+Build the button, then try to break it. Connect, switch to another account, switch to another network, press "Reject" on the switch request, and refresh the page. Write down what the button showed each time. Which case surprised you, and what would a user who doesn't know the word "network" think it meant?
+</LessonChallenge>
+
+<LessonImage
+  src="/images/chapters/ai-agent-web3.jpg"
+  alt="An AI agent working on a Web3 frontend"
+  caption="AI can write the hooks in seconds. Trying the awkward cases is still your job."
+/>
+
 <AIAgentPlaybook
-  title="Have Your AI Agent Wire Wallet Connect + Chain Guard"
-  prompt="Set up a Next.js + wagmi + viem wallet connector that connects MetaMask/WalletConnect, detects if the user is on the wrong chain (expected: Base Sepolia 84532), and renders a one-click 'Switch Network' button. Handle user rejection (code 4001) gracefully without crashing."
+  title="Wire a Wallet Button That Notices Everything"
+  prompt="In my Next.js App Router project, add a wallet button using wagmi 3 and viem 2. First check package.json and tell me which versions are installed. Support one network only, Polygon Amoy (chain ID 80002), and browser-extension wallets with the injected connector. The button has these states: no wallet installed, not connected, waiting for the wallet, wrong network with a switch button, and connected with a shortened address and a way to disconnect. If the user rejects a request, return quietly to the previous state. Use wagmi's current hook names (useConnection, and mutate for actions). Do not write window.ethereum listeners by hand."
   watchFor={[
-    "Confirm the AI used wagmi/viem hooks rather than brittle raw window.ethereum boilerplate.",
-    "Check that RPC URLs or private keys are NOT exposed in client components if they are paid/privileged."
+    "Mixed versions. useAccount together with connect.mutate means the AI stitched two versions together.",
+    "The network check must use the wallet's chainId from useConnection. The hook useChainId returns the app's own chain, so it can say everything is fine when the wallet is somewhere else."
   ]}
   deployChecks={[
-    "Test connecting, switching accounts in MetaMask, switching networks, and rejecting the prompt before shipping.",
-    "Verify the target chain ID matches your deployed contract's testnet."
+    "Test connect, reject, account change, network change, disconnect and page refresh in a real browser.",
+    "Any RPC URL in browser code can be read by everyone. Use a public one, or a key limited to your own domain in the provider's dashboard."
   ]}
 />
 
@@ -75,36 +198,36 @@ if (isConnected && chainId !== baseSepolia.id) {
   lessonSlug="connecting-metamask-to-react"
   questions={[
     {
-      question: "Radhika connects her wallet to your Base Sepolia dApp while MetaMask is still set to Ethereum Mainnet. What should your UI do before letting her submit a transaction?",
+      question: "Radhika is connected, but MetaMask is set to Ethereum Mainnet. Your contract is on Polygon Amoy. What should the page do?",
       options: [
-        "Silently send the transaction to Mainnet anyway",
-        "Detect the chain ID mismatch and show a 'Switch Network' button using `useSwitchChain`",
-        "Ask her to paste her seed phrase into a form"
+        "Show a button that asks the wallet to switch to Amoy, and hide the vote button until it does",
+        "Send the transaction anyway, because the contract address is the same",
+        "Ask for the seed phrase so the app can switch for her"
       ],
-      correctIndex: 1,
-      explanation: "Checking `chainId` against your expected network and prompting a one-click switch prevents failed calls and accidental real-money transactions.",
+      correctIndex: 0,
+      explanation: "The same address on another network is a different place. A transaction there could cost a real fee and do nothing.",
       topic: "Chain Guards & Network Switching"
     },
     {
-      question: "Why should you tell Cursor or Claude Code to use wagmi + viem instead of raw `window.ethereum.on(...)` listeners?",
+      question: "What does wagmi add on top of viem?",
       options: [
-        "Raw `window.ethereum` only works on Firefox",
-        "wagmi + viem handles account/chain changes, cleanup, reconnection, and multi-wallet connectors without stale-state bugs",
-        "wagmi bypasses MetaMask approvals so transactions are free"
+        "Free transactions",
+        "A safer place to store private keys",
+        "React hooks that update your components when the wallet changes"
       ],
-      correctIndex: 1,
-      explanation: "Hand-rolling `window.ethereum` listeners leads to memory leaks and broken mobile/WalletConnect flows; wagmi manages that lifecycle cleanly.",
+      correctIndex: 2,
+      explanation: "viem talks to the blockchain. wagmi connects that to React, so you don't write the listeners yourself.",
       topic: "Prompting & AI Setup"
     },
     {
-      question: "A user clicks 'Reject' in the MetaMask connection popup (error code 4001). How should your React app handle it?",
+      question: "Manas clicks 'Reject' in the MetaMask popup. What is the best response?",
       options: [
-        "Reset the button back to idle or show a calm 'Connection cancelled' state without crashing",
-        "Trigger an infinite retry loop of `eth_requestAccounts`",
-        "Log an uncaught error and crash the page"
+        "Open the popup again until the answer is yes",
+        "Go quietly back to the 'Connect wallet' button",
+        "Show 'Fatal error 4001'"
       ],
-      correctIndex: 0,
-      explanation: "User rejection (4001) is normal user choice, not an app crash—always handle it cleanly and return UI controls to idle.",
+      correctIndex: 1,
+      explanation: "Saying no is a normal choice. Treat it like closing a menu, not like a crash.",
       topic: "Wallet UX & Error Handling"
     }
   ]}
