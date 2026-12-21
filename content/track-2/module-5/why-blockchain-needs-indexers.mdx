@@ -1,6 +1,6 @@
 ---
 title: "Why blockchain needs indexers — the sort/filter problem"
-description: "The moment a simple 'top 10 by votes' query exposes the EVM's fundamental read limitation, and why The Graph was invented to solve it."
+description: "The EVM has no query engine. No sorting, filtering, or aggregation. Why fetching everything to sort in JS doesn't scale — and how indexers pre-process events."
 track: 2
 trackName: "Full Stack Web3"
 trackColor: "#14b8a6"
@@ -19,108 +19,136 @@ heroProjectContribution: "The fundamental read limitation that makes The Graph m
 
 # Why Blockchain Needs Indexers: The Sort/Filter Problem
 
-Here is a feature request that takes 30 seconds in Postgres and breaks beginners in Web3:
+Here is a feature request that sounds like nothing:
 
-> *"Show me the top 10 candidates sorted by vote count—or the top 10 Socio3 posts sorted by likes."*
+> *"Show me the top 10 candidates, most votes first."*
 
-In SQL, that is one line: `SELECT * FROM candidates ORDER BY vote_count DESC LIMIT 10;`. Five milliseconds. Zero drama.
+If your data is in a normal database, it's one line of SQL, the language databases understand:
 
-In Solidity, there is **no `ORDER BY`**, no `WHERE`, no `LIMIT`, no `COUNT(*)`, and no full-text search. The EVM is a state machine backed by a key-value store—not a query engine.
+```sql
+SELECT * FROM candidates ORDER BY vote_count DESC LIMIT 10;
+```
+
+"Give me the candidates, highest votes first, only ten." Done in milliseconds.
+
+Now try it with a smart contract. There is no `ORDER BY`. No "where", no "only ten", no search. You can't even ask "which candidates exist?" unless somebody wrote a function for it. So how do you build a leaderboard?
 
 ---
 
-### 1. Why Fetching Everything to Sort in JS Collapses
+### 1. My First Leaderboard
 
-When I first built ChainElect's leaderboard, I tried sorting on the frontend:
+I did the obvious thing. I fetched everything and sorted it in the browser:
 
-```javascript
-// ❌ Works at 5 candidates. Dies at 1,000.
-const loadLeaderboard = async () => {
-  const count = await contract.methods.getCandidatesCount().call();
+```typescript
+// Fine with 5 candidates. Painful with 5,000.
+const all = await client.multicall({
+  contracts: ids.map((id) => ({
+    ...voting, functionName: "getCandidate", args: [id],
+  })),
+  allowFailure: false,
+});
 
-  const candidates = await Promise.all(
-    Array.from({ length: count }, (_, i) => contract.methods.getCandidate(i + 1).call())
-  );
-
-  return candidates
-    .map((c, i) => ({ id: i + 1, name: c[0], votes: parseInt(c[1], 10) }))
-    .sort((a, b) => b.votes - a.votes)
-    .slice(0, 5);
-};
+const top10 = all
+  .map(([name, votes], i) => ({ id: ids[i], name, votes }))
+  .sort((a, b) => (a.votes < b.votes ? 1 : a.votes > b.votes ? -1 : 0))
+  .slice(0, 10);
 ```
 
-At 5 candidates: 5 RPC calls. At 1,000 candidates or 5,000 Socio3 posts: thousands of RPC calls just to throw away 99% of the results after `.slice(0, 5)`.
+Look at the last line. With 5,000 items, you download 5,000, keep 10, and throw away 4,990. Every visitor does this, on every visit. Multicall makes the download quicker, but it's still the wrong download.
 
 ---
 
-### 2. Why the EVM Can't Index Itself
+### 2. Why Can't the Contract Just Sort?
 
-Solidity mappings are hash-addressed: `storage[keccak256(key, slot)] = value`. Looking up candidate `#3` is O(1) if you already know the key `3`. Asking *"which keys have `voteCount > 100`?"* is impossible because there is no secondary index over storage slots.
+Picture a huge wall of lockers. Every locker has a number. If you know the number, you can open the locker at once. That is a `mapping`, and it's very good at one question: *"what is in locker 3?"*
 
-```
-WHAT THE EVM CAN DO:           WHAT THE EVM CANNOT DO:
-───────────────────            ───────────────────────
-getCandidate(3) ✓              "Top 10 candidates by votes" ✗
-voters[address] ✓              "All voters who picked #2" ✗
-candidatesCount ✓              "Posts created in the last 24h" ✗
-```
+Now ask, *"which lockers hold more than 100 votes?"* There is no list for that. You'd have to open every locker and look.
 
----
+| Easy for a contract | Hard for a contract |
+| :--- | :--- |
+| How many votes does candidate 3 have? | Which 10 candidates have the most? |
+| Has this address voted? | Who voted for candidate 2? |
+| How many candidates are there? | Who voted in the last hour? |
 
-### 3. How an Indexer Solves It
-
-```
-Contract Events ──► Indexer (The Graph) ──► PostgreSQL Tables ──► GraphQL API
-(Voted, PostCreated)    │                                           │
-               Runs your mapping handler                   orderBy: voteCount
-               once per new block                          orderDirection: desc
-                                                           first: 10 (50ms!) ✓
-```
+Could you write a loop in Solidity instead? Yes. ChainElect's `getWinner()` does: it opens every candidate's locker and keeps the highest count. With a few candidates, that's fine. But the loop grows with the list, and one day the call runs out of gas.
 
 <LessonImage
   src="/images/track-2/blockchain_sort_filter_bottleneck_1780631079037.png"
-  alt="The Sorting & Filtering Problem: On-Chain vs Indexer"
-  caption="Because the EVM cannot index data for complex sorting or filtering, smart contracts offload queries to indexing databases that compile event logs into highly indexed relational state stores."
+  alt="Sorting directly from a contract means reading everything, while an indexer can answer at once"
+  caption="Left: read everything to find ten. Right: ask someone who already has the list."
 />
 
-Look at how clean a ProofChain or Socio3 query becomes once indexed:
+---
+
+### 3. The Person with the Notebook
+
+What do you do with a wall of lockers and no list? You put someone next to it with a notebook. Each time a locker changes, they write it down, in an order that's easy to search. From then on, nobody opens lockers to answer questions. They ask the person with the notebook.
+
+That person is an **indexer**: a program that follows a contract's events and keeps a sorted, searchable copy in a normal database.
+
+You have already built a small one! In module 2, your page caught up on old events and then listened for new ones. An indexer does exactly that, with one big difference: it does it **once, on a server, for everybody**.
+
+```
+contract events ──► indexer ──► database ──► your app asks for "top 10"
+  (the truth)      (listens)   (the copy)
+```
+
+**The Graph** is a popular tool for this. You write down which events you care about and how to store them, and it does the catching up, the listening and the storing. Then you ask questions like this:
 
 ```graphql
-query {
-  proofs(where: { owner: "0x71C..." }, orderBy: timestamp, orderDirection: desc, first: 10) {
-    documentHash
-    timestamp
-    metadata
+{
+  candidates(orderBy: voteCount, orderDirection: desc, first: 10) {
+    name
+    voteCount
   }
 }
 ```
 
-One GraphQL request. Under 80ms. Zero RPC fan-out.
+This is **GraphQL**, a language for asking an API for exactly the fields you want. Read it aloud: "candidates, ordered by vote count, highest first, the first ten. Give me the name and the count." It's our SQL line again, and it's finally possible.
 
-<RealityCheck>
-  Using The Graph does **not** sacrifice trustlessness. The blockchain remains the single source of truth—anyone can replay events from block `startBlock` to verify every entity row, and The Graph's decentralized network uses GRT staking/slashing to keep indexers honest.
-</RealityCheck>
+---
+
+### 4. Your Events Decide What You Can Ask
+
+An indexer only knows what your contract says out loud. Mine mumbled. These are two of ChainElect's real events:
+
+```solidity
+event CandidateAdded(string name);
+event Voted(address voter, uint256 candidateId);
+```
+
+Can you see the problem? `Voted` speaks about candidate **2**. `CandidateAdded` says a **name**, but not which number it got. So the notebook says "2 got a vote", and has no direct way to know who 2 is. You have to count the events and guess the number, and ChainElect can also remove a candidate and reuse a number. One missing word made all of it harder:
+
+```solidity
+event CandidateAdded(uint256 indexed id, string name);
+```
 
 <MistakeCallout>
-  **The "I'll Add Indexing Later" Trap:** Developers often skip designing proper events early on because testnets have only 5 items. When launch hits and they finally need The Graph, they discover their deployed immutable contract forgot to emit crucial fields (or mark filter keys `indexed`). Always design events for your future UI queries *before* deploying contracts.
+  **"I'll add indexing later"** is a trap, because events are part of the contract, and the contract can't be edited. Before you deploy, take every screen in your design and ask: *could I draw this screen using only my events?* If not, an event is missing something.
 </MistakeCallout>
 
+<KeyConfusion>
+  **"Don't I have to trust the indexer now?"**
+
+  Yes, a little, and it's better to say so. The notebook is a copy. The person could write something wrong, or be a few blocks behind. What saves you is that the original is public, so anyone can check the notebook against the chain. Use the indexer to **show** things. When something important depends on a number, read the contract.
+</KeyConfusion>
+
+<LessonChallenge id="why-indexers-draw-the-screens">
+Design three screens for a voting app: a leaderboard, "my voting history" and "votes in the last hour". For each one, write down which events you need and which fields they must carry. Then compare your list with the real events in ChainElect's `MyContract.sol`. Which screen can't be built from them, and what is missing?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Audit Contract Events for Indexing Readiness With AI"
-  prompt="Review this Solidity contract and our planned UI queries (leaderboards, user history, filtering by status/timestamp). Verify that every state mutation emits an event carrying all data a subgraph needs without calling back into RPC storage during indexing, and ensure up to 3 filterable parameters per event are marked `indexed`."
+  title="Check Your Events Before It's Too Late"
+  prompt="Here is my Solidity contract: [paste it]. Here are the screens my app needs: [list them]. The contract is not deployed yet. For each screen, show which events and fields are needed to build it from events alone. Make a table with: the screen, the events it needs, and what is missing. Check that every function that changes something emits an event, that events use the same id for the same thing, and that the values people will filter by are indexed, with three at most per event. Suggest the smallest changes. Do not add storage to the contract only for display."
   watchFor={[
-    "Check that the contract does NOT emit incomplete events that would force the subgraph to make slow `eth_call` RPC lookups per block.",
-    "Verify no event exceeds Solidity's 3-`indexed`-parameter limit."
+    "Functions that remove or reset something without an event. The indexer will keep showing things that are gone.",
+    "More than three indexed values in one event. Solidity refuses to compile that."
   ]}
   deployChecks={[
-    "Confirm every UI screen (feed, leaderboard, profile history) maps cleanly to emitted events before locking the ABI.",
-    "Record the contract's exact deployment block number so your subgraph `startBlock` skips empty chain history."
+    "On a testnet, do every action once, then look at the Logs tab on the explorer. Can you tell the whole story from the logs alone?",
+    "Write down the block number of your deployment. The indexer will need it."
   ]}
 />
-
-<LessonChallenge>
-  Look at ChainElect's `MyContract.sol`. Find the `Voted` event definition. Which parameters are `indexed`? Now think about the leaderboard feature: to build a sorted leaderboard, what data would your subgraph handler need to store when processing each `Voted` event? What entity structure (fields, types) would enable an efficient `ORDER BY voteCount DESC` query?
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-2/module-5/why-blockchain-needs-indexers"
@@ -131,37 +159,37 @@ One GraphQL request. Under 80ms. Zero RPC fan-out.
   lessonSlug="why-blockchain-needs-indexers"
   questions={[
     {
-      question: "Why can't Solidity execute `ORDER BY voteCount DESC LIMIT 10` directly on-chain?",
+      question: "Why can't you simply ask a mapping for its 10 highest values?",
       options: [
-        "Solidity only supports descending sorts on Tuesdays",
-        "EVM storage is a hash-addressed key-value store with no secondary indexes, sorting, or relational query engine",
-        "GraphQL is built into the EVM only for ERC-20 tokens"
-      ],
-      correctIndex: 1,
-      explanation: "Mappings hash each key to a single slot (O(1) point lookup), so there is no built-in way to scan, filter, or sort across keys without fetching everything.",
-      topic: "Blockchain Indexing"
-    },
-    {
-      question: "Radhika asks Antigravity to write a Solidity contract for Socio3 before building the subgraph. What event-design rule must she enforce before deploying?",
-      options: [
-        "Emit complete data in events (with key filter fields marked `indexed`) so the subgraph doesn't have to rely on slow `eth_call` lookups",
-        "Avoid emitting events to save deployment bytecode",
-        "Put 6 `indexed` parameters on every event"
+        "It can find a value by its key, but it keeps no order and no list",
+        "Mappings can only hold 10 values",
+        "Only the contract owner may sort"
       ],
       correctIndex: 0,
-      explanation: "Contracts are immutable once deployed—designing rich events upfront makes indexing fast and avoids missing fields later.",
-      topic: "Prompting & AI Setup"
+      explanation: "If you know the locker number, you get the content at once. Nobody wrote down which lockers are the fullest.",
+      topic: "Blockchain Indexing"
     },
     {
-      question: "Does reading your leaderboard from a subgraph break Web3's trust model?",
+      question: "What does an indexer do?",
       options: [
-        "Yes, because the blockchain deletes state after indexing",
-        "No—the blockchain remains the verifiable source of truth; the subgraph is a reproducible off-chain projection of on-chain events",
-        "Yes, unless every user runs a PostgreSQL server in MetaMask"
+        "It makes the contract's storage faster",
+        "It replaces the blockchain",
+        "It follows events and keeps a searchable copy in a database"
+      ],
+      correctIndex: 2,
+      explanation: "It catches up once and then keeps listening, for all of your users.",
+      topic: "Blockchain Indexing"
+    },
+    {
+      question: "Radhika's contract has removePost(), and AI did not add an event for it. What will happen after she adds an indexer?",
+      options: [
+        "The indexer will find out by itself",
+        "Removed posts will keep appearing in the app",
+        "The contract will stop working"
       ],
       correctIndex: 1,
-      explanation: "Anyone can replay the exact same on-chain events from `startBlock` to independently verify the indexed results.",
-      topic: "Blockchain Indexing"
+      explanation: "The indexer hears only what the contract says out loud. Silence means nothing changed.",
+      topic: "Prompting & AI Setup"
     }
   ]}
 />

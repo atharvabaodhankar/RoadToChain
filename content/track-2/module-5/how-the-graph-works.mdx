@@ -19,60 +19,53 @@ heroProjectContribution: "The conceptual internals of The Graph that make the su
 
 # How The Graph Works Internally
 
-When I first heard *"The Graph indexes your contract events,"* I nodded like I understood—and secretly had no idea what ran where.
+When I first heard *"The Graph indexes your contract events"*, I nodded as if I understood. Secretly, I had no idea what was running where. Was it on the blockchain? On my server? Was I about to write Solidity again?
 
-Here is the no-magic breakdown I wish I had before writing my first subgraph for ChainElect and Socio3.
+So here is the explanation I wanted that day, with no magic in it.
 
 ---
 
-### 1. Inside a Graph Node
+### 1. It's a Normal Program, Next to the Chain
+
+Nothing runs on the blockchain. The Graph's software is called **Graph Node**, and it's an ordinary program on an ordinary server, with an ordinary database (PostgreSQL) behind it.
+
+You give it a small set of instructions called a **subgraph**. Think of the person with the notebook again. Graph Node is the person. The subgraph is the note you give them on their first day: *"Watch this contract. When you hear this, write down that."*
 
 ```
-┌─────────────────────────────────────────────────────┐
-│                  THE GRAPH NODE                     │
-│                                                     │
-│  Blockchain (Polygon / Base)                        │
-│       │  Emits Voted(), CandidateAdded()            │
-│       ▼                                             │
-│  Indexer Engine ──► Runs your WASM handler (TS/AS)  │
-│       │             Entity.load() / entity.save()   │
-│       ▼                                             │
-│  PostgreSQL DB (Candidate, Voter, VoteRecord rows)  │
-│       │                                             │
-│       ▼                                             │
-│  GraphQL API ◄── Frontend fetches sorted data <80ms │
-└─────────────────────────────────────────────────────┘
+1. A block arrives with a Voted event
+2. Graph Node sees that your subgraph is interested in Voted
+3. It runs your function for that event
+4. Your function updates a row in the database
+5. Your app asks for the rows, using GraphQL
 ```
 
 <LessonImage
   src="/images/track-2/the_graph_indexing_architecture_1780631090166.png"
-  alt="The Graph Indexing & Query Architecture"
-  caption="The Graph Node extracts events from blocks, translates them into entity records using custom WASM mapping logic, and hosts them as a queryable GraphQL database."
+  alt="Blocks flow into Graph Node, your handlers turn events into rows, and the rows are served with GraphQL"
+  caption="You write only the middle part: what to do when an event arrives."
 />
 
 ---
 
-### 2. The 3 Files That Define Every Subgraph
+### 2. Three Files, Three Questions
 
-1. **`subgraph.yaml` (The Manifest):** Which contract address, ABI, `startBlock`, and events to watch.
+Every subgraph is three files. Each one answers a question.
+
+**What should I watch?** → `subgraph.yaml`, the **manifest**. This is the important part of it:
 
 ```yaml
-dataSources:
-  - kind: ethereum
-    name: ChainElect
-    network: matic
-    source:
-      address: "0xdbbFB787ee25aC1d3E85f5a1CE7556195dbA6286"
-      abi: MyContract
-    mapping:
-      eventHandlers:
-        - event: Voted(indexed address,indexed uint256)
-          handler: handleVoted
-        - event: CandidateAdded(string)
-          handler: handleCandidateAdded
+source:
+  address: "0xYourContract"
+  abi: VoteBoard
+  startBlock: 7654321
+eventHandlers:
+  - event: Voted(indexed address,indexed uint256)
+    handler: handleVoted
 ```
 
-2. **`schema.graphql` (The Data Model):** The GraphQL tables Postgres will store.
+Which contract, from which block, which event, and which function to run. Events are written with their types only, without names.
+
+**What should I write down?** → `schema.graphql`, the **schema**:
 
 ```graphql
 type Candidate @entity(immutable: false) {
@@ -80,65 +73,90 @@ type Candidate @entity(immutable: false) {
   name: String!
   voteCount: BigInt!
 }
-
-type VoteRecord @entity(immutable: true) {
-  id: ID!
-  voter: Bytes!
-  candidateId: BigInt!
-  blockTimestamp: BigInt!
-}
 ```
 
-3. **`mapping.ts` (AssemblyScript Handler):** Pure event-to-entity logic compiled to WebAssembly.
+An **entity** is a kind of thing you want to remember. Each one becomes a table, and each candidate is a row. The `!` means "this must never be empty". Remember that for section 4.
+
+**How do I turn one into the other?** → `mapping.ts`, with your **handlers**:
 
 ```typescript
-export function handleVoted(event: VotedEvent): void {
-  let candidateId = event.params.candidateId.toString();
-  let candidate = Candidate.load(candidateId);
-  if (!candidate) {
-    candidate = new Candidate(candidateId);
-    candidate.voteCount = BigInt.fromI32(0);
-  }
+export function handleVoted(event: Voted): void {
+  const id = event.params.candidateId.toString();
+  const candidate = Candidate.load(id);
+  if (candidate == null) return;
+
   candidate.voteCount = candidate.voteCount.plus(BigInt.fromI32(1));
   candidate.save();
-
-  let voteId = event.transaction.hash.toHex() + "-" + event.logIndex.toString();
-  let vote = new VoteRecord(voteId);
-  vote.voter = event.params.voter;
-  vote.candidateId = event.params.candidateId;
-  vote.blockTimestamp = event.block.timestamp;
-  vote.save();
 }
 ```
+
+Read it aloud. A vote arrived. Which candidate is it for? Find that row. Not there? Stop. Otherwise add one, and save. That's all a handler is: **load, change, save**.
 
 ---
 
-### 3. Historical Sync + Live Streaming
+### 3. It Looks Like TypeScript. It Isn't
 
-When deployed, The Graph Node runs two phases automatically:
-1. **Historical Sync:** Scans from `startBlock` to chain head, running your handlers on every matching log.
-2. **Live Tail:** Subscribes to new blocks and updates Postgres within ~1–2 seconds of finality—even rolling back cleanly if a short chain reorg happens.
+This catches people out, and it catches AI tools even more. The handler language is **AssemblyScript**. It borrows TypeScript's look, but it is much stricter and smaller. There is no `fetch`, no `async`, no `JSON.parse`, and many JavaScript habits don't compile.
+
+Why so strict? Because many different computers may run your subgraph, and **they must all end up with the same database**. If your handler could call a weather API, two computers might get two different answers. So a handler may only use what is on the chain.
+
+The same reason explains another rule. Never keep a running total in a normal variable at the top of the file. Memory is not kept between handlers, so the number is lost. If you need to remember it, save it in an entity.
+
+---
+
+### 4. Spot the Mistake in the AI's Version
+
+Esha asked AI for the same handler, and got this. It compiles. Then the subgraph stops at the first vote, with an error. Why?
+
+```typescript
+let candidate = Candidate.load(id);
+if (candidate == null) {
+  candidate = new Candidate(id);
+  candidate.voteCount = BigInt.fromI32(0);
+}
+candidate.voteCount = candidate.voteCount.plus(BigInt.fromI32(1));
+candidate.save();
+```
+
+Being careful about a missing candidate is good. But the new candidate has **no name**, and the schema says `name: String!`, never empty. So `save()` fails, and when a handler fails, **the whole subgraph stops**. Not only for this vote. For every event after it.
+
+The question to ask is *why* the candidate would be missing. Usually, because nobody handles `CandidateAdded`, the event that creates it.
+
+---
+
+### 5. Catch Up, Then Follow
+
+When you start a subgraph, it does what your React hook did:
+
+1. **Catch up.** It reads every block from `startBlock` until now. This can take minutes or many hours, depending on how long and how busy the history is.
+2. **Follow.** After that, it handles new blocks as they come, usually a few seconds behind the chain.
+
+And remember reorgs, when the network replaces a block? Graph Node handles them for you. It takes back the changes from the dropped block, and then runs the new one.
 
 <RealityCheck>
-  Subgraph Studio lets you deploy and test subgraphs for free on testnets and low-volume apps. For high-traffic mainnet production, plan for decentralized indexer queries/GRT allocation or hosted Graph API keys stored **server-side** if billed per query.
+  "A few seconds behind" is fine for a leaderboard, and surprising for the person who just voted. Their transaction is confirmed, they refresh, and the old count is still there. It is the phantom vote from module 1 again, in a new place. After a user's own action, show their change straight away, and let the subgraph catch up.
 </RealityCheck>
 
+<MistakeCallout>
+  The event line in `subgraph.yaml` must match your ABI exactly, or the build fails. That is the lucky case. If your ABI file is old too, everything builds, and the subgraph runs happily and stays empty. ChainElect's event is `Voted(address,uint256)`, without `indexed`. The one above has it twice. That small difference is the kind of thing to check first when nothing arrives.
+</MistakeCallout>
+
+<LessonChallenge id="how-the-graph-works-write-the-note">
+Write the notebook instructions for ChainElect in plain words, no code. It has these events: `CandidateAdded`, `CandidateRemoved`, `Voted`, `VoterReset`, `VotingStarted` and `VotingEnded`. For each one, finish the sentence: "When you hear this, write down..." Which two events change the same row?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Generate a Clean Subgraph Spec From Your Contract ABI"
-  prompt="Given this Solidity ABI and `schema.graphql`, generate the matching `subgraph.yaml` manifest and AssemblyScript `mapping.ts` handlers. Make sure immutable event logs use `txHash.toHexString() + '-' + logIndex.toString()` as IDs, mutable entities handle null `Entity.load()` safely, and all AssemblyScript types use `BigInt` / `Bytes` properly."
+  title="Plan a Subgraph Before Writing One"
+  prompt="Here are the events of my contract: [paste them]. Here are the questions my app must answer: [list them]. Plan a subgraph. First give me a table with each event, the entity it creates or changes, and the fields. Then write schema.graphql. For every field with an exclamation mark, tell me which handler fills it, and what happens if events arrive in an order you don't expect. Mark entities that never change after they are created as immutable. Do not write the handlers yet. Then list anything I want to show that these events can't give me."
   watchFor={[
-    "AssemblyScript is NOT full TypeScript—watch out for the AI using `JSON.parse`, `async/await`, `Array.map`, or JS-only closures inside `mapping.ts`.",
-    "Check that event signatures in `subgraph.yaml` match the exact parameter types in your ABI (no parameter names, only types like `Voted(indexed address,indexed uint256)`)."
+    "Required fields that some handler leaves empty. The subgraph will stop at that event.",
+    "fetch, async, JSON.parse or try/catch inside mapping.ts. That is TypeScript, and the handler language is AssemblyScript."
   ]}
   deployChecks={[
-    "Run `graph codegen && graph build` locally to catch AssemblyScript compile errors before touching Subgraph Studio.",
-    "Run Matchstick unit tests (`graph test`) on sample events to verify entity state updates."
+    "Compare every event line in subgraph.yaml with the ABI: the types, the order, and the word indexed.",
+    "Run graph codegen and graph build. If they fail, fix that before you deploy anything."
   ]}
 />
-
-<LessonChallenge>
-  Look at ChainElect's contract events: `VoterRegistered`, `CandidateAdded`, `Voted`, `VotingStarted`, `VotingEnded`, `VoterReset`. For each event, think about what entity it would create or update in a subgraph schema. Which events would need to update the same entity (hint: `Voted` and `VoterReset` both affect voter state)? Sketch a `schema.graphql` with at least 3 entity types that would support the ChainElect admin dashboard's data needs.
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-2/module-5/how-the-graph-works"
@@ -149,36 +167,36 @@ When deployed, The Graph Node runs two phases automatically:
   lessonSlug="how-the-graph-works"
   questions={[
     {
-      question: "What are the three core files that define a subgraph?",
+      question: "You want to add a new field called photoCid to every candidate row. Which file describes the rows?",
       options: [
-        "`package.json`, `Dockerfile`, and `redis.conf`",
-        "`subgraph.yaml` (manifest), `schema.graphql` (entities), and `mapping.ts` (AssemblyScript event handlers)",
-        "`MyContract.sol`, `MetaMask.js`, and `.env`"
+        "subgraph.yaml",
+        "schema.graphql",
+        "MyContract.sol"
       ],
       correctIndex: 1,
-      explanation: "Those three files tell The Graph Node what contract/events to watch, what tables to build, and how to transform each log into entity rows.",
+      explanation: "The schema says what to write down. The manifest says what to watch, and the mapping connects the two.",
       topic: "The Graph Architecture"
     },
     {
-      question: "Tejas lets Cursor write `mapping.ts` and `graph build` fails because the AI used `async/await` and `fetch()`. Why did it fail?",
+      question: "AI wrote a handler that uses fetch() to get a photo from your server. Why can't that work?",
       options: [
-        "Subgraph handlers compile to deterministic WebAssembly via AssemblyScript—no network calls, `async/await`, or Node APIs are allowed",
-        "AssemblyScript requires `var` instead of `let`",
-        "The Graph only supports Python handlers"
+        "Every computer running the subgraph must get the same result, so handlers may only use data from the chain",
+        "fetch is too slow",
+        "The photo is too large"
       ],
       correctIndex: 0,
-      explanation: "Indexers must deterministically reproduce the same database from block logs, so handlers are strictly sandboxed AssemblyScript.",
+      explanation: "Your server could give two different answers to two computers. Then their databases would not match.",
       topic: "Prompting & AI Setup"
     },
     {
-      question: "Why do `VoteRecord` IDs combine `event.transaction.hash.toHex() + '-' + event.logIndex.toString()` instead of using only the transaction hash?",
+      question: "One handler tries to save a candidate without its required name. What happens?",
       options: [
-        "Because a single transaction can emit multiple events—including `logIndex` guarantees a unique ID for each log",
-        "Because transaction hashes are not unique across blocks",
-        "Because GraphQL requires hyphens in every ID"
+        "That one row is skipped",
+        "The name becomes 'undefined'",
+        "The subgraph stops, and later events are not handled"
       ],
-      correctIndex: 0,
-      explanation: "One transaction (e.g., batch voting or multi-swap) can emit several logs; pairing `txHash` with `logIndex` prevents entity overwrites.",
+      correctIndex: 2,
+      explanation: "Events are handled in order. If one fails, the subgraph can't honestly continue.",
       topic: "The Graph Architecture"
     }
   ]}

@@ -1,6 +1,6 @@
 ---
 title: "Writing and deploying your first subgraph"
-description: "Step-by-step: create a subgraph for ChainElect, define entities, write event handlers, deploy to Subgraph Studio, and query your data with GraphQL."
+description: "Step-by-step: define entities, write AssemblyScript event handlers, deploy to Subgraph Studio, and query the leaderboard with GraphQL."
 track: 2
 trackName: "Full Stack Web3"
 trackColor: "#14b8a6"
@@ -19,253 +19,203 @@ heroProjectContribution: "The complete subgraph implementation that replaces all
 
 # Writing and Deploying Your First Subgraph
 
-Now let's ship the real ChainElect subgraph—the exact upgrade that also powers **Socio3**'s sorted feeds—so your frontend can ask *"top 10 candidates sorted by vote count"* in under 100ms with zero RPC loops.
+Remember the request that started this module? *"Top 10 candidates, most votes first."* At the end of this lesson, you will ask exactly that, and get an answer from votes you cast yourself.
 
-<LessonImage
-  src="/images/track-2/subgraph_development_pipeline_1780631102124.png"
-  alt="Subgraph Development & Deployment Pipeline"
-  caption="Developing a subgraph requires defining entities, configuring the manifest filters, writing AssemblyScript event mappings, and building and deploying the WASM package to an indexing node."
-/>
+You'll deploy a small contract, teach The Graph to listen to it, and then ask it a question. Keep a notepad open. You will need to write down three things.
 
 ---
 
-### 1. Scaffold the Project
+### 1. A Contract That Speaks Clearly
+
+This is a small voting contract, written with ChainElect's lesson in mind. Its events say everything:
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract VoteBoard {
+    address public owner = msg.sender;
+    uint256 public candidateCount;
+    mapping(address => bool) public hasVoted;
+
+    event CandidateAdded(uint256 indexed id, string name);
+    event Voted(address indexed voter, uint256 indexed candidateId);
+
+    function addCandidate(string calldata name) external {
+        require(msg.sender == owner, "Only the owner can add candidates");
+        candidateCount++;
+        emit CandidateAdded(candidateCount, name);
+    }
+
+    function vote(uint256 candidateId) external {
+        require(!hasVoted[msg.sender], "You have already voted");
+        require(candidateId > 0 && candidateId <= candidateCount, "No such candidate");
+        hasVoted[msg.sender] = true;
+        emit Voted(msg.sender, candidateId);
+    }
+}
+```
+
+Do you notice what is missing? It stores no names and no vote counts. It only announces them, and the subgraph will do the counting. That saves gas, but there is a price: **the contract itself doesn't know who is winning**. If it had to act on the result, such as paying the winner, it would need the counts in storage.
+
+Deploy it from Remix to the **Sepolia** testnet. Add three candidates and cast a vote. Then write down:
+
+1. the contract's **address**
+2. the **block number** of the deployment, from the block explorer
+3. the **ABI**: copy it from Remix's compiler tab into a file called `VoteBoard.json`
+
+---
+
+### 2. Create the Project
+
+Go to **Subgraph Studio**, at thegraph.com/studio. Connect a practice wallet and create a subgraph called `vote-board`. Studio gives you a **deploy key**. Then, in your terminal:
 
 ```bash
 npm install -g @graphprotocol/graph-cli
 
-graph init --product subgraph-studio \
-  --from-contract 0xdbbFB787ee25aC1d3E85f5a1CE7556195dbA6286 \
-  --network matic \
-  --abi ./context/contracts/MyContract.sol \
-  chainelect-subgraph
+graph init vote-board vote-board \
+  --protocol ethereum \
+  --from-contract 0xYOUR_CONTRACT \
+  --network sepolia \
+  --contract-name VoteBoard \
+  --abi ./VoteBoard.json \
+  --start-block YOUR_BLOCK_NUMBER
+
+cd vote-board
 ```
+
+The name appears twice on purpose: first the subgraph's name, then the folder to create. You now have a folder with the three files from the last lesson. `subgraph.yaml` is already filled in from your ABI. Open it, and check the address, the network and the `startBlock`.
+
+In the same file, change the list under `entities:` to the two you are about to create, `Candidate` and `VoteRecord`.
 
 ---
 
-### 2. Define `schema.graphql`
+### 3. What to Write Down
+
+Replace everything in `schema.graphql`:
 
 ```graphql
-# schema.graphql
 type Candidate @entity(immutable: false) {
-  id: ID! # candidateId as string
+  id: ID!
   name: String!
   voteCount: BigInt!
   votes: [VoteRecord!]! @derivedFrom(field: "candidate")
 }
 
-type Voter @entity(immutable: false) {
-  id: ID! # wallet address
-  hasVoted: Boolean!
-  votedFor: Candidate
-  registeredAt: BigInt
-}
-
 type VoteRecord @entity(immutable: true) {
-  id: ID! # txHash-logIndex
-  voter: Voter!
+  id: Bytes!
   candidate: Candidate!
-  blockTimestamp: BigInt!
-  transactionHash: Bytes!
-}
-
-type ElectionStatus @entity(immutable: false) {
-  id: ID! # singleton: "status"
-  isActive: Boolean!
-  startTime: BigInt
-  endTime: BigInt
-}
-
-type Counter @entity(immutable: false) {
-  id: ID! # e.g. "candidate"
-  count: BigInt!
+  voter: Bytes!
+  timestamp: BigInt!
 }
 ```
 
-Marking `VoteRecord` as `@entity(immutable: true)` lets Graph Node skip extra overwrite tracking, and `@derivedFrom` gives every candidate a virtual `votes` list without duplicating rows.
+- A **Candidate** changes with every vote, so it isn't immutable.
+- A **VoteRecord** is one vote. It happened, and it will never change. `immutable: true` tells The Graph so, and makes it faster.
+- `@derivedFrom` is a shortcut. You never fill in `votes` yourself. It means "find all the records that point to me".
 
 ---
 
-### 3. Configure `subgraph.yaml`
+### 4. What to Do When an Event Arrives
 
-```yaml
-specVersion: 0.0.5
-schema:
-  file: ./schema.graphql
-dataSources:
-  - kind: ethereum
-    name: MyContract
-    network: matic
-    source:
-      address: "0xdbbFB787ee25aC1d3E85f5a1CE7556195dbA6286"
-      abi: MyContract
-      startBlock: 12000000 # Exact deployment block — never leave at 0!
-    mapping:
-      kind: ethereum/events
-      apiVersion: 0.0.7
-      language: wasm/assemblyscript
-      entities:
-        - Candidate
-        - Voter
-        - VoteRecord
-        - ElectionStatus
-        - Counter
-      abis:
-        - name: MyContract
-          file: ./abis/MyContract.json
-      eventHandlers:
-        - event: CandidateAdded(string)
-          handler: handleCandidateAdded
-        - event: Voted(indexed address,indexed uint256)
-          handler: handleVoted
-        - event: VotingStarted(uint256)
-          handler: handleVotingStarted
-        - event: VotingEnded()
-          handler: handleVotingEnded
-        - event: VoterRegistered(address)
-          handler: handleVoterRegistered
-      file: ./src/mapping.ts
-```
-
----
-
-### 4. Write `src/mapping.ts`
+Replace everything in `src/vote-board.ts`:
 
 ```typescript
-import {
-  CandidateAdded,
-  Voted,
-  VotingStarted,
-  VotingEnded,
-  VoterRegistered,
-} from "../generated/MyContract/MyContract";
-import { Candidate, Voter, VoteRecord, ElectionStatus, Counter } from "../generated/schema";
-import { BigInt } from "@graphprotocol/graph-ts";
+import { BigInt, log } from "@graphprotocol/graph-ts";
+import { CandidateAdded, Voted } from "../generated/VoteBoard/VoteBoard";
+import { Candidate, VoteRecord } from "../generated/schema";
 
 export function handleCandidateAdded(event: CandidateAdded): void {
-  // Persist counters in a subgraph entity (module-level globals reset between blocks).
-  // In production, emit candidateId directly in CandidateAdded(uint256 indexed id, string name).
-  let counter = Counter.load("candidate");
-  if (!counter) {
-    counter = new Counter("candidate");
-    counter.count = BigInt.fromI32(0);
-  }
-  counter.count = counter.count.plus(BigInt.fromI32(1));
-  counter.save();
-
-  let candidate = new Candidate(counter.count.toString());
+  const candidate = new Candidate(event.params.id.toString());
   candidate.name = event.params.name;
-  candidate.voteCount = BigInt.fromI32(0);
+  candidate.voteCount = BigInt.zero();
   candidate.save();
 }
 
 export function handleVoted(event: Voted): void {
-  let candidateId = event.params.candidateId.toString();
-  let voterAddress = event.params.voter.toHex();
-
-  let candidate = Candidate.load(candidateId);
-  if (candidate) {
-    candidate.voteCount = candidate.voteCount.plus(BigInt.fromI32(1));
-    candidate.save();
+  const id = event.params.candidateId.toString();
+  const candidate = Candidate.load(id);
+  if (candidate == null) {
+    log.warning("Vote for unknown candidate {}", [id]);
+    return;
   }
+  candidate.voteCount = candidate.voteCount.plus(BigInt.fromI32(1));
+  candidate.save();
 
-  let voter = Voter.load(voterAddress);
-  if (!voter) {
-    voter = new Voter(voterAddress);
-    voter.hasVoted = false;
-    voter.registeredAt = BigInt.fromI32(0);
-  }
-  voter.hasVoted = true;
-  voter.votedFor = candidateId;
-  voter.save();
-
-  let voteId = event.transaction.hash.toHex() + "-" + event.logIndex.toString();
-  let vote = new VoteRecord(voteId);
-  vote.voter = voterAddress;
-  vote.candidate = candidateId;
-  vote.blockTimestamp = event.block.timestamp;
-  vote.transactionHash = event.transaction.hash;
-  vote.save();
-}
-
-export function handleVotingStarted(event: VotingStarted): void {
-  let status = ElectionStatus.load("status");
-  if (!status) status = new ElectionStatus("status");
-
-  status.isActive = true;
-  status.startTime = event.block.timestamp;
-  status.endTime = event.params.endTime;
-  status.save();
-}
-
-export function handleVotingEnded(_event: VotingEnded): void {
-  let status = ElectionStatus.load("status");
-  if (!status) return;
-
-  status.isActive = false;
-  status.save();
-}
-
-export function handleVoterRegistered(event: VoterRegistered): void {
-  let voterAddress = event.params.voter.toHex();
-  let voter = Voter.load(voterAddress);
-
-  if (!voter) {
-    voter = new Voter(voterAddress);
-    voter.hasVoted = false;
-  }
-  voter.registeredAt = event.block.timestamp;
-  voter.save();
+  const recordId = event.transaction.hash.concatI32(event.logIndex.toI32());
+  const record = new VoteRecord(recordId);
+  record.candidate = id;
+  record.voter = event.params.voter;
+  record.timestamp = event.block.timestamp;
+  record.save();
 }
 ```
+
+The first function creates a row with **every** required field filled. The second one loads, changes and saves, and then writes one record for the vote.
+
+Do you recognise `recordId`? It's the transaction hash plus the log index. The same full name you gave each vote in your React hook, for the same reason.
 
 ---
 
-### 5. Build, Deploy & Query
+### 5. Build, Deploy, Ask
 
 ```bash
 graph codegen && graph build
-graph auth --studio <YOUR_DEPLOY_KEY>
-graph deploy --studio chainelect-subgraph
+graph auth YOUR_DEPLOY_KEY
+graph deploy vote-board
 ```
 
-Then query your leaderboard in under 80ms:
+`codegen` creates TypeScript types from your schema and ABI. `build` compiles your handlers. If something is wrong, you want to see it here. `deploy` asks for a version name, such as `v0.0.1`.
+
+Open the subgraph in Studio and watch it catch up. Then try your question in the Playground:
 
 ```graphql
-query Leaderboard {
-  candidates(orderBy: voteCount, orderDirection: desc, first: 5) {
-    id
+{
+  candidates(orderBy: voteCount, orderDirection: desc, first: 10) {
     name
     voteCount
+    votes(first: 5) { voter timestamp }
   }
 }
 ```
 
+There it is. One question, sorted, with the latest details attached, and not a single loop.
+
+<LessonImage
+  src="/images/track-2/subgraph_development_pipeline_1780631102124.png"
+  alt="The steps from schema and manifest to handlers, build and deployment"
+  caption="The whole path. After the first time, changing a subgraph is the same few commands again."
+/>
+
+In your app, send that text as a normal POST request to the **query URL** that Studio shows you. Do it from a server route if the URL contains an API key. And note that `voteCount` arrives as text, `"3"`, not as a number, because it may be too big for JavaScript.
+
 <MistakeCallout>
-  **The `startBlock` & Mutable-Global Traps:**
-  1. Forgetting `startBlock` in `subgraph.yaml` forces The Graph to scan from block 0 across 12M+ empty blocks before reaching your contract. Always set `startBlock` to your deployment transaction's block.
-  2. Never rely on top-level `let counter = 0` variables in `mapping.ts`—WASM instances can restart between blocks. Persist counters inside a subgraph `Counter` entity or emit the ID directly in your Solidity event.
+  **Leave `startBlock` out, and The Graph starts at block 0.** It will patiently read millions of blocks from before your contract existed. Nothing is broken, and nothing appears either. If your new subgraph is stuck at a few percent, look there first.
 </MistakeCallout>
 
+<RealityCheck>
+  Studio is made for testing, and its query URL has limits. A real product publishes its subgraph to The Graph's network and pays for queries beyond a free amount. Look up the current terms before you plan around them. And always decide what your app shows when the subgraph is behind or unreachable.
+</RealityCheck>
+
+<LessonChallenge id="first-subgraph-vote-and-compare">
+Vote from two or three practice accounts, and time how long each vote takes to appear in the Playground. Then write a query that returns every `VoteRecord` for one voter. Finally, check your work against the truth: count the `Voted` events on the block explorer. Do the two numbers match? If they didn't, which one would you believe?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Build, Validate & Query a Subgraph With Your AI Agent"
-  prompt="Generate `schema.graphql`, `subgraph.yaml` (with `startBlock` placeholder), AssemblyScript handlers in `src/mapping.ts`, and a typed Next.js GraphQL fetch helper for the top-5 leaderboard query. Ensure zero mutable top-level globals are used in `mapping.ts` (use a persistent Counter entity or event-emitted IDs) and mark log entities `@entity(immutable: true)`."
+  title="Connect the Leaderboard to Your App"
+  prompt="My subgraph is deployed. Here is its schema.graphql: [paste it]. In my Next.js App Router project, write a server function getLeaderboard() that sends a GraphQL query to process.env.SUBGRAPH_URL and returns the top 10 candidates. Keep voteCount as a string or BigInt, never as a normal number. Check for HTTP errors and also for an errors field in a 200 answer. Ask for _meta { block { number } hasIndexingErrors } too, and show 'updated at block N' on the page. If the subgraph can't be reached, say so on the page. Do not show an empty leaderboard. Do not change the subgraph."
   watchFor={[
-    "Confirm `startBlock` is explicitly set in `subgraph.yaml`—not `0` or omitted.",
-    "Check that the AI did NOT use top-level `let count = 0` counters in `mapping.ts`, which reset when the indexer restarts."
+    "Old commands from older guides, such as graph deploy --studio, graph auth --studio or --product. Today the deploy key and the subgraph name are enough.",
+    "Code that only checks response.ok. GraphQL can answer 200 and still contain errors."
   ]}
   deployChecks={[
-    "Run `graph codegen && graph build` and verify zero WASM compilation errors.",
-    "After `graph deploy --studio`, open Subgraph Studio logs and confirm sync reaches chain head without handler crashes."
+    "Compare two candidates' counts with the Voted events on the block explorer.",
+    "Put a wrong SUBGRAPH_URL in your settings and check that the page explains the problem."
   ]}
 />
 
-<LessonChallenge>
-  Deploy the ChainElect subgraph to Subgraph Studio. Cast 3 votes from your MetaMask wallet to different candidates. Wait 30-60 seconds for the indexer to process the blocks. Then query the leaderboard endpoint and verify that your votes appear. Now write a query that returns all `VoteRecord` entities for a specific voter address. Does the result match what you see on-chain via Etherscan?
-</LessonChallenge>
-
 <LessonQuiz
-  quizId="track-2/module-5/writing-your-first-subgraph"
+  quizId="track-2/module-5"
   title="Module 5 Mastery Check: The Graph & Subgraphs"
   scope="module"
   trackSlug="track-2"
@@ -273,37 +223,59 @@ query Leaderboard {
   lessonSlug="writing-your-first-subgraph"
   questions={[
     {
-      question: "Why must `startBlock` in `subgraph.yaml` be set to your contract's deployment block instead of `0`?",
+      question: "Your new subgraph has been catching up for an hour and shows no data. The contract is one day old. What do you check first?",
       options: [
-        "Leaving it at `0` forces the indexer to scan millions of historical blocks where your contract didn't exist yet, delaying sync for hours",
-        "`graph build` refuses to compile without `startBlock: 0`",
-        "Ethereum deletes events older than 100 blocks"
+        "Whether startBlock is set to the block of your deployment",
+        "Whether your wallet has enough test ETH",
+        "Whether the candidates have long names"
       ],
       correctIndex: 0,
-      explanation: "Setting `startBlock` skips the chain's empty pre-deploy history so Subgraph Studio syncs in seconds instead of hours.",
+      explanation: "Without it, The Graph reads the chain from the very beginning.",
       topic: "Subgraph Deployment"
     },
     {
-      question: "Atharva notices his AI agent wrote `let candidateCount = 0` at the top of `src/mapping.ts` to assign candidate IDs. Why is that a bug in production?",
+      question: "AI put let total = 0 at the top of the mapping file and adds 1 for every vote. Why is this wrong?",
       options: [
-        "AssemblyScript doesn't support numbers",
-        "WASM module memory can reset between blocks or node restarts; persistent state must live in a Graph entity (or be emitted in the Solidity event)",
-        "The Graph only increments counters on Ethereum Mainnet"
+        "AssemblyScript has no numbers",
+        "It should start at 1",
+        "Memory is not kept between handlers. The total must be saved in an entity"
       ],
-      correctIndex: 1,
-      explanation: "Only entity records saved with `.save()` survive across indexer restarts—never store state in module-level JS/AS variables.",
+      correctIndex: 2,
+      explanation: "If you want to remember something, save it in the database like everything else.",
       topic: "Prompting & AI Setup"
     },
     {
-      question: "In `schema.graphql`, what is the advantage of marking `VoteRecord` with `@entity(immutable: true)` and using `@derivedFrom` on `Candidate.votes`?",
+      question: "Why is a VoteRecord's id made from the transaction hash and the log index?",
       options: [
-        "It prevents Solidity from emitting `Voted` events",
-        "Immutable entities optimize Postgres indexing/storage, and `@derivedFrom` computes reverse relationships without storing duplicate arrays",
-        "It automatically deploys a Redis instance on Vercel"
+        "To keep the voter's address secret",
+        "One transaction can emit several events, so the hash alone may not be unique",
+        "Because ids must be long"
       ],
       correctIndex: 1,
-      explanation: "Immutable entities skip block-range mutation bookkeeping, and `@derivedFrom` gives you reverse lookups with zero extra storage writes.",
+      explanation: "With the hash alone, two votes in the same transaction would share one id.",
       topic: "The Graph Architecture"
+    },
+    {
+      question: "The subgraph says 41 votes. The contract's events show 42. Which one is right?",
+      options: [
+        "The subgraph, because it is newer",
+        "The chain. The subgraph is a copy and may be behind",
+        "Neither. Take the average"
+      ],
+      correctIndex: 1,
+      explanation: "The copy is for showing and searching. When it matters, go back to the original.",
+      topic: "Blockchain Indexing"
+    },
+    {
+      question: "A user votes, the transaction is confirmed, and the leaderboard still shows the old count for a few seconds. What is a good fix?",
+      options: [
+        "Show the user's own vote at once, and let the subgraph catch up",
+        "Ask the user to vote again",
+        "Delete the subgraph and deploy it again"
+      ],
+      correctIndex: 0,
+      explanation: "Indexers are usually a few seconds behind. Voting again would only cost gas and fail.",
+      topic: "Contract Reads vs Writes"
     }
   ]}
 />
