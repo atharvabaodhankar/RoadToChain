@@ -1,6 +1,6 @@
 ---
 title: "Why we added Redis — IPFS was too slow"
-description: "How direct IPFS gateway loads were killing user experience, how a Redis cache layer dropped load times from 4 seconds to 80ms, and the Web3-specific cache invalidation challenge."
+description: "How direct IPFS gateway loads were killing UX, how a Redis cache turns seconds into milliseconds, and why files on IPFS are so easy to cache."
 track: 2
 trackName: "Full Stack Web3"
 trackColor: "#14b8a6"
@@ -13,103 +13,118 @@ tags: ["redis", "caching", "ipfs", "performance", "diagram"]
 hasDiagram: true
 hasMistake: false
 hasProject: true
-realProjectSource: "ChainElect"
+realProjectSource: "Socio3"
 heroProjectContribution: "The caching layer that makes IPFS-powered apps production-performant — and introduces the cache invalidation thinking needed for Track 3 system design."
 ---
 
 # Why We Added Redis: IPFS Was Too Slow
 
-In ChainElect, voter registration was working and CIDs were landing on-chain. Then I sat down with a stopwatch to time the admin panel—and later saw the exact same bottleneck when I built **Socio3**'s media feed.
+In **Socio3**, my social app, everything was where it should be. The photos and the text of each post were on IPFS, and the contract kept only a short reference to them. So I opened the feed and watched it load.
 
-**8.3 seconds.**
+**I had time to get bored.**
 
-The page shell rendered in 200ms, but each profile card fetched its image straight from a public IPFS gateway—3 to 5 seconds apiece, popping in one by one like a slow Polaroid. Over 60% of users bounced before their uploaded photo ever appeared.
+One page made about 20 requests to the IPFS gateway, and each took between 0.8 and 3 seconds. The page was ready after 3 to 8 seconds. Then I pressed reload, and it all started again from zero, because nothing had been remembered.
 
----
-
-### 1. Why Cold IPFS Gateways Drag
-
-IPFS routes files through a global **distributed hash table (DHT)**. On a cold request for `ipfs://QmXyZ...`, the gateway has to query peers, locate a node holding that CID, download the payload, and stream it back—often **2 to 6 seconds per item**. Multiply that across a feed of 30 Socio3 posts or 30 voter cards and your UX is dead on arrival.
+Nothing was broken. Every answer was correct. It was just too late to matter.
 
 ---
 
-### 2. The Redis Cache Layer
+### 1. Why Is IPFS So Slow the First Time?
 
-```
-WITHOUT REDIS:
-Frontend ──► Backend ──► IPFS Gateway (3–6s cold DHT lookup every time)
+A normal web address tells you *where* a file is: this server, that folder. A CID only tells you *what* the file is. It's like having a book's ISBN but no library name. Somebody has to phone around and ask, "does anyone have this book?"
 
-WITH REDIS:
-Frontend ──► Backend ──► Redis (O(1), ~1–5ms)
-                             │
-             ┌───────────────┴───────────────┐
-             ▼ Cache HIT (80ms total)        ▼ Cache MISS
-       Return instantly               Fetch from IPFS once
-                                      Store in Redis (24h TTL)
-                                      Return to Frontend
+Your browser can't do that itself. So it asks a **gateway**: a web server that searches IPFS for you and sends back the file as a normal web page would. The slow part is the search. If nobody has asked for that file recently, the gateway has to find a computer that keeps it, connect, and download it.
+
+Then the next visitor opens the page, and your app asks the same question again.
+
+That's the part to fix. Not the search. **The asking twice.**
+
+---
+
+### 2. The Sticky Note: A Cache
+
+If someone phones you every day to ask for the same number, you don't look it up every day. You write it on a sticky note and keep it by the phone.
+
+That is a **cache**: a copy of an answer, kept somewhere close, so that you don't have to fetch it again.
+
+**Redis** is a very popular tool for keeping those notes. It is a database that keeps its data in memory instead of on a disk, which makes it extremely fast. And it is very simple. You give it a name (a **key**) and a value, and later you ask for the value by its name.
+
+```typescript
+async function getProfile(cid: string) {
+  const key = `ipfs:${cid}`;
+
+  const saved = await redis.get(key);   // 1. Is there a note?
+  if (saved) return saved;              //    Yes: a "cache hit"
+
+  const profile = await fetchFromIpfs(cid);       // 2. No: a "cache miss"
+  await redis.set(key, profile, { ex: 86400 });   // 3. Write a note for next time
+  return profile;
+}
 ```
+
+Look, fetch, remember. Almost every cache you will ever read has this shape.
+
+`ex: 86400` tells Redis to throw the note away after 86,400 seconds, which is one day. This is called a **TTL**, short for "time to live". Without it, notes pile up until the memory is full. Socio3 keeps its notes for seven days.
 
 <LessonImage
   src="/images/track-2/ipfs_vs_redis_caching_latency_1780631039332.png"
-  alt="IPFS Gateway Latency vs Redis Cache Speed"
-  caption="Because public IPFS gateways have high request overhead and network latency, full-stack Web3 apps cache JSON metadata in Redis to drop UI loading times from seconds to milliseconds."
+  alt="Asking an IPFS gateway takes seconds, while asking Redis takes milliseconds"
+  caption="Same answer, shorter trip. The first visitor still waits. Everyone after that does not."
 />
 
-```javascript
-// Backend: GET /api/ipfs/:cid — Redis-backed CID cache
-app.get("/api/ipfs/:cid", async (req, res) => {
-  const { cid } = req.params;
-  const cacheKey = `ipfs:${cid}`;
-
-  try {
-    const cached = await client.get(cacheKey);
-    if (cached) {
-      return res.json(JSON.parse(cached)); // Cache HIT (~1–5ms)
-    }
-
-    const gatewayUrl = `https://gateway.pinata.cloud/ipfs/${cid}`;
-    const response = await fetch(gatewayUrl);
-    if (!response.ok) throw new Error("IPFS fetch failed");
-
-    const data = { url: gatewayUrl, fetchedAt: Date.now() };
-    await client.setEx(cacheKey, 86400, JSON.stringify(data)); // 24h TTL
-
-    res.json(data);
-  } catch (error) {
-    // Cache/gateway failure should degrade gracefully, never 500
-    res.json({ url: `https://ipfs.io/ipfs/${cid}` });
-  }
-});
-```
+How big is the difference? In Socio3, with Redis on a server in the middle, a first load took about 1.5 seconds and a repeat load about 65 milliseconds. (An [indexer](/learn/track-2/module-5/why-blockchain-needs-indexers) arrived at the same time and did part of that work. You'll meet it in the next module.) Your numbers will be different, so measure them. Open the Network tab in DevTools and load the same file twice, once from a gateway and once from your cache. You're comparing seconds with milliseconds.
 
 ---
 
-### 3. Why Content-Addressed Caching Feels Like Magic
+### 3. Text in Redis, Photos Somewhere Else
 
-Normal Web2 caching constantly worries: *"What if the file at `/avatars/42.png` changed?"*
+What exactly should go on the note? A post or a profile on IPFS is usually two things: a small JSON file with the text, and a photo with its own CID.
 
-On IPFS, a **CID is the cryptographic hash of the content**. If Sakshi updates her Socio3 avatar, the contract/database points to a brand-new `CID2`. `CID1` never mutates—it can safely sit on a 24-hour or 30-day TTL without ever serving wrong bytes for `CID1`.
+- **The JSON belongs in Redis.** It's a few hundred bytes, and you need it before you can draw anything.
+- **The photo does not.** Memory is expensive, and one photo can be bigger than ten thousand of those JSON files. Use a paid gateway with a **CDN**, which keeps copies of files in many cities. And let the visitor's own browser remember it, with this header:
+
+```
+Cache-Control: public, max-age=31536000, immutable
+```
+
+In plain words: "keep this for a year, and don't even ask me if it changed".
+
+<MistakeCallout>
+  Watch out for a cache that saves the wrong thing. A common AI version downloads the file from IPFS, throws it away, and stores only its **web address** in Redis. The route gets very fast, the code looks right, and the photo is as slow as before. Always ask: *what is really on the note?*
+</MistakeCallout>
+
+---
+
+### 4. "But What If the Photo Changes?"
+
+Ask any web developer what is hard about caching, and you'll hear this one. You cached `/avatars/42.png` for a day. Then the user uploads a new photo, and everyone keeps seeing the old one.
+
+On IPFS, that can't happen. Do you see why?
+
+The CID is made **from the file**. If Sakshi changes her photo, the new photo has a new CID, so it gets a new note. The old note isn't wrong. It is still exactly right about the old photo. Nobody will ask for it again, and after a day Redis throws it away.
+
+A file on IPFS can't change behind your back. It is the perfect thing to cache.
 
 <RealityCheck>
-  Redis is an in-memory cache, not a database of record. If Redis restarts or evicts keys under memory pressure, your IPFS cache should simply re-fetch from IPFS on the next miss. Never make Redis the sole copy of irreplaceable user data.
+  Redis holds **copies**. It may lose them when it restarts or runs out of memory, and that has to be fine. Try this thought: if someone emptied your Redis right now, would you lose anything? If the answer is "yes", you are not using it as a cache any more, and that data needs a real database.
 </RealityCheck>
 
+<LessonChallenge id="why-redis-follow-the-notes">
+A voter registers with photo A. Later, an admin resets the registration, and the voter signs up again with photo B. Follow the notes in Redis. What happens to the one for photo A? What happens the first time someone asks for photo B? Can any visitor ever see the wrong photo because of the cache? Explain why.
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Add a Cache-Aside IPFS Proxy Route With Your AI Agent"
-  prompt="Build a backend `/api/ipfs/[cid]` endpoint that validates the CID format, checks Redis (`ipfs:${cid}`) with a non-fatal try/catch, returns cached JSON metadata with `x-cache: HIT` on hit, and on miss fetches from our private Pinata gateway (using server-only env credentials), caches with a 24-hour TTL, and falls back cleanly if Redis is unreachable."
+  title="Find Out What Is Slow Before You Cache It"
+  prompt="My page is slow and it loads data from IPFS. Do not add a cache yet. First add simple timing around each network request, and show me a table with the request, how long it takes on the first load and on the second load, and how often the same thing is requested. Then tell me which answers never change, which change sometimes, and which change all the time. Suggest what to cache, where (browser, CDN or Redis), and for how long. Explain each choice in one sentence."
   watchFor={[
-    "Verify the AI validates `cid` format (`Qm...` / `bafy...`) so attackers can't use your route as an open SSRF proxy.",
-    "Check that Redis read/write errors are caught independently so a Redis hiccup never crashes IPFS resolution."
+    "A cache suggested for everything. Each cached thing is one more thing that can be out of date.",
+    "Image bytes stored in Redis. Small JSON belongs there. Photos belong in a CDN and the browser."
   ]}
   deployChecks={[
-    "Hit the endpoint twice with the same CID and confirm the first returns `x-cache: MISS` and the second returns `x-cache: HIT` under 50ms.",
-    "Verify `REDIS_URL` / tokens stay strictly server-side."
+    "Measure before and after on the deployed site. If you can't measure a difference, remove the cache.",
+    "Empty the cache on purpose. The app must still work, only more slowly."
   ]}
 />
-
-<LessonChallenge>
-  Think through the cache invalidation for ChainElect voter profiles: a voter registers with photo A (CID1). Later, the admin resets their registration and they re-register with photo B (CID2). The contract now points to CID2. What happens to the Redis cache entry for CID1? What happens to the Redis cache entry for CID2 on first access? Does the old cache entry cause any problem?
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-2/module-4/why-we-added-redis"
@@ -120,36 +135,36 @@ On IPFS, a **CID is the cryptographic hash of the content**. If Sakshi updates h
   lessonSlug="why-we-added-redis"
   questions={[
     {
-      question: "Why did ChainElect's admin panel and Socio3's media feed take 3–8 seconds to load before adding Redis?",
+      question: "Why can a file from IPFS be cached for a long time without showing old data?",
       options: [
-        "React cannot render more than 10 `<img>` tags at once",
-        "Cold IPFS gateway lookups traverse the peer-to-peer DHT on every uncached request",
-        "MetaMask slows down HTTPS image downloads"
+        "Redis checks IPFS for changes every second",
+        "IPFS files are encrypted",
+        "A changed file gets a new CID, so the old copy is never wrong"
       ],
-      correctIndex: 1,
-      explanation: "Public IPFS gateways often take 2–6 seconds to discover and fetch cold content over the DHT; Redis caches resolved metadata/URLs in memory.",
+      correctIndex: 2,
+      explanation: "The CID is made from the file itself. Same CID, same file.",
       topic: "IPFS & Redis Caching"
     },
     {
-      question: "Why can an IPFS cache key `ipfs:${cid}` safely use a long TTL like 24 hours or 30 days?",
+      question: "Redis restarts and loses everything. What should your users notice?",
       options: [
-        "Because IPFS is content-addressed—if the file changes, the hash (CID) changes, so a CID's bytes never mutate",
-        "Because Redis automatically re-pins files on Filecoin",
-        "Because browsers disable caching for CIDs"
+        "Slower pages for a little while",
+        "Missing profiles",
+        "Nothing can be loaded until someone restores a backup"
       ],
       correctIndex: 0,
-      explanation: "Content-addressed storage guarantees immutability per CID; updated content always produces a new CID key.",
+      explanation: "Every note can be written again from the original. If not, it was never a cache.",
       topic: "IPFS & Redis Caching"
     },
     {
-      question: "Atharva prompts Claude Code to build `/api/ipfs/[cid]`. Why should he require CID format validation before calling the gateway?",
+      question: "AI added Redis, the API now answers in 5 ms, and the photos are still slow. What should you check first?",
       options: [
-        "To make JSON parsing 2x faster",
-        "To prevent path traversal or SSRF where an attacker passes arbitrary URLs instead of a valid IPFS CID",
-        "Because Redis rejects keys longer than 10 characters"
+        "Whether Redis needs more memory",
+        "What is stored in Redis. Maybe only the photo's address, not anything that was slow",
+        "Whether the CID is spelled correctly"
       ],
       correctIndex: 1,
-      explanation: "Validating that `cid` matches a real CIDv0/CIDv1 pattern ensures your server only fetches legitimate IPFS hashes.",
+      explanation: "A cache only helps if it saves the slow part. Look at the stored value, not at the speed of the route.",
       topic: "Prompting & AI Setup"
     }
   ]}
