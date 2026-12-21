@@ -1,6 +1,6 @@
 ---
 title: "Building the Express proxy layer for IPFS uploads"
-description: "How to build a secure Node.js/Express backend that proxies IPFS uploads, validates sessions, and keeps API keys server-side only."
+description: "The complete Node.js/Express backend that proxies IPFS uploads, validates sessions, and keeps API keys server-side only."
 track: 2
 trackName: "Full Stack Web3"
 trackColor: "#14b8a6"
@@ -13,174 +13,201 @@ tags: ["express", "node", "ipfs", "proxy", "backend"]
 hasDiagram: true
 hasMistake: false
 hasProject: true
-realProjectSource: "ChainElect"
+realProjectSource: "Socio3"
 heroProjectContribution: "The complete Express backend architecture that secures IPFS uploads and becomes the foundation for Redis caching in Module M2.4."
 ---
 
 # Building the Express Proxy Layer for IPFS Uploads
 
-Once my Pinata key leaked in the React bundle, the fix was clear: **let the frontend upload files without ever knowing Pinata exists**.
+In Socio3, my Pinata key sat in the page, where any visitor could find it. So the goal is easy to say: **the browser should be able to upload a photo without ever knowing that Pinata exists.**
 
-Here is the exact Express proxy I built for ChainElect—and the pattern you can mirror in Express or Next.js Route Handlers.
+In this lesson you build that reception desk with **Express**, a small and popular library for writing servers in Node.js. The same steps work in a Next.js route.
 
 ---
 
-### 1. Before vs. After
+### 1. What Happens at the Desk
 
 ```
-BEFORE (Broken):
-React ────(PINATA_KEY in JS bundle)────► Pinata API (Exposed!)
-
-AFTER (Secure):
-React ──── POST /api/upload-image (session cookie, no key) ────► Express Server
-                                                                      │
-                                                        1. isAuthenticated check
-                                                        2. Multer 5 MB size + MIME limit
-                                                        3. Read process.env.PINATA_JWT
-                                                        4. Pin file to Pinata
-                                                                      │
-React ◄────────────────────────────────────────────────── { cid: "QmXyZ..." }
+Browser ── POST /api/upload-image (a photo, no key) ──► Express server
+                                                           │ 1. Who are you?
+                                                           │ 2. Are you asking too often?
+                                                           │ 3. Is this really a small image?
+                                                           │ 4. Send it to Pinata, with the key
+Browser ◄─────────────── { cid: "bafy..." } ───────────────┘
 ```
 
 <LessonImage
   src="/images/track-2/express_ipfs_proxy_flow_1780631022860.png"
-  alt="Secure IPFS Upload Proxy Flow"
-  caption="By routing media uploads through a backend proxy, API keys remain hidden on the server, and the backend can rate-limit uploads and validate user sessions before paying for IPFS storage."
+  alt="The browser sends a photo to an Express server, which checks it and passes it to IPFS"
+  caption="The key is used in one place only: between your server and Pinata."
 />
+
+The order matters. The cheap checks come first, so that a bad request is refused before it costs you anything.
 
 ---
 
-### 2. Express + Multer + Session Setup
+### 2. "Who Are You?" Sessions and Cookies
 
-ChainElect's proxy uses `express`, `multer` (in-memory upload buffer), `express-session`, `cors`, and `@supabase/supabase-js`:
+A server has a bad memory. Every request arrives like a stranger, even if you logged in two seconds ago.
+
+A **session** fixes that. It works like a cloakroom. When you log in, the server writes down who you are and gives your browser a ticket with a long random number. That ticket is a **cookie**, and the browser shows it again with every request.
 
 ```javascript
-// context/ChainElectBackend/server.js (structure)
-const express = require("express");
-const session = require("express-session");
-const cors = require("cors");
-const multer = require("multer");
+// server.js (with "type": "module" in package.json)
+import express from "express";
+import session from "express-session";
+import cors from "cors";
+import multer from "multer";
+import { rateLimit } from "express-rate-limit";
 
 const app = express();
+app.set("trust proxy", 1); // only if your host puts one proxy in front of your app
 
-app.use(
-  cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:5173",
-    credentials: true, // allow session cookies cross-origin
-  })
-);
+app.use(cors({ origin: process.env.FRONTEND_URL, credentials: true }));
 
-app.use(
-  session({
-    secret: process.env.SESSION_SECRET,
-    resave: false,
-    saveUninitialized: false,
-    cookie: {
-      secure: process.env.NODE_ENV === "production",
-      httpOnly: true, // unreadable from browser JS
-      maxAge: 24 * 60 * 60 * 1000,
-    },
-  })
-);
+app.use(session({
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 24 * 60 * 60 * 1000, // one day
+  },
+}));
+
+function isAuthenticated(req, res, next) {
+  if (!req.session.userId) {
+    return res.status(401).json({ error: "Please log in first" });
+  }
+  next();
+}
 ```
+
+- `cors` says which website may use this server from a browser. Name your own site, never `*`.
+- `secret` signs the ticket, so nobody can make a fake one.
+- `httpOnly` hides the cookie from JavaScript. If a bad script gets into your page, it can't steal the ticket.
+- `secure` sends it only over HTTPS. `sameSite: "lax"` stops other websites from using it to upload in your name.
+- `isAuthenticated` is the question at the desk. No session means **401**, "I don't know you". `next()` means "carry on".
+
+Your login route sets `req.session.userId`, after it has checked a password or a signed wallet message.
 
 ---
 
-### 3. The Server-Only IPFS Upload Route
+### 3. "Is This Really a Small Image?"
 
 ```javascript
+const uploadLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  keyGenerator: (req) => req.session.userId,
+});
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB max
-});
-
-app.post("/api/upload-image", isAuthenticated, upload.single("image"), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: "No file provided" });
-    }
-
-    const FormData = require("form-data");
-    const axios = require("axios");
-    const formData = new FormData();
-
-    formData.append("file", req.file.buffer, {
-      filename: req.file.originalname,
-      contentType: req.file.mimetype,
-    });
-
-    formData.append(
-      "pinataMetadata",
-      JSON.stringify({ name: `chainelect-voter-${req.session.userId}-${Date.now()}` })
-    );
-
-    const response = await axios.post("https://api.pinata.cloud/pinning/pinFileToIPFS", formData, {
-      headers: {
-        ...formData.getHeaders(),
-        Authorization: `Bearer ${process.env.PINATA_JWT}`, // server .env only
-      },
-      maxBodyLength: Infinity,
-    });
-
-    res.json({
-      success: true,
-      cid: response.data.IpfsHash,
-      url: `https://gateway.pinata.cloud/ipfs/${response.data.IpfsHash}`,
-    });
-  } catch (error) {
-    console.error("Upload error:", error.response?.data || error.message);
-    res.status(500).json({ error: "Upload failed" });
-  }
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 }, // 5 MB, one file
+  fileFilter: (req, file, done) => {
+    const allowed = ["image/png", "image/jpeg", "image/webp"];
+    done(null, allowed.includes(file.mimetype));
+  },
 });
 ```
+
+`rateLimit` allows ten uploads a minute for each logged-in user. `multer` reads the uploaded file, stops at 5 MB, and skips anything that doesn't claim to be one of three image types.
+
+Notice the word **claim**. The type is written by the sender, and the sender can lie. For a real product, also check the first bytes of the file, which show what it really is. Ask your AI tool to add that.
 
 ---
 
-### 4. Calling the Proxy From React
+### 4. The Upload Itself
 
 ```javascript
-// context/src/pages/Register.jsx (simplified)
-const uploadProfileImage = async (file) => {
-  const formData = new FormData();
-  formData.append("image", file);
+app.post("/api/upload-image", isAuthenticated, uploadLimit, upload.single("image"),
+  async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: "Send a PNG, JPEG or WebP image" });
 
-  const response = await fetch(`${API_URL}/api/upload-image`, {
-    method: "POST",
-    credentials: "include",
-    body: formData, // NO Pinata key or Authorization header in React!
-  });
+    const form = new FormData();
+    form.append("network", "public");
+    form.append("file", new Blob([req.file.buffer], { type: req.file.mimetype }), "photo");
 
-  if (!response.ok) throw new Error("Upload rejected");
-  const data = await response.json();
-  return data.cid;
-};
+    const response = await fetch("https://uploads.pinata.cloud/v3/files", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.PINATA_JWT}` },
+      body: form,
+    });
+
+    if (!response.ok) {
+      console.error("Pinata answered", response.status);
+      return res.status(502).json({ error: "Upload failed. Please try again." });
+    }
+
+    const { data } = await response.json();
+    res.json({ cid: data.cid });
+  }
+);
+
+// multer's errors arrive here
+app.use((err, req, res, next) => {
+  if (err.code === "LIMIT_FILE_SIZE") {
+    return res.status(413).json({ error: "The image must be under 5 MB" });
+  }
+  console.error(err);
+  res.status(500).json({ error: "Something went wrong" });
+});
+
+app.listen(process.env.PORT || 3000);
 ```
 
-React gets back a clean CID and writes that tiny string to the contract—zero secrets in the browser.
+Read the first line like a sentence: *check the login, then the limit, then read the file, and only then do the work.* If one step says no, the next never runs.
+
+- `network: "public"` puts the file on public IPFS. **Anyone who has the CID can see it**, and you can't be sure of getting it back. Fine for an avatar. Never for an identity card.
+- The server writes Pinata's status to its own log, and sends the user a plain sentence. Error details can contain things you don't want to share.
+
+---
+
+### 5. What the Browser Sends Now
+
+```javascript
+const form = new FormData();
+form.append("image", file);
+
+const response = await fetch(`${API_URL}/api/upload-image`, {
+  method: "POST",
+  credentials: "include", // bring the cookie
+  body: form,
+});
+if (!response.ok) throw new Error((await response.json()).error);
+const { cid } = await response.json();
+```
+
+Look for the key. There isn't one. That was the goal.
+
+What comes back is a short CID. If the photo must never be swapped, save the CID in your contract. If not, your database is fine.
 
 <RealityCheck>
-  This Express server is intentionally thin: an auth + upload proxy, not the source of truth for election state. Votes and registrations live on-chain; Supabase only handles user sessions and off-chain profile metadata.
+  `express-session` keeps its tickets in memory unless you tell it otherwise. Restart the server and everyone is logged out. Run two servers, and each knows only half of your users. The same is true for this rate limit. That's fine while you learn. For a real product, ask AI to add a proper session store.
 </RealityCheck>
 
+<LessonChallenge id="express-proxy-attack-your-own">
+Attack your own server. With `curl` or a small script, try to upload without logging in, upload a 6 MB photo, send a text file renamed to `.png`, and send 15 uploads in a minute. Write down the status code each time. One of these will probably get through. Which one, and how would you stop it?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Build a Rate-Limited IPFS Proxy Endpoint With AI"
-  prompt="Create a secure upload proxy endpoint (`POST /api/upload-image` in Express or Next.js App Router) that checks authentication, enforces a 5 MB file size limit and image MIME-type allowlist (`image/png`, `image/jpeg`, `image/webp`), applies per-user rate limiting, forwards the buffer to Pinata using server-only `process.env.PINATA_JWT`, and returns `{ cid }`."
+  title="Build the Upload Desk, Then Test the Locks"
+  prompt="Add POST /api/upload-image to my server. Run the checks in this order: logged-in session (401), limit of 10 uploads a minute per user (429), one file up to 5 MB (413), PNG, JPEG or WebP only, checked by the file's first bytes and not only by its declared type (400). Then upload it with Pinata's v3 Files API at https://uploads.pinata.cloud/v3/files with network set to public, using process.env.PINATA_JWT, and return only { cid }. Never return or log the key. If Pinata fails, return 502 with a plain message. Then write one test for each check, using a fake Pinata, so that no test uploads anything."
   watchFor={[
-    "Ensure MIME-type + file-size validation runs *before* forwarding to Pinata so bots can't upload arbitrary executables or huge blobs.",
-    "Check that `cors` uses an explicit `FRONTEND_URL` origin (not `*`) when `credentials: true` is enabled."
+    "The old endpoint pinFileToIPFS returns IpfsHash. The v3 endpoint returns data.cid. AI often mixes the two.",
+    "cors with origin set to '*' or true, together with credentials. That invites every website to use your users' sessions."
   ]}
   deployChecks={[
-    "Send an unauthenticated request with `curl -X POST` and confirm it returns 401.",
-    "Upload a >5 MB file or `.exe` file to verify validation rejects it before hitting Pinata."
+    "Upload without a cookie and confirm you get 401. Do this on the deployed server, not only on your laptop.",
+    "Set SESSION_SECRET to a long random value on the host, and check that the code has no fallback such as 'your_secret_key'."
   ]}
 />
 
-<LessonChallenge>
-  Study `context/ChainElectBackend/server.js`. Find the `isAuthenticated` middleware. Trace what happens if a request arrives without a valid session: what HTTP status code is returned? Now consider: what would happen if an attacker tried to upload 10,000 files per minute by calling `/api/upload-image` directly? What's missing from the current backend that would prevent this?
-</LessonChallenge>
-
 <LessonQuiz
-  quizId="track-2/module-3/building-the-express-proxy-layer"
+  quizId="track-2/module-3"
   title="Module 3 Mastery Check: Backend Proxy & Security"
   scope="module"
   trackSlug="track-2"
@@ -188,37 +215,59 @@ React gets back a clean CID and writes that tiny string to the contract—zero s
   lessonSlug="building-the-express-proxy-layer"
   questions={[
     {
-      question: "In ChainElect's Express upload proxy, why do we pass `credentials: 'include'` in React's `fetch()` and set `httpOnly: true` on the session cookie?",
+      question: "Why should the login check run before multer reads the file?",
       options: [
-        "So React can read the Pinata JWT from the cookie",
-        "So the browser sends the session cookie for server auth while preventing client-side JavaScript from reading the cookie token",
-        "So MetaMask signs every HTTP POST request automatically"
+        "So that strangers are refused before your server spends time and memory on their upload",
+        "Because multer deletes cookies",
+        "The order makes no difference"
       ],
-      correctIndex: 1,
-      explanation: "`httpOnly: true` shields the session cookie from XSS JavaScript access while `credentials: 'include'` lets the browser attach it to API calls.",
+      correctIndex: 0,
+      explanation: "Put the cheap checks first. A request you will refuse anyway should cost you as little as possible.",
       topic: "Web3 API Security"
     },
     {
-      question: "Tejas tells Cursor to add an IPFS upload proxy route. Even with `isAuthenticated`, an authenticated attacker could spam 5,000 uploads per minute. What two guards should Tejas verify the AI added?",
+      question: "What does httpOnly do for the session cookie?",
       options: [
-        "Per-user/IP rate limiting plus strict file-size and MIME-type validation before calling Pinata",
-        "Disabling CORS completely and removing `try/catch`",
-        "Putting `PINATA_JWT` inside the React `FormData` body"
+        "It lets the cookie work without HTTPS",
+        "JavaScript in the page can't read it, so a bad script can't steal it",
+        "It makes the cookie last forever"
       ],
-      correctIndex: 0,
-      explanation: "Auth alone doesn't stop an authenticated spammer—rate limiting and strict size/type checks protect your Pinata billing quota.",
+      correctIndex: 1,
+      explanation: "The browser still sends the cookie with each request. Scripts just can't look at it.",
+      topic: "Web3 API Security"
+    },
+    {
+      question: "Your upload route checks the login. A logged-in user sends 5,000 files a minute. What is missing?",
+      options: [
+        "A longer password",
+        "A second cookie",
+        "A limit on uploads per user"
+      ],
+      correctIndex: 2,
+      explanation: "Knowing who someone is doesn't mean they behave. A limit protects your bill.",
       topic: "Prompting & AI Setup"
     },
     {
-      question: "After the backend proxy pins a voter's photo to IPFS, what does it return to React—and what gets stored on-chain?",
+      question: "Sakshi wants to upload scans of ID cards to public IPFS, 'because only we know the CID'. What do you say?",
       options: [
-        "The raw base64 image string goes on-chain",
-        "The proxy returns only the compact IPFS `cid`, which can be anchored cleanly off-chain or as a lightweight reference",
-        "The proxy returns `PINATA_JWT` so React can verify the pin"
+        "Fine, a CID is like a password",
+        "No. Anyone with the CID can open it, and copies may stay even after you delete yours",
+        "Fine, if the file is under 5 MB"
       ],
       correctIndex: 1,
-      explanation: "Returning only the CID keeps secrets server-side and avoids storing bulky image payloads on-chain.",
+      explanation: "Public IPFS is public. Private documents need private, protected storage.",
       topic: "IPFS Proxy Architecture"
+    },
+    {
+      question: "Where must the rule 'one vote per person' be enforced?",
+      options: [
+        "In the smart contract",
+        "In the Express server",
+        "In the React button"
+      ],
+      correctIndex: 0,
+      explanation: "Anyone can skip your page and your server and call the contract directly.",
+      topic: "Hybrid Architecture"
     }
   ]}
 />

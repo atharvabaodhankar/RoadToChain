@@ -19,106 +19,122 @@ heroProjectContribution: "Architecture decision map for the Visual Blockchain Si
 
 # Where Does Blockchain Data Actually Live?
 
-For my first two months in Web3, I thought "dApp" meant: React frontend → smart contract → done. No server, no database, no backend.
+When I started in Web3, I thought "dApp" meant: React page → smart contract → done. The blockchain would keep everything.
 
-Then I built ChainElect and watched that illusion shatter: **the blockchain does not run your app. It verifies specific trust-critical state transitions.** Everything else still runs on normal Web2 infrastructure.
+Then I built ChainElect. A voting app needs ordinary things too: profile photos, a list you can search, a login. I tried to keep too much on the blockchain, and [it broke when a crowd arrived](/learn/track-1/module-4/blockchain-is-not-your-database).
 
----
-
-### 1. What Actually Happens When You Click "Vote"
-
-Beginners picture 2 steps (`Button → Blockchain`). Production dApps run a 3-layer loop where only **one** step executes inside the EVM:
-
-```
-1. Frontend (Browser): validates input, prepares tx args, requests wallet signature
-2. Backend (Server):   checks off-chain eligibility, serves cached/indexed reads
-3. Blockchain (EVM):   executes contract.vote(), mutates state, emits Voted() event
-4. Indexer / Cache:    catches Voted(), updates Postgres/Redis for fast next read
-```
-
-Think of the blockchain as a **public notary office**. A notary doesn't run your storefront, store your inventory, or email your customers—it stamps the critical proof so nobody can tamper with it later.
+Here is what I had wrong. **The blockchain does not run your app.** It does one job very well: it keeps the few facts that strangers must be able to trust. Everything else still has to live somewhere.
 
 ---
 
-### 2. The 3-Layer Hybrid Architecture
+### 1. The Notary Office
+
+Think of a notary. You go there to have one important paper stamped, so that nobody can deny it later. The notary doesn't run your shop, store your stock or answer your customers.
+
+The blockchain is the notary. It is slow, it charges for every stamp, and everyone believes the stamp. So you take it only the papers that need one.
+
+Now follow one vote in an app with a photo for each candidate:
+
+1. You open the page. The names and photos come from a **server**.
+2. You press Vote. The **frontend** checks that your wallet is connected and on the right network.
+3. You sign. The **blockchain** checks the rules, counts the vote and emits a `Voted` event.
+4. The page sees the receipt, and the **server** refreshes the numbers it shows to everybody else.
+
+Four steps, and only one of them is on the chain. But it is the one that decides who wins.
+
+---
+
+### 2. Three Layers
 
 <LessonImage
   src="/images/track-2/three_tier_hybrid_architecture_1780630999897.png"
-  alt="The Three-Tier Web3 Hybrid Architecture"
-  caption="A production dApp has three layers. 99% of your code runs on the frontend and backend. The blockchain handles only the critical 1% requiring trustless verification."
+  alt="Three layers: the frontend, the backend server, and the smart contracts"
+  caption="Three layers, three jobs."
 />
 
-- **Layer 1 — Frontend (React / Next.js):** Renders UI, connects wallets (wagmi/Privy), and prompts signatures in the browser. Never holds secrets.
-- **Layer 2 — Backend (Express / Next API + Postgres + Redis + Indexer):** Validates sessions, pins IPFS uploads, holds API keys, caches slow responses, and serves sorted queries.
-- **Layer 3 — Blockchain (Ethereum / Polygon / Base):** Enforces ownership, balances, votes, and emits immutable events across validator nodes.
+One box in the picture is new: Redis is a fast store for temporary copies. Ignore it for now. You will [add it in module 4](/learn/track-2/module-4/why-we-added-redis), when something gets slow.
 
-```typescript
-// Real production "Vote" flow across all 3 layers
-async function handleVote(proposalId: number) {
-  // LAYER 1 (Frontend): Basic input guard
-  if (!proposalId) throw new Error("Invalid proposal");
+| Layer | Its job | What it must never do |
+| :--- | :--- | :--- |
+| **Frontend** (React) | Show things, ask the wallet to sign | Hold a secret |
+| **Backend** (a server and a database) | Keep secrets, store files and profiles, answer quickly | Decide who won |
+| **Blockchain** (your contract) | Enforce the rules, record the result | Store photos, emails or long text |
 
-  // LAYER 2 (Backend): Off-chain eligibility / session check
-  const res = await fetch(`/api/eligibility?user=${address}`);
-  const { eligible, reason } = await res.json();
-  if (!eligible) throw new Error(reason);
+The last column is the useful one. Most design mistakes are one layer doing another layer's job.
 
-  // LAYER 3 (Blockchain): User signs and sends on-chain state change
-  const tx = await contract.vote(proposalId);
-  await tx.wait();
-
-  // LAYER 2 (Backend): Trigger cache refresh
-  await fetch("/api/votes/refresh", { method: "POST" });
-}
-```
+The blockchain one is the mistake I made with ChainElect. Paying storage gas for big data is like paying a notary to stamp every page of a novel. And a notary who may only do so much work for one customer will send you home before the last page.
 
 ---
 
-### 3. On-Chain vs. Off-Chain Decision Table
+### 3. How to Decide, Field by Field
 
-| Data | On-Chain? | Why |
+Take each piece of data and ask: **"If my server lied about this, would it matter to a stranger?"**
+
+| Data | Where | Why |
 | :--- | :--- | :--- |
-| **Token balances & votes** | ✅ Yes | Must be tamper-proof and publicly verifiable |
-| **User profiles & emails** | ❌ No | Private, mutable, expensive on-chain |
-| **Images & heavy media** | ❌ No | Store on IPFS, save only the CID hash on-chain |
-| **Search, sort & analytics** | ❌ No | EVM has no query engine—use Postgres or The Graph |
+| Votes, balances, who owns what | Blockchain | A lie here would steal something |
+| Name, bio, settings | Database | It changes often, and nobody is cheated if it's wrong |
+| Email address | Database, kept private | On a blockchain, everyone can read it, forever |
+| Photos and files | IPFS, with its CID on the chain if it must not change | Far too big for contract storage |
 
-**My rule of thumb:** If untrusted strangers don't need to verify it mathematically, put it in Postgres or IPFS—not Solidity storage.
+A quick reminder from Track 1: **IPFS** is a network for storing files, and a **CID** is a file's fingerprint. Change one pixel and the CID is different.
 
 <RealityCheck>
-  Open Uniswap, Aave, or OpenSea and check the Network tab: 90% of the code and requests are standard React + REST/GraphQL APIs + caching. The blockchain only steps in for custody, swaps, mints, and votes.
+  Once personal data is on a public blockchain, you can't take it back. Not for you, not for the user, not for a court. If you are unsure about a field, keep it off the chain. You can always add it later. You can never remove it.
 </RealityCheck>
 
+---
+
+### 4. Spot the Mistake in the AI's Version
+
+Manas is building a college election. The rule is "only registered students may vote". He asked AI for the code and got this:
+
+```typescript
+async function castVote(candidateId: bigint) {
+  const res = await fetch(`/api/eligible?user=${address}`);
+  const { eligible } = await res.json();
+  if (!eligible) throw new Error("You are not allowed to vote");
+
+  await vote.mutateAsync({
+    ...voting, functionName: "vote", args: [candidateId],
+  });
+}
+```
+
+The server checks first, and only then can you vote. So only registered students can vote, right?
+
+**No.** The server guards a door that nobody has to use. The contract is public. Anyone can call `vote` from a script or a block explorer and never open this page. If the rule matters, it must be a `require` inside the contract. The server check is still nice to have, because it gives a friendly message early. It just isn't a lock.
+
 <MistakeCallout>
-  When I built my first voting prototype with zero backend, I stored full proposal descriptions in Solidity (a gas disaster) and queried the chain directly on every page load (rate-limited). Production Web3 uses normal Web2 infrastructure for speed and reserves the blockchain strictly for trust.
+  **A rule that lives only in your frontend or backend is a suggestion.** When you read AI-written code, find every check that happens before a transaction and ask: does the contract check this too?
 </MistakeCallout>
 
 <KeyConfusion>
-  **"If I still need a backend, what's the point of blockchain?"**
+  **"If I still need a server, what's the point of the blockchain?"**
 
-  The backend handles speed, UX, and secrets; the blockchain handles *trust*. Without the chain, users must trust your server not to rig vote counts or freeze balances. With the chain, critical rules are enforced publicly—even if your backend goes offline.
+  Ask what happens when the server is gone, or run by someone dishonest. Photos may disappear. Pages may be slow. But the votes are still there, and anyone can count them without asking you. Your server gives people comfort. The contract gives them a reason to believe the result.
 </KeyConfusion>
 
-<AIAgentPlaybook
-  title="Split Your Feature Cleanly Across Frontend, Backend & Chain"
-  prompt="Before writing code for [feature, e.g., a decentralized voting app with profile photos], output a 3-layer architecture table splitting responsibilities across: (1) Next.js client (wallet + tx triggers), (2) Server API / DB / IPFS proxy (secrets, auth, caching), and (3) Solidity smart contract (minimal trust-critical state + events). Flag anything that would waste gas if placed on-chain."
-  watchFor={[
-    "Catch the AI if it proposes storing profile bios, raw JSON blobs, or images inside Solidity state.",
-    "Check that secret keys (Pinata JWT, DB service keys) stay strictly in Layer 2 server routes."
-  ]}
-  deployChecks={[
-    "Verify your contract stores only hashes/IDs/balances and emits events for everything the UI indexes.",
-    "Confirm your app still keeps core proofs verifiable on-chain even if Layer 2 cache is cleared."
-  ]}
-/>
-
-<LessonChallenge>
-  Pick any popular dApp (Uniswap, OpenSea, or Aave). Open their website and use browser DevTools (Network tab) to observe the API calls being made. How many requests go to traditional API endpoints vs. blockchain RPC endpoints? You'll be surprised how much of the data comes from traditional servers.
+<LessonChallenge id="data-location-sort-the-fields">
+You are building a small second-hand market for phones. Sort these into blockchain, database or IPFS: the price, the seller's phone number, four photos, who owns the phone now, the number of page views, and the buyer's payment. For each one, finish this sentence: "If my server lied about this..."
 </LessonChallenge>
 
 <HeroProject name="Visual Blockchain Simulator" track="0">
-  The Visual Blockchain Simulator itself is a hybrid-architecture app: the simulation UI runs entirely on the client (Layer 1), no backend is needed for this project (Layer 2 not required), and the blockchain layer is simulated with local state. This lesson explains why that architecture decision was made.
+  The simulator you used in Track 0 runs entirely in your browser. It has no server, because it keeps no secrets, and no real chain, because nothing in it needs to be trusted by strangers. Same questions, different answer.
 </HeroProject>
+
+<AIAgentPlaybook
+  title="Sort Every Field Before You Write Code"
+  prompt="I want to build this feature: [describe it]. Before writing any code, make a table of every piece of data it needs. For each one, say: frontend, backend database, IPFS or smart contract; whether it is private; how often it changes; and what goes wrong if my server lies about it. Then list every rule of the feature and say where it is enforced. Mark any rule that only the frontend or backend checks, because users can call the contract directly. Keep the contract as small as you can. Stop after the tables and wait for my answer."
+  watchFor={[
+    "Names, emails or long text inside Solidity storage.",
+    "Rules such as 'only members' or 'only before the deadline' that appear in the API but not in the contract."
+  ]}
+  deployChecks={[
+    "Call your contract directly, without your website, and try to break each rule.",
+    "Read your contract's storage and events as a stranger would, and check that nothing private is there."
+  ]}
+/>
 
 <LessonQuiz
   quizId="track-2/module-3/data-location"
@@ -129,36 +145,36 @@ async function handleVote(proposalId: number) {
   lessonSlug="data-location"
   questions={[
     {
-      question: "If a production dApp still uses a Node/Next.js backend and Postgres/Redis, why use a blockchain at all?",
+      question: "Your server goes offline for a day. What happens to the votes already in the contract?",
       options: [
-        "Because Postgres cannot store numbers",
-        "The backend handles speed, secrets, and caching while the blockchain guarantees tamper-proof, publicly verifiable state transitions",
-        "Because browsers cannot talk to REST APIs"
+        "They are lost until the server returns",
+        "Nothing. They are on the chain, and anyone can still read them",
+        "They go back to the voters"
       ],
       correctIndex: 1,
-      explanation: "Your backend optimizes UX and protects API keys, while the smart contract enforces trustless ownership and voting rules on-chain.",
+      explanation: "The server makes the app pleasant to use. The result never depended on it.",
       topic: "Hybrid Architecture"
     },
     {
-      question: "Atharva is designing a Web3 social app (Socio3). Which piece of data actually belongs on-chain?",
+      question: "Radhika wants a user's home address stored in the contract, 'so that it is safe'. What do you say?",
       options: [
-        "A user's 4 MB avatar PNG",
-        "Private email address and session cookie",
-        "Post ownership proof / CID hash and core governance/token state"
+        "Good idea, blockchains are encrypted",
+        "Good idea, if the variable is marked private",
+        "No. Anyone can read contract storage, and it can't be erased from the history"
       ],
       correctIndex: 2,
-      explanation: "Keep private PII and bulky media off-chain (DB / IPFS) and anchor only minimal hashes and trust-critical state on-chain.",
+      explanation: "In Solidity, 'private' only hides a variable from other contracts. People can still read it.",
       topic: "Hybrid Architecture"
     },
     {
-      question: "When asking Kiro or Cursor to architect a new dApp feature, what is the smartest first instruction?",
+      question: "AI wrote an API that checks if a user may vote. The contract has no such check. Who can vote?",
       options: [
-        "Put every form field into Solidity storage so it feels more decentralized",
-        "Split every data field across Frontend, Server API/Cache, and Contract State before generating code",
-        "Expose your database connection string to React so you skip writing an API"
+        "Anyone, by calling the contract directly",
+        "Only the users the API approves",
+        "Nobody"
       ],
-      correctIndex: 1,
-      explanation: "Forcing an explicit 3-layer boundary upfront prevents gas-bloated contracts and leaked server secrets.",
+      correctIndex: 0,
+      explanation: "The contract is public. A rule that matters has to be inside it.",
       topic: "Prompting & AI Setup"
     }
   ]}
