@@ -1,6 +1,6 @@
 ---
 title: "Why Redis exists in Web3 systems"
-description: "How direct IPFS gateway lookups cause massive latencies, and why caching immutable CIDs in Redis drops feed render times to 80ms."
+description: "How direct IPFS gateway lookups cause massive latencies, and why caching immutable CIDs in Redis turns seconds into milliseconds."
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
@@ -14,7 +14,7 @@ hasDiagram: true
 hasMistake: false
 hasProject: true
 realProjectSource: "Socio3"
-heroProjectContribution: "This lesson details the Upstash Redis caching backend implementation in the Socio3 system."
+heroProjectContribution: "This lesson explains the decision behind the Redis cache in Socio3: what to keep, for how long, and what happens when it fails."
 ---
 
 # Why Redis Exists in Web3 Systems
@@ -22,163 +22,176 @@ heroProjectContribution: "This lesson details the Upstash Redis caching backend 
 <LessonImage
   src="/images/track-3/redis_cache.png"
   alt="Redis Cache Proxy Flow for Immutable IPFS Content"
-  caption="Decentralized IPFS gateways have high DHT-lookup latencies (3-5s). Caching immutable, content-addressed CIDs in Redis bypasses DHT lookups for subsequent loads (80ms)."
+  caption="The first visitor waits for IPFS. Everyone after that gets the copy kept in Redis."
 />
 
-IPFS, Arweave, and Filecoin are great for censorship resistance, and **brutal** for real-time feed latency.
+One page of **Socio3 V1** made about 20 requests to IPFS, one for each post. Each took between 0.8 and 3 seconds, and the page was ready after 3 to 8. Then you pressed reload, and it did all of it again.
 
-When I first hooked **Socio3 V2** up to Pinata's IPFS gateway, loading a single user feed meant doing this for every post:
-1. Read the post's metadata CID from the chain (`QmMetadata...`).
-2. Fetch it from Pinata:
-   ```text
-   GET https://gateway.pinata.cloud/ipfs/QmMetadata...
-   ```
-3. Sit there watching a loading spinner.
+But the content behind a CID never changes. The app was asking the same 20 questions, getting the same 20 answers, and forgetting them every time.
 
-A cold public IPFS gateway lookup regularly took **3 to 5 seconds** per file. Rendering 15 posts in parallel froze the whole feed for seconds at a time. That was the exact bottleneck that pushed me to put **Upstash Redis** in front of IPFS.
+So I put Redis in front and kept each answer for seven days. By my own measurements on the testnet, the first visit then took about 1.5 seconds, and the next one about **65 milliseconds**.
+
+After a win like that, you want to cache everything. You already know where that leads, from [the frozen vote count](/learn/track-2/module-4/cache-invalidation-in-web3).
+
+You built the cache in Track 2. This lesson is the conversation to have *before* you build the next one: what deserves a cache, for how long, and what happens on the day it fails?
 
 ---
 
-### 1. Why IPFS Gateways Are Slow
+### 1. Do You Need One at All?
 
-IPFS is a peer-to-peer content-addressed network. Every time a gateway resolves an uncached CID:
-* It walks the Distributed Hash Table (DHT) to find peers pinning that CID.
-* It opens peer connections, fetches block chunks, verifies hashes, and streams the JSON back.
-* Even on dedicated gateways, cold misses rarely finish under 1.5 seconds.
+A cache is a second copy of the truth. Every second copy can be wrong, so it has to earn its place. I ask three things:
 
----
+1. **Is the original slow or expensive?** If it answers in 20 ms, leave it alone.
+2. **Do many people ask for the same thing?** A copy that is read once saves nothing.
+3. **Can it be a little old without hurting anyone?**
 
-### 2. Caching Immutable Content (The Web3 Cheat Code)
+Three times yes, and you should cache it. A popular post passes easily. "Radhika's own token balance, right before she sends it" fails the second and the third.
 
-In Web2 apps backed by Postgres, caching is messy because rows mutate—you have to wire invalidation hooks, stale-while-revalidate, and cache busting whenever Manas edits his profile.
-
-In Web3, an IPFS CID is **cryptographically immutable**:
-```text
-QmMetadataXyZ... will ALWAYS return the exact same JSON.
-```
-
-If a single character changes, the CID itself changes. That means once I fetch `QmMetadataXyZ...` once, I can cache it in Redis with zero fear of stale writes or cache-invalidation bugs.
+Then one more question, which saves more work than the others: **is there something simpler than Redis?** A CID's content never changes, so your server can send this header along with it:
 
 ```text
-               ┌──▶ [Cache Hit] ──▶ Upstash Redis ──(80ms)──▶ Render Feed
-               │
-Fetch metadata ┼──▶ [Cache Miss] ─▶ Pinata IPFS ──(4s)──▶ Cache in Redis ──▶ Render
+Cache-Control: public, max-age=31536000, immutable
 ```
+
+Now browsers, and the CDN in front of your site if you have one, keep their own copies for a year. Many requests never reach your server at all. Redis is for what's left: answers your server has to work out, and share between visitors.
 
 ---
 
-### 3. Implementing the Redis Cache Proxy
+### 2. How Long? Ask What a Stale Answer Costs
 
-In **Socio3**, I routed every metadata lookup through a single cached Express endpoint (`GET /api/ipfs/:hash`):
+The time a cached value is kept is its **TTL**, "time to live". Don't begin with a number. Begin with a sentence: *if this is wrong for X seconds, then...*
 
-```javascript
-// backend/routes/ipfs.js
-const express = require('express');
-const { Redis } = require('@upstash/redis');
-const axios = require('axios');
+| Data | If it's old... | Decision |
+| :--- | :--- | :--- |
+| Content behind a CID | It can't be old | Days. Socio3 uses seven. It only expires to free memory |
+| Like count on a post | Nobody is hurt | 30 to 60 seconds |
+| Live election result | People think their votes were lost | A few seconds, or delete on the event |
+| "Is this account banned?" | A banned user gets in | Very short, or don't cache |
+| Balance used to approve a payment | Money is lost | Never. Let the contract decide |
 
-const router = express.Router();
-const redis = new Redis({
-  url: process.env.UPSTASH_REDIS_REST_URL,
-  token: process.env.UPSTASH_REDIS_REST_TOKEN,
-});
+The last row isn't really about Redis. A contract checks balances itself while it runs, so a stale number on the screen is only annoying. The danger begins when **your server** decides something using the cached copy, like shipping a product.
 
-router.get('/ipfs/:hash', async (req, res) => {
-  const { hash } = req.params;
-  const cacheKey = `ipfs:${hash}`;
+---
 
-  try {
-    // 1. Try reading from Upstash Redis
-    const cachedData = await redis.get(cacheKey);
-    if (cachedData) {
-      return res.status(200).json(cachedData);
+### 3. The Miss Storm
+
+Now the first bad day. A popular post sits in the cache. At 12:00:00 its TTL runs out, and at 12:00:01 two hundred people open the app.
+
+What does each request find? Nothing. So all two hundred go to IPFS, for the same file, at the same moment. The gateway slows down or blocks you, and the page that was always fast becomes the one that fails. This is a **miss storm**, also called a cache stampede.
+
+The cure is to let one request fetch while the others wait for it:
+
+```typescript
+async function loadMetadata(cid: string) {
+  const key = `ipfs:${cid}`;
+  const hit = await redis.get(key);
+  if (hit) return hit;
+
+  // Only one caller gets the lock. It disappears by itself after 10 seconds.
+  const gotLock = await redis.set(`lock:${key}`, "1", { nx: true, ex: 10 });
+  if (!gotLock) {
+    for (let i = 0; i < 10; i++) {
+      await sleep(300);
+      const ready = await redis.get(key);
+      if (ready) return ready;
     }
-
-    // 2. Cache Miss: Fetch from Pinata IPFS Gateway
-    const response = await axios.get(`${process.env.PINATA_GATEWAY_URL}${hash}`);
-    const metadata = response.data;
-
-    // 3. Store in Redis with a 7-day TTL (time-to-live)
-    await redis.set(cacheKey, JSON.stringify(metadata), { ex: 604800 });
-
-    return res.status(200).json(metadata);
-  } catch (error) {
-    return res.status(500).json({ error: "Failed to retrieve IPFS metadata" });
   }
-});
+
+  const data = await fetchFromGateway(cid);
+  const ttl = 86_400 + Math.floor(Math.random() * 3_600);
+  await redis.set(key, data, { ex: ttl });
+  return data;
+}
 ```
 
+- `nx: true` means "set this only if it doesn't exist". Redis lets exactly one caller win.
+- `ex: 10` matters as much. If the winner crashes, the lock mustn't stay forever.
+- The others look again every 300 ms. If nothing has arrived after about 3 seconds, they fetch it themselves, so nobody waits forever.
+- The random extra time in `ttl` stops a thousand items saved together from expiring together.
+
+Is it worth the extra code? Not on day one. Add it when one key is popular enough for two hundred people to want it in the same second.
+
 ---
 
-### 4. The Production Result
+### 4. The Day Redis Is Down
 
-Once Upstash Redis warmed up on those immutable CIDs, Socio3's feed load latency dropped from **4,200ms down to 80ms**—a **98% latency reduction** without changing a single line of Solidity.
+In Track 2 you wrapped Redis in its own `try/catch`, so that if it fails, the app asks the source instead. That is right. It can also finish off your app, and here is the arithmetic:
 
----
+```text
+Normal day:  200 requests a second, 95% found in Redis  ──▶  10 a second reach IPFS
+Redis down:  200 requests a second, 0% found            ──▶ 200 a second reach IPFS
+```
+
+The gateway suddenly gets **twenty times** its usual load. The better your cache worked, the harder the fall. Your users see "the gateway is blocking us", although Redis was the thing that broke.
+
+So decide now what happens then. Give Redis a short timeout, so a slow cache isn't worse than none. Limit how many fetches may go to the source at once. For the rest, return the post without its picture. A feed with grey boxes is a bad hour. A feed that doesn't load is an outage.
+
+<MistakeCallout>
+  **Caching the failure.** The gateway times out, your code stores `{ error: "timeout" }` under the CID, and for the next 24 hours everyone receives a perfectly cached error, very fast. Save a result only after checking that it's a good one. If you do want to remember failures, keep them for seconds.
+</MistakeCallout>
 
 <RealityCheck>
-  Never let your client-side React app fetch IPFS CIDs directly from public gateways. Set up a cached proxy endpoint on your API server. It protects your Pinata gateway credentials, speeds up user load times, and saves backend resource costs.
+  Anyone who can write to your Redis can change what every user sees, and no signature will warn them. Keep its token on the server, never put one user's private data under a key that others share, and never let a cached value be the proof of anything.
 </RealityCheck>
 
----
-
-<LessonChallenge>
-  If IPFS CIDs are immutable, why do we set a 7-day TTL instead of caching them permanently (forever) in Redis? Hint: Think about memory limits and database maintenance costs.
+<LessonChallenge id="redis-cache-decision-table">
+  Your voting dApp shows a candidate's photo (a CID), the live vote count, "you have already voted", and the closing time. Complete the sentence "if this is wrong for X seconds, then..." for each, and choose a TTL or no cache. Which of them could you keep for a very long time, and what would change your mind?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Build an Upstash Redis IPFS Cache-Aside Proxy With AI"
-  prompt="Write a Next.js App Router or Express route `GET /api/ipfs/[cid]` backed by `@upstash/redis`. Validate the CID format with a strict regex before calling the gateway (preventing SSRF/path traversal), check Redis `ipfs:${cid}`, on miss fetch from `process.env.PINATA_GATEWAY_URL` with a 5s timeout, cache with `{ ex: 604800 }`, and return immutable `Cache-Control` headers."
+  title="Review Your Cache Decisions"
+  prompt="Here is my caching code: [paste it]. Make a table of every cached key: what it holds, its TTL, what a user experiences if it is stale for the whole TTL, and whether any server decision depends on it. Then answer three questions, quoting the code: what happens when a popular key expires while 200 requests arrive, what happens if Redis is unreachable or very slow, and can an error ever be saved as if it were data? Suggest the smallest change for each real problem. If an HTTP cache header would be enough for a key, say so."
   watchFor={[
-    "Never interpolate an unvalidated `req.params.hash` straight into a gateway URL—an attacker could pass `../../` or query strings (SSRF).",
-    "Make sure Upstash Redis tokens stay in server `.env.local` and never use `VITE_` or `NEXT_PUBLIC_` prefixes."
+    "Any lock must expire by itself, or one crash will block that key.",
+    "Check that private data isn't stored under a key that all users share.",
+    "If the AI adds a lock to every key, ask which ones are popular enough to need it."
   ]}
   deployChecks={[
-    "Hit `/api/ipfs/<cid>` twice locally and verify the second call returns in <100ms without hitting Pinata.",
-    "Test an invalid CID like `../admin` and confirm the route rejects it with HTTP 400."
+    "Delete one popular key, send 50 requests at once, and count how many reach the gateway.",
+    "Point the app at a wrong Redis address and confirm pages still load, only slower or with placeholders."
   ]}
 />
 
 <LessonQuiz
   quizId="track-3/module-3/why-redis-exists"
-  title="Chapter Check: Caching Immutable Web3 Content"
+  title="Chapter Check: Cache Decisions"
   scope="chapter"
   trackSlug="track-3"
   moduleSlug="module-3"
   lessonSlug="why-redis-exists"
   questions={[
     {
-      question: "Why is caching IPFS CIDs in Upstash Redis dramatically simpler than caching mutable Postgres rows?",
+      question: "How should you choose how long to cache something?",
       options: [
-        "Redis deletes keys every 10 seconds automatically",
-        "IPFS CIDs are content-addressed and immutable—the exact same CID can never point to different data, eliminating stale-cache invalidation bugs",
-        "Redis connects directly to Ethereum validators"
+        "Use 24 hours for everything, so the cache is always full",
+        "Ask what happens to a user if the value is wrong for that long",
+        "Make it as short as possible every time"
       ],
       correctIndex: 1,
-      explanation: "Because a CID is derived from the content hash, its payload never mutates—you only need a TTL for memory hygiene, not invalidation.",
-      topic: "Content-Addressed Caching"
-    },
-    {
-      question: "Even though a CID's content never changes, why do we still attach a TTL (such as 7 days) when writing to Redis?",
-      options: [
-        "IPFS files change every 7 days",
-        "To evict cold, rarely accessed posts and keep Redis memory usage and costs bounded",
-        "Upstash rejects keys without an expiration"
-      ],
-      correctIndex: 1,
-      explanation: "Memory is finite and expensive—a sliding/fixed TTL ensures viral or recent posts stay hot while old posts age out cleanly.",
+      explanation: "The cost of a stale answer decides it. A like count can be a minute old. A ban can't.",
       topic: "Cache Memory Management"
     },
     {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to build `/api/ipfs/[cid]`, what security check MUST you demand on the `[cid]` param?",
+      question: "A popular key expires and 200 requests arrive in the same second. What protects the gateway?",
       options: [
-        "Allow arbitrary URLs so it works with any gateway",
-        "Validate the CID against a strict CIDv0/CIDv1 alphanumeric pattern before building the upstream gateway URL to block SSRF/path traversal",
-        "Log `UPSTASH_REDIS_REST_TOKEN` in the JSON response for debugging"
+        "A larger Redis plan",
+        "Caching the error message for a day",
+        "Letting one request fetch while the others wait for its result"
       ],
-      correctIndex: 1,
-      explanation: "Strict CID validation prevents attackers from using your proxy endpoint to probe internal URLs or traverse gateway paths.",
-      topic: "Prompting & AI Setup"
+      correctIndex: 2,
+      explanation: "Without that, all 200 miss and all 200 ask the gateway for the same file.",
+      topic: "Cache Memory Management"
+    },
+    {
+      question: "Redis normally answers 95% of requests. It goes down. What happens to the source behind it?",
+      options: [
+        "It gets about twenty times its normal load",
+        "It gets about 5% more load",
+        "Nothing, because Redis and the source are separate"
+      ],
+      correctIndex: 0,
+      explanation: "The source was seeing 5 requests in every 100. Now it sees all 100, so plan a limit and a simpler page.",
+      topic: "Cache Memory Management"
     }
   ]}
 />

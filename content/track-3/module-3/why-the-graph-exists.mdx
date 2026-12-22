@@ -1,6 +1,6 @@
 ---
 title: "Why The Graph exists — indexing deep dive"
-description: "EVM storage contains no ORDER BY or query features. How to compile smart contract events into instantly queryable GraphQL collections."
+description: "EVM storage contains no ORDER BY or query features. How to compile smart contract events into instantly queryable GraphQL endpoints."
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
@@ -17,215 +17,205 @@ realProjectSource: "Socio3"
 heroProjectContribution: "This lesson details the subgraph schema and event handler structure utilized by Socio3 V2."
 ---
 
-# Why The Graph Exists — Indexing Deep Dive
+# Why The Graph Exists: Choosing an Indexer
 
 <LessonImage
   src="/images/track-3/the_graph_indexing.png"
   alt="How The Graph Subgraph Sync Pipeline Works"
-  caption="Solidity has no native query engine. The Graph listens to emitted blockchain events and maps them via AssemblyScript handlers into an instantly queryable GraphQL database."
+  caption="An indexer reads contract events, saves them as rows, and answers questions the contract can't."
 />
 
-Coming from Postgres and MongoDB, I took queries like this completely for granted:
+"Show me Sakshi's ten newest posts." If you come from SQL, you don't even think about a question like that.
 
-```sql
-SELECT * FROM posts WHERE author = '0x123...' ORDER BY timestamp DESC LIMIT 10;
-```
+Then you ask a contract, and find out that [it has no `WHERE`, no `ORDER BY` and no `LIMIT`](/learn/track-2/module-5/why-blockchain-needs-indexers). In Track 2 you solved this by building a subgraph.
 
-The day I started writing production dApps, I hit a brick wall: **Solidity has no query engine.**
-
-EVM contract storage is a bare key-value map built for deterministic state transitions, not sorting or filtering. There is no `ORDER BY`, no `WHERE`, and no `LIMIT`. When **Socio3 V1** needed "Sakshi's 10 newest posts," looping through contract storage in JavaScript was dead on arrival—which is exactly why **The Graph** exists.
+So why are we here again? Because "use The Graph" is an answer, and you should know the question. Sometimes you don't need an indexer. Sometimes The Graph is right. Sometimes you should run your own. They cost different things, and they break in different ways.
 
 ---
 
-### 1. The EVM Query Limitation
+### 1. First: Do You Need One?
 
-Look at `PostContract.sol`:
+Write down the questions your screens ask, word for word. Then mark each one:
 
-```solidity
-struct Post {
-    uint256 id;
-    address author;
-    string ipfsHash;
-    uint256 timestamp;
-}
+- "What is the vote count of candidate 3?" You know the key, so **read the contract**.
+- "Who are the five candidates?" A short list that won't grow. **Read the contract.**
+- "Sakshi's ten newest posts" filters, sorts, and grows forever. **Indexer.**
+- "Total tips per day this month" adds up history. **Indexer.**
 
-mapping(uint256 => Post) public posts;
-uint256 public totalPosts;
-```
-
-If my frontend wanted "the latest 10 posts created by Sakshi" straight from contract storage, the only native path was brutal:
-1. Read `totalPosts`.
-2. Fire RPC loops fetching `posts[1]`, `posts[2]`, ... `posts[n]`.
-3. Filter out every post where `author != Sakshi`.
-4. Sort by `timestamp` in the browser.
-
-At 50,000 posts, that's 50,000 RPC reads to draw one profile tab. Total non-starter.
+If you have no questions of the second kind, stop here. You have saved yourself a whole system.
 
 ---
 
-### 2. How The Graph Solves the Read Problem
+### 2. Three Ways to Answer
 
-Instead of scraping contract storage, **The Graph** watches emitted event logs and compiles them into an indexed Postgres-backed GraphQL API:
+| | Direct reads | Hosted indexer, such as The Graph | Your own indexer |
+| :--- | :--- | :--- | :--- |
+| You write | Nothing new | Schema and event handlers | The same, and everything around it |
+| You run | Nothing | Nothing | A worker, a database, backups, alerts |
+| You pay | RPC calls | Usually by query, after a free amount | Servers, and your evenings |
+| How fresh | The newest block | Seconds behind, usually | As good as your worker |
+| Mix with private data | No | No | Yes, it's your database |
+| If it stops | Only if the RPC stops | You wait for them | You fix it |
 
-```text
-Solidity Contract ──▶ emits PostCreated() Event ──▶ Polygon Block Log
-                                                          │
-                                                    The Graph Node
-                                                          │
-                                                AssemblyScript Mapping
-                                                          │
-                                                PostgreSQL Database
-                                                          │
-                                                   GraphQL Endpoint
-```
+For Socio3 I chose The Graph. A feed made only of public events is exactly what it is good at. The numbers on a profile page, such as followers, follows and tips, used to need four separate contract calls. With the index, they're one query.
 
----
-
-### 3. The Subgraph Specification (`subgraph.yaml`)
-
-For **Socio3 V2**, I configured a `subgraph.yaml` manifest telling The Graph Node which contract address and events to track on Polygon Amoy:
-
-```yaml
-# subgraph.yaml
-specVersion: 0.0.5
-schema:
-  file: ./schema.graphql
-dataSources:
-  - kind: ethereum
-    name: PostContract
-    network: amoy
-    source:
-      address: "0x5d5C1d313f580027204e04E8D4E3162f37A661CF"
-      abi: PostContract
-    mapping:
-      kind: ethereum/events
-      apiVersion: 0.0.7
-      language: wasm/assemblyscript
-      entities:
-        - Post
-      abis:
-        - name: PostContract
-          file: ./abis/PostContract.json
-      eventHandlers:
-        - event: PostCreated(indexed uint256,indexed address,string)
-          handler: handlePostCreated
-      file: ./src/mapping.ts
-```
+When would I run my own? When a screen has to join chain data with private data, such as "orders paid on-chain, with the customer's delivery address". A public subgraph can't hold that address, so you need the events in your own Postgres. There are open-source tools for this, so you don't have to start from an empty file.
 
 ---
 
-### 4. The Mapping Handler (`mapping.ts`)
+### 3. Every Indexer Is Late
 
-Whenever `PostCreated` fires on-chain, the Graph Node executes my **AssemblyScript** handler to materialize the queryable entity:
+An indexer reads a block *after* it exists, so it's always behind. Normally that means seconds. On a bad day it means hours, and the worst part is that **nothing looks broken**. Queries still answer quickly. The answers are simply old.
 
-```typescript
-// src/mapping.ts
-import { PostCreated as PostCreatedEvent } from "../generated/PostContract/PostContract"
-import { Post } from "../generated/schema"
-
-export function handlePostCreated(event: PostCreatedEvent): void {
-  // Create a new database record (entity)
-  let post = new Post(event.params.postId.toString());
-  
-  post.author = event.params.author;
-  post.ipfsHash = event.params.ipfsHash;
-  post.createdAt = event.block.timestamp;
-  post.likeCount = 0;
-  post.tipTotal = 0;
-  
-  // Save to indexer's database
-  post.save();
-}
-```
-
----
-
-### 5. Querying the Indexer
-
-Now the frontend pulls Sakshi's latest 10 posts in one clean GraphQL round-trip:
+So ask it how far it has come. Every subgraph can tell you:
 
 ```graphql
-query GetSakshisPosts {
-  posts(
-    where: { author: "0xSakshiAddress..." }
-    orderBy: createdAt
-    orderDirection: desc
-    first: 10
-  ) {
+query Feed {
+  posts(first: 10, orderBy: createdAt, orderDirection: desc) {
     id
+    author
     ipfsHash
-    createdAt
+  }
+  _meta {
+    block { number }
+    hasIndexingErrors
   }
 }
 ```
 
-That query resolves in **under 50ms**—whether the contract holds 10 posts or 10 million.
+Compare `_meta.block.number` with the newest block from your RPC:
+
+```text
+Newest block   8,201,800
+Indexed block  8,201,790   ──▶ 10 behind: fine
+Indexed block  8,195,000   ──▶ 6,800 behind: tell the user, and alert yourself
+```
+
+What should the page do at 6,800? Say "showing posts up to 2 hours ago". People forgive old data that admits it's old.
+
+And when someone is about to act on a value, such as buying an NFT at the listed price, read that one value from the contract first. The index found it, and the contract confirms it.
 
 ---
+
+### 4. Reorgs: When a Row Should Never Have Existed
+
+You met reorgs in [the events lesson](/learn/track-3/module-2/event-driven-architecture): the network swaps its newest blocks for different ones. A worker sending emails can simply wait. An indexer has a harder job, because it has **already saved the rows**.
+
+The Graph handles this for you. It notices the change, undoes what it saved from the old blocks, and reads the new ones. When you run your own indexer, that becomes your code. It's easy to forget, because it almost never happens on your test network.
+
+---
+
+### 5. Find the Mistake in the AI's Version
+
+Here is the heart of a home-made indexer, as AI often writes it:
+
+```typescript
+for (const log of logs) {
+  await db.query(
+    "UPDATE posts SET likes = likes + 1 WHERE id = $1",
+    [log.args.postId]
+  );
+}
+```
+
+It's short, and the number goes up. What happens when the worker restarts and reads the same block twice? The like is counted twice. And after a reorg? The like has vanished from the chain, but nobody ever subtracts it. The count drifts a little each time, and nothing in the database can tell you by how much.
+
+The fix is to save **what happened**, not a running total:
+
+```sql
+INSERT INTO likes (tx_hash, log_index, block_number, post_id, liker)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (tx_hash, log_index) DO NOTHING;
+```
+
+Reading a block twice now changes nothing. After a reorg, you delete the rows from the first replaced block onwards and read again. The like count is simply how many rows exist. To notice the reorg, store each block's hash too, and compare it with the chain before you continue.
+
+That is the real price of "let's just run our own". Not the loop, but everything that keeps the loop honest.
 
 <RealityCheck>
-  The Graph is a READ cache. It does not replace the blockchain. Write actions (sending tokens, creating posts) must still go through smart contract transactions. The Graph is strictly for indexing those actions after they occur.
+  An index can always be thrown away and rebuilt from events, which is wonderful when something goes wrong. But only if your contract emitted them. If you forgot to emit `PostEdited`, no indexer can show edits. Decide your events before you deploy, with the list of questions from section 1 beside you.
 </RealityCheck>
 
----
-
-<LessonChallenge>
-  If a user unfollows another user in Socio3, how does The Graph update the social graph? Sketch the schema and handler mappings required to delete or update a follow relation entity.
+<LessonChallenge id="the-graph-choose-indexer">
+  Tejas's shop takes payments through a contract. He needs three screens: the buyer's receipt for one order, the last 50 orders with delivery addresses, and a public page with total sales for each day. Choose direct reads, a hosted indexer or his own for each one, and say why. What should each screen show if its source is an hour behind?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Generate a Subgraph Schema & AssemblyScript Mapping With AI"
-  prompt="Given this Solidity ABI/events (`PostCreated`, `PostLiked`, `UserFollowed`), generate: (1) `schema.graphql` with `@entity` types and derived fields, (2) `subgraph.yaml` pinned with `startBlock` set to the contract deployment block, and (3) AssemblyScript handlers in `src/mapping.ts` that handle null entity loads safely and stay deterministic (no network calls inside mappings)."
+  title="Choose an Indexer, Then Attack It"
+  prompt="These are the exact questions my screens ask: [list them]. For each, say whether a direct contract read, a hosted indexer or my own indexer fits best, with one sentence of reason. Tell me if I need no indexer at all. List the events my contract must emit so that every question can be answered. Then, for the design you recommend, explain step by step what happens if the same block is processed twice, if the last two blocks are replaced, and if indexing stops for three hours. Show the query that would reveal each problem."
   watchFor={[
-    "Agents often omit `startBlock` in `subgraph.yaml`, forcing The Graph to scan from genesis block 0 and take hours to sync.",
-    "Watch out for TypeScript habits in AssemblyScript mappings—`entity.load()` can return `null`, and `Bytes`/`BigInt` arithmetic requires Graph-TS methods (`.plus()`, `.toHexString()`)."
+    "A handler that adds one to a stored total, in an indexer you run yourself, will drift.",
+    "Subgraph manifests need the block where your contract was deployed as startBlock, or syncing takes far too long.",
+    "If the design mixes customers' private data into a public index, stop."
   ]}
   deployChecks={[
-    "Run `graph codegen && graph build` locally to catch AssemblyScript type errors before deploying.",
-    "Write a Matchstick unit test (`graph test`) feeding a mock `PostCreated` event and asserting the saved `Post` entity fields."
+    "Show the indexed block on an admin page, and set an alert for when it falls too far behind.",
+    "Process the same 100 blocks twice on a testnet and confirm that every total stays the same."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-3/module-3/why-the-graph-exists"
-  title="Module 3 Mastery Check: Scalability & Indexing"
+  quizId="track-3/module-3"
+  title="Module Mastery Check: Scalability Thinking"
   scope="module"
   trackSlug="track-3"
   moduleSlug="module-3"
   lessonSlug="why-the-graph-exists"
   questions={[
     {
-      question: "Why can't a frontend efficiently run `SELECT * FROM posts WHERE author = '0x...' ORDER BY createdAt DESC LIMIT 10` directly against Solidity storage?",
+      question: "Which question really needs an indexer?",
       options: [
-        "Ethereum nodes charge $50 per `view` call",
-        "EVM storage is a key-value map with no secondary indexes, `WHERE` clauses, or `ORDER BY` sorting—forcing O(N) client loops",
-        "Solidity structs do not store timestamps"
+        "What is the balance of this address?",
+        "Is this proposal open?",
+        "Which ten users tipped the most this month?"
       ],
-      correctIndex: 1,
-      explanation: "Without off-chain event indexing, filtering and sorting requires scanning every entry via RPC.",
+      correctIndex: 2,
+      explanation: "It adds up history and sorts it. The others read one known value, which a contract does well.",
       topic: "EVM Query Limitations"
     },
     {
-      question: "What does The Graph actually read to build its GraphQL database?",
+      question: "An indexer stopped three hours ago. What will your app look like?",
       options: [
-        "Private variables inside React state",
-        "Emitted smart contract event logs (like `PostCreated`), transformed by AssemblyScript handlers into Postgres-backed entities",
-        "Your Express `.env` file"
-      ],
-      correctIndex: 1,
-      explanation: "Subgraphs subscribe to contract event logs, transform parameters deterministically in AssemblyScript, and index them for fast GraphQL reads.",
-      topic: "Subgraph Architecture"
-    },
-    {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to scaffold `subgraph.yaml`, which single field prevents your indexer from wasting hours syncing empty blocks?",
-      options: [
-        "Setting `startBlock` to the exact block number where the contract was deployed",
-        "Setting `specVersion: 99.0`",
-        "Removing all `eventHandlers`"
+        "Completely normal, but with old data",
+        "It will show errors on every query",
+        "It will read from the contract automatically"
       ],
       correctIndex: 0,
-      explanation: "Setting `startBlock` to the deployment block skips millions of irrelevant historical blocks during initial sync.",
-      topic: "Prompting & AI Setup"
+      explanation: "Old answers come back just as fast as new ones. Compare the indexed block with the newest block to notice.",
+      topic: "Indexing Pipeline"
+    },
+    {
+      question: "Why is 'save one row for each like' safer than 'add one to the count' in your own indexer?",
+      options: [
+        "Rows take less space",
+        "Repeated or replaced blocks can be corrected, so the count stays true",
+        "Postgres can't add numbers safely"
+      ],
+      correctIndex: 1,
+      explanation: "With a unique ID for each event, repeats do nothing, and rows from replaced blocks can be deleted.",
+      topic: "Indexing Pipeline"
+    },
+    {
+      question: "Your page polls 3 values every 2 seconds and 500 tabs are open. What helps most?",
+      options: [
+        "Running your own node",
+        "Letting the server ask once and share the answer with everyone",
+        "Splitting each call into smaller ones"
+      ],
+      correctIndex: 1,
+      explanation: "Everybody asks the same question. Sharing turns 750 calls a second into a few.",
+      topic: "RPC Scaling Bottlenecks"
+    },
+    {
+      question: "Which value should your server never take from a cache?",
+      options: [
+        "The text of a post behind a CID",
+        "A like count",
+        "A payment status it uses to ship a product"
+      ],
+      correctIndex: 2,
+      explanation: "When your server acts on a value, a stale copy can cost real money. Ask the chain.",
+      topic: "Cache Memory Management"
     }
   ]}
 />

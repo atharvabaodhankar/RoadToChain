@@ -1,6 +1,6 @@
 ---
 title: "Why direct RPC queries die at scale"
-description: "Socio3 V1 scaling autopsy: how loading feeds via JSON-RPC works at 10 posts, degrades at 1000, and freezes browsers at 10000."
+description: "Why Socio3 V1's feed got slower with every post, what log searches really cost, and how to estimate your RPC load before launch."
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
@@ -14,7 +14,7 @@ hasDiagram: true
 hasMistake: true
 hasProject: true
 realProjectSource: "Socio3"
-heroProjectContribution: "This lesson serves as the technical post-mortem of the Socio3 V1 RPC query bottleneck."
+heroProjectContribution: "This lesson takes apart how Socio3 V1 loaded its feed through RPC, and shows how to estimate that load before launch."
 ---
 
 # Why Direct RPC Queries Die at Scale
@@ -22,159 +22,191 @@ heroProjectContribution: "This lesson serves as the technical post-mortem of the
 <LessonImage
   src="/images/track-3/rpc_vs_indexer.png"
   alt="Direct RPC Query Bottlenecks vs Indexed Query Flow"
-  caption="Iterating arrays directly on RPC nodes leads to O(n) memory allocation timeouts and massive payload bloat. Scalable designs offload queries to indexers/subgraphs."
+  caption="Asking a node for a whole list gets slower with every item added. Asking an indexed database for one page stays fast."
 />
 
-When I built **Socio3 V1**, I had a simple, naive plan to render the home feed:
-1. Load the page.
-2. Call `PostContract.getAllPosts()` using an RPC provider (like Alchemy or QuickNode).
-3. Sort and filter the results in JavaScript on the client.
-4. Render the posts.
+**Socio3 V1** loaded its home feed in the most obvious way. It called `getAllPosts()`, sorted the answer in the browser, and drew it.
 
-At 10 posts, it loaded in 150ms. I thought it was production-grade.
-At 1,000 posts, the page took 4.5 seconds to load, blocking the main browser thread.
-At 10,000 posts, the RPC provider threw a **timeout exception (code -32000)** and the app completely died.
+And that was only the first call. Then, for **each** post, the page asked IPFS for the caption and asked a contract for the tips. The "following" feed asked one more question for every author: "does this person follow them?"
 
-Here is the exact autopsy of why direct RPC queries are a death sentence for scalable Web3 systems.
+With ten posts you hardly notice. Now picture 1,000. That's one big call, then 1,000 trips to IPFS and 1,000 small contract reads, before you've seen ten photos.
+
+You met this problem in [Track 2](/learn/track-2/module-2/why-fetching-from-blockchain-hurt) and you know the tools that fix it. But here is what bothers me about my own story: **I could have known all of this before launch, with ten minutes and a calculator.** So that's today's job. We'll estimate the load, and then decide what kind of RPC you need.
 
 ---
 
-### 1. The Anatomy of a JSON-RPC Call
+### 1. How Big Is One Answer?
 
-Every time my React frontend reads directly from the chain, it fires an `eth_call` JSON-RPC payload over HTTP to an RPC provider:
+Start with the size. In Socio3 V1, one post held an ID, an author, a time and a CID. Packed for the journey, that is about 256 bytes. RPC answers are sent as hex text, which doubles it to roughly 512 bytes a post.
 
-```json
-{
-  "jsonrpc": "2.0",
-  "method": "eth_call",
-  "params": [{
-    "to": "0x5d5C1d313f580027204e04E8D4E3162f37A661CF",
-    "data": "0x5d9b5e58..."
-  }, "latest"],
-  "id": 1
-}
-```
+| Posts | One page load downloads |
+| :--- | :--- |
+| 10 | 5 KB |
+| 1,000 | 500 KB |
+| 10,000 | 5 MB |
 
-The RPC provider hands that payload to a node, spins up an EVM execution sandbox, runs the bytecode, and ships back hex. That works great for checking one balance or verifying a hash—and it **dies violently** when you abuse it as a feed query engine.
+And that is *every* visit, to show ten posts on a phone. The node also has to read every one of those storage slots before it can answer, and providers stop calls that run too long or return too much.
 
----
+The number to fear isn't 5 MB. It's the shape: **the cost grows with everything ever posted, not with what's on the screen.** If you remember one test from this lesson, make it that one.
 
-### 2. The O(n) Blockchain Bottleneck
-
-Look at the naive contract I originally deployed in Socio3 V1:
-
-```solidity
-// Naive PostContract.sol (Socio3 V1)
-struct Post {
-    uint256 id;
-    address author;
-    string ipfsHash;
-    uint256 timestamp;
-}
-
-Post[] public allPosts;
-
-function getAllPosts() external view returns (Post[] memory) {
-    return allPosts;
-}
-```
-
-Every time Radhika opened her feed, the node's EVM had to:
-1. Walk every storage slot in `allPosts`.
-2. Copy every struct and dynamic string into expanding EVM memory.
-3. ABI-encode the entire array into one giant hex payload.
-4. Stream it over HTTP back to Radhika's phone.
-
-Both memory allocation and serialization scale **linearly (`O(n)`)**. RPC providers cap `eth_call` execution budgets around 5–10 seconds; the moment `allPosts` crosses that ceiling, the node kills the sandbox and returns `-32000`.
-
----
-
-### 3. The Network Cost of RPC Bloat
-
-At 5,000 posts with ~100-byte CID strings:
-* The JSON-RPC payload blows past **1.5 MB** on every page refresh.
-* Mobile browsers stall trying to ABI-decode thousands of structs on the main UI thread.
-* Unlike Postgres, Solidity has no `LIMIT 10 OFFSET 20` on mappings or arbitrary filters.
+**What about asking for events instead?** V1 did that too, and it met a different wall. Old events are read with a call named `eth_getLogs`, and providers limit how many blocks one call may search. My notes say the provider's free plan allowed 10 blocks at a time on this testnet. If a network makes a block every two seconds, then one day of history is:
 
 ```text
-EVM Array ──(O(n) Read)──▶ Node Serialization ──(Megabytes)──▶ Client JSON-RPC Timeout
+86,400 seconds ÷ 2 = 43,200 blocks ÷ 10 per call = 4,320 calls
 ```
 
----
-
-### 4. The RPC Rate Limit Wall
-
-Providers meter requests by **Compute Units (CUs)**, not just request count:
-* A lightweight `eth_blockNumber` costs ~10 CUs.
-* A massive `eth_call` looping 1,000 storage slots burns **1,000+ CUs**.
-* When 50 users refreshed Socio3 simultaneously, they chewed through my daily Alchemy quota in minutes and took the whole frontend offline.
+For *one day*. So the app searched in small pieces, the provider answered "Rate limit exceeded", and by my own measurements on the testnet the feed took 5 to 10 seconds. Once [an indexer](/learn/track-3/module-3/why-the-graph-exists) answered the same questions, it took less than 200 milliseconds.
 
 ---
+
+### 2. How Many Calls Will You Make?
+
+Now count requests. Esha is launching a dApp and expects 5,000 visitors a day:
+
+```text
+5,000 visitors × 6 pages each × 25 calls per page = 750,000 calls a day
+750,000 ÷ 86,400 seconds                          ≈ 9 calls a second, on average
+Busy hour, say 5 times the average                ≈ 45 calls a second
+```
+
+That sounds fine. But the page also refreshes three values every 2 seconds. Suppose 500 people leave it open in a tab:
+
+```text
+500 tabs × 3 calls ÷ 2 seconds = 750 calls a second
+```
+
+Did you expect that? The people reading cost her 45, and the people who went to make tea cost her 750. **Polling is nearly always the biggest line in the estimate, and nearly always the one people forget.**
+
+Two more things to check in your provider's documentation. Many charge by weight rather than by call, so a log search costs more than asking for a balance. And there are usually two limits, a monthly total and a speed limit per second. You can be far below the first and still be blocked by the second.
+
+---
+
+### 3. Make It Smaller Before You Pay
+
+Before choosing a provider, work down this list. Every step is cheaper than a bigger plan:
+
+1. **Stop polling hidden tabs.** Refresh only while the page is visible, and only as often as the data really changes.
+2. **Share answers.** If 500 people want the same vote count, your server can ask once and answer 500 times.
+3. **Combine calls.** A multicall turns 25 small reads into one request.
+4. **Move lists to an indexer.** Nothing that grows forever should be read from the contract.
+
+For Esha, sharing alone turns 750 calls a second into one or two, because everybody was asking the same three questions.
+
+---
+
+### 4. Public, Paid or Your Own?
+
+| | Public endpoint | Paid provider | Your own node |
+| :--- | :--- | :--- | :--- |
+| Money | Free | Grows with use | Server, large fast disks, and someone's time |
+| Limits | Low, and they can change without notice | Written down | Your hardware |
+| When it breaks | You wait | You open a ticket | You get out of bed |
+| Good for | Learning, demos | Almost every product | Very heavy use, or when you can't trust a third party |
+
+My advice is boring. Use a public endpoint while you learn, and a paid provider with a **second provider as backup** for anything people rely on. Run your own node only when you can say exactly which problem it solves.
+
+Isn't your own node more decentralized? It does mean nobody stands between you and the chain. But if it falls behind at night and nobody notices, your users see old data from a source you were proud of. A node isn't a purchase. It's a pet.
+
+With viem, a backup is a few lines:
+
+```typescript
+const client = createPublicClient({
+  chain: baseSepolia,
+  transport: fallback([http(process.env.RPC_MAIN), http(process.env.RPC_BACKUP)]),
+});
+```
+
+If the first one fails, the request goes to the second. This runs on the server, so the keys stay private. Track 6 covers [what happens when both disagree](/learn/track-6/module-3/fallback-rpc-resilience).
+
+---
+
+### 5. Find the Mistake in the AI's Version
+
+You ask AI to fix `getAllPosts()`. It adds pages:
+
+```solidity
+function getPostsPage(uint256 offset, uint256 limit)
+    external view returns (Post[] memory page)
+{
+    page = new Post[](limit);
+    for (uint256 i = 0; i < limit; i++) {
+        page[i] = allPosts[offset + i];
+    }
+}
+```
+
+**There is no maximum for `limit`.** Anyone can ask for 10,000, and you are back where you started.
+
+**The last page breaks.** With 23 posts, asking for 10 starting at 20 reads past the end, and the whole call fails. The size should be the smaller of `limit` and what is left.
+
+There is also a question it never asked you: people want the *newest* posts, and this starts with the oldest. Paging like this is fine for a small list such as candidates in an election. For a feed, the answer is still an indexer.
+
+<MistakeCallout>
+  **Testing with ten posts.** A fast page with ten posts is real, and it tells you nothing. With ten items, the worst design and the best one look the same. Fill your test contract with the number of items you expect in a year, and open the page on a phone.
+</MistakeCallout>
 
 <RealityCheck>
-  Solidity arrays are strictly for smart contract logic verification. They are NOT database tables. If your frontend depends on contract-level iteration to render lists of items, your dApp is not production-ready.
+  An estimate is allowed to be wrong. If you guess 45 calls a second and get 90, you were still right about which plan to buy. What hurts is never having guessed, and finding out from your users.
 </RealityCheck>
 
----
-
-<LessonChallenge>
-  If you must read a small dataset directly from a contract without an indexer, how can you design a pagination flow? 
-  *Hint: What if your Solidity contract accepts a startIndex and limit parameter, and how does the frontend coordinate this?*
+<LessonChallenge id="direct-rpc-load-estimate">
+  Open any dApp with the Network tab of your browser open, and count the RPC requests on one page load. Then leave the tab alone for a minute and count again. Estimate calls per second for 2,000 visitors a day with 200 tabs left open. Which of the four steps in section 3 would save the most?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Eliminate O(N) RPC Queries With AI"
-  prompt="Refactor this contract and React hook to kill `getAllPosts()`: (1) replace the dynamic array getter with a `PostCreated(uint256 indexed id, address indexed author, string cid)` event plus an `O(1)` `postCount` + `getPostsPage(uint256 offset, uint256 limit)` fallback, and (2) wire the primary React feed to read paginated data from a Subgraph/indexer instead of looping over RPC."
+  title="Estimate Your RPC Load Before Launch"
+  prompt="Read this frontend code: [paste or point to it]. List every RPC read: which component makes it, how many calls one page load causes, whether it repeats on a timer, and whether the size of the answer grows with the total amount of data. Then estimate calls per second for [N] visitors a day and [M] open tabs, showing the arithmetic. Finally suggest changes in this order: stop needless polling, share answers on the server, combine calls, move lists to an indexer. Give the new estimate after each step."
   watchFor={[
-    "AI assistants often try to 'optimize' `getAllPosts()` by returning `uint256[]` IDs and then firing 100 `Promise.all` RPC calls from React—that still blows through Compute Units.",
-    "Check that `getPostsPage(offset, limit)` caps `limit` (e.g. `require(limit <= 50)`) so no caller can trigger an RPC timeout."
+    "Make it show the arithmetic. A final number without steps is a guess.",
+    "Replacing one big call with a hundred small ones in Promise.all is not a fix.",
+    "Prices and limits from AI are often old. Read them on the provider's own page."
   ]}
   deployChecks={[
-    "Open browser DevTools Network tab on feed load and confirm `eth_call` count stays O(1), not O(N).",
-    "Run a Foundry test seeding 500 posts and verify `getPostsPage` stays well under gas/memory limits."
+    "Fill a testnet contract with a year's worth of items and load the page on a slow phone connection.",
+    "Block the main RPC address and confirm the app switches to the backup."
   ]}
 />
 
 <LessonQuiz
   quizId="track-3/module-3/why-direct-rpc-dies"
-  title="Chapter Check: Why Direct RPC Fails at Scale"
+  title="Chapter Check: Estimating RPC Load"
   scope="chapter"
   trackSlug="track-3"
   moduleSlug="module-3"
   lessonSlug="why-direct-rpc-dies"
   questions={[
     {
-      question: "Why did `PostContract.getAllPosts()` work in my local demo at 10 posts and crash with `-32000` at 10,000 posts?",
+      question: "Why did getAllPosts() work in the demo and die later?",
       options: [
-        "Solidity arrays delete items after 1,000 entries",
-        "Reading and ABI-encoding an unbounded array scales linearly O(N), exhausting the RPC node's `eth_call` execution budget and bandwidth",
-        "React blocks arrays longer than 1,000 items"
+        "The contract got slower with age",
+        "Its cost grows with every post ever made, not with what the screen shows",
+        "The provider blocked the contract's address"
       ],
       correctIndex: 1,
-      explanation: "Unbounded `O(N)` view loops inflate EVM memory, response payload size, and node execution time until the RPC provider aborts the call.",
+      explanation: "Ten posts hide the problem. Always ask what a read costs when the data is a thousand times larger.",
       topic: "RPC Scaling Bottlenecks"
     },
     {
-      question: "Why did 50 concurrent users refreshing Socio3 V1 burn through the daily Alchemy quota in minutes?",
+      question: "400 open tabs each make 2 calls every 4 seconds. How many calls a second is that?",
       options: [
-        "RPC providers meter by Compute Units (CUs), and large state-iterating `eth_call` queries cost 1,000+ CUs per refresh",
-        "Alchemy charges 1 ETH per `eth_call`",
-        "MetaMask broadcasts every read to all miners"
+        "200",
+        "800",
+        "3,200"
       ],
       correctIndex: 0,
-      explanation: "Heavy `eth_call` reads consume massive Compute Units per user, turning simple page refreshes into instant rate-limit outages.",
-      topic: "Compute Units & Rate Limits"
+      explanation: "400 × 2 ÷ 4 = 200 a second, from people who may not even be looking at the page.",
+      topic: "RPC Scaling Bottlenecks"
     },
     {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to fix a slow RPC-backed feed, which refactor pattern is actually production-safe?",
+      question: "A small product has paying users and normal traffic. Which RPC choice usually fits?",
       options: [
-        "Emit events on write and move feed reads to an off-chain indexer (with a bounded `limit`-capped RPC fallback only if needed)",
-        "Fetch all IDs first, then run a `for` loop of `eth_call` requests inside `useEffect`",
-        "Increase the browser `fetch` timeout to 60 seconds"
+        "A public endpoint, because it is free",
+        "Its own node, because that is always more reliable",
+        "A paid provider, with a second one as backup"
       ],
-      correctIndex: 0,
-      explanation: "Offloading list queries to an indexer turns `O(N)` RPC waterfalls into a single sub-100ms paginated query.",
-      topic: "Prompting & AI Setup"
+      correctIndex: 2,
+      explanation: "Public endpoints promise nothing, and your own node needs somebody to look after it day and night.",
+      topic: "RPC Scaling Bottlenecks"
     }
   ]}
 />
