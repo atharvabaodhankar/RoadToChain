@@ -17,180 +17,187 @@ realProjectSource: "Socio3"
 heroProjectContribution: "This lesson explains the Express API Gateway architecture used inside the Socio3 system."
 ---
 
-# Why Backends Exist in Web3 — API Gateway Design
+# Why Backends Exist in Web3
 
 <LessonImage
   src="/images/track-3/backend_web3_orchestration.png"
   alt="Web3 Backend API Gateway Architecture"
-  caption="Client apps must not make direct calls to IPFS or third-party APIs using keys. Secure Web3 architectures introduce Express API Gateways to keep keys isolated off-chain on the server."
+  caption="The server holds the secrets and does the heavy work. What it must not do is become the thing everyone has to trust."
 />
 
-Every beginner in Web3 hears the slogan: *"The blockchain is your serverless backend."*
+*"The blockchain is your backend."* Every beginner hears this, and I believed it. **Socio3 V1** had contracts, Firebase and a React app, and no server of its own. So where did its secrets live? In the React app. The Pinata keys were in the JavaScript that every visitor downloads, and so was the password for the faucet that gave out test coins. Anyone who opened the browser's developer tools could have read them.
 
-I believed that in **Socio3 V1**—so I tried building the entire app out of a **Solidity contract** and a **React frontend**, with zero middle tier. Within days I hit three concrete walls:
-1. **Key Leakage:** You cannot call paid third-party APIs (Pinata, Alchemy webhooks, Paymaster signers) from browser JS without exposing secrets in the bundle.
-2. **Compute & Moderation Limits:** Image compression, virus scanning, and NSFW checks cannot run inside an EVM validator.
-3. **Sybil & Spam Defense:** A raw frontend has no way to rate-limit bots before they hammer your RPC quota or drain a gas faucet.
+You have since [built the missing server yourself](/learn/track-2/module-3/building-the-express-proxy-layer), so I won't sell you on having one. I want to warn you about what happens next. Once a server exists, it is the easiest place to put *everything*. One convenient decision at a time, your dApp turns into a normal web app with a blockchain logo.
 
-Here is why **Socio3 V2** runs a dedicated Express API gateway—and the exact proxy pattern I shipped.
+So the useful question isn't "do I need a backend?" It's **"what am I letting it decide?"**
 
 ---
 
-### 1. The React Key Leak (What Broke in V1)
+### 1. The Receptionist and the Vault
 
-In **Socio3 V1**, my browser code uploaded straight to Pinata:
+Think of a bank. The receptionist checks your appointment, answers questions and turns away people who shout. That is useful work. But the receptionist can't open the vault, even on a very bad day, because the vault has its own lock.
 
-```javascript
-// ❌ Naive Socio3 V1 code - LEAKS KEYS
-import axios from 'axios';
-
-async function uploadToIPFS(file) {
-  const formData = new FormData();
-  formData.append("file", file);
-
-  const response = await axios.post("https://api.pinata.cloud/pinning/pinFileToIPFS", formData, {
-    headers: {
-      pinata_api_key: "my_secret_api_key", // EXPOSED in build bundle!
-      pinata_secret_api_key: "my_secret_secret" // EXPOSED!
-    }
-  });
-  return response.data.IpfsHash;
-}
-```
-
-Anything executed in the browser is public. Anyone can open DevTools, inspect the network tab or grep the built JS chunk, and walk away with your Pinata credentials—using your paid quota to host spam or illegal files under your account.
+Your backend is the receptionist. The contract is the vault. The design goes wrong when the vault is told: "open for whoever the receptionist sends."
 
 ---
 
-### 2. The API Gateway Proxy Pattern (The V2 Fix)
+### 2. What If Your Own Server Is the Attacker?
 
-To seal that leak, **Socio3 V2** sends all uploads to an Express gateway first. Express checks the request, attaches `PINATA_JWT` from server environment variables, and forwards the stream to Pinata:
+It sounds strange, but it's the best test I know. Imagine someone has full control of your server tonight. They may have hacked it, or bribed someone, or *be* someone on your team. Go through every job it has, and write down the worst they could do:
 
-```text
-React Client ──(Image upload)──▶ Express Backend (Proxy) ──(Keys appended)──▶ Pinata/IPFS
-                                       │
-                         Reads PINATA_JWT from server .env
-```
+| Job | The worst a hacked server can do | Is that acceptable? |
+| :--- | :--- | :--- |
+| Hides the Pinata key | Spends your quota | Yes. You change the key |
+| Resizes and checks images | Blocks good posts, lets bad ones in | Yes. Annoying, and fixable |
+| Sends notifications | Sends false ones | Mostly. Be careful with links |
+| Serves the feed | Hides posts or shows old ones | Only if users can check the chain |
+| Holds an admin key | Everything that key can do | Only with a small, limited role |
+| Keeps users' private keys | Takes everything from everyone | **No** |
+| Is the only record of who paid | Rewrites history | **No** |
 
-Here is the core proxy route:
+Look at the two "no" rows. In both, the server holds something users can't check and can't take back. Everything above them is inconvenience.
 
-```javascript
-// backend/routes/ipfs.js
-const express = require('express');
-const multer = require('multer');
-const axios = require('axios');
-const FormData = require('form-data');
+So the rule I use: **a backend may make things faster, nicer or cleaner. It may refuse to help. It must never be able to take what belongs to the user, or be the only witness.**
 
-const router = express.Router();
-const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 } }); // 10MB limit
+---
 
-router.post('/upload', upload.single('file'), async (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ error: "No file provided" });
-  }
+### 3. Find the Mistake: The Check That Isn't There
 
-  try {
-    const formData = new FormData();
-    formData.append('file', req.file.buffer, {
-      filename: req.file.originalname,
-      contentType: req.file.mimetype,
-    });
+Only registered students may vote. The AI's plan looks professional:
 
-    // Send to Pinata using server-side keys
-    const response = await axios.post('https://api.pinata.cloud/pinning/pinFileToIPFS', formData, {
-      headers: {
-        ...formData.getHeaders(),
-        Authorization: `Bearer ${process.env.PINATA_JWT}` // Securely kept in backend env
-      }
-    });
-
-    return res.status(200).json({ hash: response.data.IpfsHash });
-  } catch (error) {
-    return res.status(500).json({ error: "Failed to upload to IPFS" });
-  }
+```typescript
+// Server
+app.get("/api/eligibility", requireLogin, async (req, res) => {
+  res.json({ eligible: await isRegistered(req.session.userId) });
 });
 ```
 
-Now Tejas's browser never touches `PINATA_JWT`—it only sees its own upload response (`{ hash }`).
+```solidity
+// Contract
+function vote(uint256 candidateId) external {
+    require(!hasVoted[msg.sender], "Already voted");
+    hasVoted[msg.sender] = true;
+    votes[candidateId] += 1;
+}
+```
+
+The app asks the server first, and shows the Vote button only to students. Where is the hole?
+
+**Nobody has to use your app.** The contract is public. Manas can open the block explorer, connect any wallet, and call `vote()` directly. Your server is never asked. With ten wallets, he votes ten times.
+
+I'd like you to remember this one for a long time: **a check on your server protects your server. Only a check in the contract protects the contract.**
 
 ---
 
-### 3. What Actually Runs Where in Production
+### 4. How a Server Can Help Without Being in Charge
 
-Here is the exact division of labor I use on every production Web3 system:
+But the contract can't look in the university's student list. So how can it know?
 
-| Task | Where it runs | Why? |
-|------|---------------|------|
-| **Cryptography** | On-Chain (EVM) | Irreversible state validation and token rules. |
-| **API Proxies** | Express Server | Secure API credential management & auth checks. |
-| **Caching** | Redis / The Graph | Instant loads without RPC rate limits. |
-| **Heavy Processing** | Express Server | Image compression, virus scanning, NSFW filtering. |
+The server looks there and then **signs a note**: "this address may vote, until this time." The student hands the note to the contract along with the vote, and the contract checks the signature. You know this pattern from [replay attacks](/learn/track-1/module-5/replay-attacks-explained).
+
+```solidity
+function vote(uint256 candidateId, uint256 deadline, bytes calldata note) external {
+    require(block.timestamp <= deadline, "Note expired");
+    require(!hasVoted[msg.sender], "Already voted");
+
+    bytes32 digest = keccak256(
+        abi.encode(msg.sender, deadline, block.chainid, address(this))
+    ).toEthSignedMessageHash();
+    require(digest.recover(note) == registrar, "Not approved");
+
+    hasVoted[msg.sender] = true;
+    votes[candidateId] += 1;
+}
+```
+
+`registrar` is the address of the server's signing key. Let's read what the note is tied to:
+
+- `msg.sender`, so nobody else can use Esha's note.
+- `deadline`, so old notes stop working.
+- The chain and the contract, so it can't be reused in another election.
+
+Why is there no nonce? Because `hasVoted` already makes the note work only once.
+
+Now run the test from section 2 again. With the server hacked, can the attacker change Esha's vote? No. Can they vote as her? No, they would need her key. Can they refuse her a note, or write notes for a hundred fake wallets? **Yes.** The note didn't remove trust in the server. It cut that trust down to one clear question, "who is a student?", and left a public list of voting addresses that anyone can count. Say that openly in your design. It's far better than claiming nobody has to be trusted.
 
 ---
+
+### 5. A Server That Sleeps, or One That Stays Awake?
+
+You can run a backend in two ways. **Serverless** functions start when a request arrives and stop afterwards. An **always-on** server is one program that keeps running.
+
+The first plan for Socio3's server was serverless. I rejected it, and the reasons are in my notes. After a quiet period, the first request would wait 300 to 500 ms for the function to wake up, which is called a *cold start*. And every call would have to connect to Redis again. This server's main job was to answer from a cache in milliseconds, so half a second of waking up made no sense.
+
+That doesn't make always-on the better choice for you. If your server does one small job a few times a day, serverless is often cheaper, and nobody will notice the wait.
+
+---
+
+### 6. When You Don't Need One
+
+If your app has no secrets, no uploads, no private data and nothing that runs while users sleep, then a static site and a contract are enough. Each server you don't run is one you don't have to patch at midnight. Add it when a real job appears, and write down its row in the table on the same day.
 
 <RealityCheck>
-  "Decentralized" does not mean "serverless." Every major dApp (including Uniswap, OpenSea, and Blur) uses traditional backend servers to proxy assets, run indexers, route transactions, and protect keys. The blockchain is the notary, not the host.
+  Ask what is left if your company closes tomorrow. Can people still reach their tokens, votes or proofs through a block explorer? If they can, your backend is a helper. If they can't, it was the real product all along.
 </RealityCheck>
 
----
-
-<LessonChallenge>
-  If a user uploads an inappropriate (NSFW) image to Socio3, where should the detection logic run? In the smart contract, on the client browser, or on the Express proxy backend? Design the pipeline and write your reasoning.
+<LessonChallenge id="why-backends-moderation">
+  Someone uploads a violent image to Socio3. You could check it in the contract, in the browser or on the server. Which one works, and why do the other two fail? Then suppose the server starts blocking posts it simply dislikes. What can the user still do, and how would anyone find out?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Harden a Web3 API Gateway Proxy With AI"
-  prompt="Build a hardened Express or Next.js `/api/upload` proxy route for IPFS pinning. Require an authenticated session/JWT, enforce a 5 MB size cap and strict image MIME allowlist (`image/png`, `image/jpeg`, `image/webp`) by checking magic bytes (not just filename), rate-limit per user ID, and forward to Pinata using server-only `process.env.PINATA_JWT`."
+  title="Audit What Your Backend Is Trusted With"
+  prompt="Read my backend and my contract: [paste or point to them]. Assume an attacker fully controls the server. List every endpoint, background job and key, and for each one describe the worst thing the attacker can do to a user. Then list every rule that is checked on the server but not in the contract, and explain how someone could skip it by calling the contract directly. Quote the code. For each rule that matters, suggest either moving the check into the contract or having the contract verify a signed approval that includes the user's address, a deadline, the chain ID and the contract address."
   watchFor={[
-    "Agents frequently forget authentication on `/api/upload`, turning your server into an open anonymous IPFS pinning proxy for strangers.",
-    "Check that `fileSize` and MIME checks run BEFORE buffering huge payloads into memory or calling Pinata."
+    "A hidden or disabled button is not a security rule.",
+    "Check the role of any key on the server. It should do one job, and never hold DEFAULT_ADMIN_ROLE.",
+    "If the AI suggests storing users' private keys 'to make it easier', stop there."
   ]}
   deployChecks={[
-    "Test an unauthenticated `curl -X POST /api/upload` and confirm it fails with `401 Unauthorized`.",
-    "Test uploading an `.exe` renamed to `.png` and confirm magic-byte inspection rejects it with `415/400`."
+    "On a testnet, call every contract function from a block explorer with a wallet your server has never seen.",
+    "Turn the server off and confirm that users can still reach what they own."
   ]}
 />
 
 <LessonQuiz
   quizId="track-3/module-4/why-backends-exist-in-web3"
-  title="Chapter Check: Why Web3 Needs Backends"
+  title="Chapter Check: What a Backend May Decide"
   scope="chapter"
   trackSlug="track-3"
   moduleSlug="module-4"
   lessonSlug="why-backends-exist-in-web3"
   questions={[
     {
-      question: "What goes wrong if you call Pinata, Alchemy, or OpenAI directly from your React frontend?",
+      question: "Your server checks that a user is a student before the app shows the Vote button. The contract doesn't check. What can go wrong?",
       options: [
-        "React blocks HTTPS POST requests",
-        "Your API keys are shipped in the client JavaScript bundle, letting anyone extract and abuse your quota",
-        "Smart contracts revert automatically"
+        "Anyone can call vote() on the contract directly and skip your server",
+        "The button may load slowly",
+        "Nothing, as long as users must log in"
       ],
-      correctIndex: 1,
-      explanation: "Browsers cannot keep secrets. Any third-party credential must stay behind an authenticated server proxy.",
-      topic: "API Gateway Security"
-    },
-    {
-      question: "Where should NSFW moderation, virus scanning, and image resizing run before pinning a post's media to IPFS?",
-      options: [
-        "Inside a Solidity `require()` check",
-        "On the backend API gateway before the file is pinned and its CID is committed on-chain",
-        "Only in the user's browser CSS"
-      ],
-      correctIndex: 1,
-      explanation: "Heavy media inspection and content policy checks belong on the backend proxy—never inside EVM execution or bypassable client code.",
+      correctIndex: 0,
+      explanation: "The contract is public. Only a check inside it applies to everybody.",
       topic: "Backend Responsibilities"
     },
     {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to generate an `/api/upload` proxy, what missing piece turns a demo route into an open abuse vector?",
+      question: "Which job should a backend never have?",
       options: [
-        "Missing session/auth checks, file-size limits, and magic-byte MIME validation",
-        "Using `async/await` instead of callbacks",
-        "Returning `{ hash }` as JSON"
+        "Resizing images",
+        "Holding the Pinata key",
+        "Keeping the private keys of its users"
       ],
-      correctIndex: 0,
-      explanation: "Without auth + size/MIME validation + rate limiting, anyone on the internet can upload arbitrary files through your paid Pinata key.",
-      topic: "Prompting & AI Setup"
+      correctIndex: 2,
+      explanation: "If that server is hacked, every user loses everything, and nobody can undo it.",
+      topic: "Backend Responsibilities"
+    },
+    {
+      question: "The contract accepts votes only with a note signed by your server. The server is hacked. What can the attacker do?",
+      options: [
+        "Change votes that were already cast",
+        "Approve fake voters, or refuse real ones",
+        "Vote from Esha's wallet"
+      ],
+      correctIndex: 1,
+      explanation: "The note limits trust to one question: who may vote? It's much smaller than before, but it isn't zero.",
+      topic: "Backend Responsibilities"
     }
   ]}
 />

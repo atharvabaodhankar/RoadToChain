@@ -14,7 +14,7 @@ hasDiagram: true
 hasMistake: true
 hasProject: false
 realProjectSource: "Socio3"
-heroProjectContribution: "This lesson details the faucet rate limiting proxy and EOA transfer constraint built into the Socio3 V2 system."
+heroProjectContribution: "This lesson uses the Socio3 faucet to show what a limit should count, and why a transfer to a smart account can fail."
 ---
 
 # Rate Limiting and Abuse Prevention
@@ -22,164 +22,219 @@ heroProjectContribution: "This lesson details the faucet rate limiting proxy and
 <LessonImage
   src="/images/track-3/gateway_rate_limiting.png"
   alt="Faucet Rate Limiting Proxy and EOA vs Smart Account Payouts"
-  caption="Bots easily exploit raw contract faucets. Wrap faucets in rate-limiting API proxies, and direct payouts strictly to EOA wallets to prevent out-of-gas reverts on smart contract accounts."
+  caption="Top: a limiter in front of the faucet turns away repeated requests. Bottom: a transfer with a small fixed gas limit works for a normal wallet and fails for a contract account."
 />
 
-The fastest way to watch bots humble your system design is to launch an unguarded gas faucet.
+Suppose you put a faucet online, and anyone can press a button to get a few free coins. Who presses it first: a curious student, or a script?
 
-When I moved **Socio3 V2** onto ERC-4337 Account Abstraction, I wanted zero onboarding friction for non-crypto users. So I shipped two things:
-1. A **Verifying Paymaster** sponsoring UserOperation gas fees.
-2. A **POL Gas Faucet** giving new users a tiny seed balance for tipping.
+In **Socio3**, new users needed a little test POL before they could tip anybody, so I added a small faucet. At first its password sat in the browser code. When I built the server, the password moved there, and the server allowed one request for each address every 24 hours.
 
-Within hours of going live, automated scripts hammered the faucet endpoint trying to drain the treasury via **Sybil attacks**—one attacker spinning up thousands of fresh wallets. Here are the two defensive boundaries I had to build to keep the faucet alive.
+That sounds like a proper limit. This lesson is about why it's only half of one. Anything your server gives away needs the same thinking, whether that's test coins, free uploads or AI credits.
 
 ---
 
-### 1. The Faucet Rate Limiting Proxy
+### 1. Who Is Asking?
 
-Never expose a direct public contract or unthrottled endpoint that drips native tokens. Bots will inspect your network requests, copy the `fetch()` call, and loop it 10,000 times.
+A limit always counts *something*. "One per day" is incomplete until you say: one per **what**?
 
-In **Socio3**, every faucet drip goes through an Express rate-limiting proxy (`POST /api/faucet`) backed by off-chain state:
+One per wallet address is the first idea most of us have. Think for a moment about why it fails.
 
-```text
-React Client ──▶ POST /api/faucet ──▶ Express Backend ──▶ Rate Limiter ──▶ Payout Transaction
-                                                                 │
-                                                       Checks Firestore / Redis Cooldown
+Creating an address is free, instant and needs no permission. A script makes ten thousand before your coffee is ready, and to your server they look like ten thousand new users. One person pretending to be many is called a **Sybil attack**.
+
+So choose something that is harder to get more of:
+
+| Count by | Cost to fake | Who it hurts by accident |
+| :--- | :--- | :--- |
+| Wallet address | Nothing | Almost nobody |
+| IP address | Little | A whole campus behind one address |
+| Logged-in account (Google, email) | Some effort | People with no account |
+| Phone or ID check | A lot | Anyone who cares about privacy |
+
+None of these is perfect, so use two together. And add one more limit that has nothing to do with people: **a total for the day.** If everything else fails, you lose today's budget and not the whole wallet.
+
+That last one is the most important line in this lesson. You won't stop every attacker. You can always decide the most they can take.
+
+This isn't only about money, either. In Socio3's contract, three reports remove a post, and the contract counts one report per address. Can you see the hole? Three free addresses, one angry person, and somebody's post is gone. **Whenever your code counts addresses, ask whether you meant people.** The [Socio3 autopsy](/learn/track-3/module-5/socio3-autopsy) looks at that rule in full.
+
+---
+
+### 2. Find the Mistake in the AI's Version
+
+You ask for a faucet with a 24-hour limit. This reads perfectly:
+
+```typescript
+const last = await db.findLastRequest(userId);
+if (last && Date.now() - last.time < DAY) {
+  return res.status(429).json({ error: "Try again tomorrow" });
+}
+
+const txHash = await sendCoins(address);
+await db.saveRequest(userId, Date.now());
 ```
 
-Here is the cooldown guard I implemented:
+Check, pay, save. Can you see how one user gets paid fifty times?
 
-```javascript
-// backend/routes/faucet.js
-const express = require('express');
-const { collection, query, where, getDocs, addDoc } = require('firebase/firestore');
-const { db } = require('../config/firebase');
+They send **fifty requests at the same moment**. All fifty run the check before any of them reaches the save. All fifty find nothing, and all fifty get paid. This is a **race condition**, and you won't see it by clicking a button, because you only click once.
 
-const router = express.Router();
-const COOLDOWN_HOURS = 24;
+It should remind you of [reentrancy](/learn/track-1/module-5/reentrancy-explained): money leaves before the record is updated. The cure is the same idea. Write it down first, in a single step that can't be split.
 
-router.post('/faucet', async (req, res) => {
-  const { recipientAddress } = req.body;
+---
 
-  if (!recipientAddress || !recipientAddress.startsWith('0x')) {
-    return res.status(400).json({ error: "Invalid recipient address" });
+### 3. The Safer Version
+
+Redis handles one command at a time, so it's good at counting. The `@upstash/ratelimit` library uses that:
+
+```typescript
+const perUser = new Ratelimit({
+  redis, prefix: "faucet:user", limiter: Ratelimit.fixedWindow(1, "1 d"),
+});
+const perIp = new Ratelimit({
+  redis, prefix: "faucet:ip", limiter: Ratelimit.fixedWindow(20, "1 d"),
+});
+
+app.post("/api/faucet", requireLogin, async (req, res) => {
+  const { address } = req.body;
+  if (!isAddress(address)) return res.status(400).json({ error: "Invalid address" });
+
+  const ip = await perIp.limit(req.ip);
+  if (!ip.success) return res.status(429).json({ error: "Too many requests" });
+
+  const user = await perUser.limit(req.session.userId);
+  if (!user.success) return res.status(429).json({ error: "Try again tomorrow" });
+
+  const budgetKey = `faucet:total:${new Date().toISOString().slice(0, 10)}`;
+  const paidToday = await redis.incr(budgetKey);
+  if (paidToday > MAX_PAYOUTS_PER_DAY) {
+    return res.status(503).json({ error: "The faucet is empty for today" });
   }
 
-  try {
-    // 1. Query Firestore to check if this address has requested gas recently
-    const faucetRef = collection(db, "faucet_requests");
-    const q = query(
-      faucetRef,
-      where("address", "==", recipientAddress.toLowerCase()),
-      where("timestamp", ">", Date.now() - COOLDOWN_HOURS * 60 * 60 * 1000)
-    );
-    
-    const querySnapshot = await getDocs(q);
-    if (!querySnapshot.empty) {
-      return res.status(429).json({ error: "Faucet limit reached. Try again in 24 hours." });
-    }
-
-    // 2. Perform Faucet Payout (Proxying to Polygon Amoy faucet API)
-    const payoutTx = await executePayout(recipientAddress);
-
-    // 3. Record transaction in Firestore to enforce cooldown
-    await addDoc(faucetRef, {
-      address: recipientAddress.toLowerCase(),
-      timestamp: Date.now(),
-      txHash: payoutTx.hash
-    });
-
-    return res.status(200).json({ success: true, txHash: payoutTx.hash });
-  } catch (error) {
-    return res.status(500).json({ error: "Faucet transaction failed" });
-  }
+  const txHash = await sendCoins(address);
+  res.json({ txHash });
 });
 ```
 
+- `limit()` counts and answers in one step. Of fifty requests arriving together, one gets `success: true`.
+- The IP limit is generous on purpose. Twenty students can share one connection.
+- `incr` adds one and returns the new total, so two requests can't both be number 500.
+
+What if `sendCoins` fails? This user has used up today's chance and received nothing. I accept that, because the opposite mistake, giving the chance back every time something fails, is exactly what an attacker would try to cause. Log those failures and help people by hand.
+
+One setting to check: if your server sits behind a hosting proxy, `req.ip` may be the proxy's address, and every visitor looks the same. Set Express's `trust proxy` option to match your host.
+
 ---
 
-### 2. The Smart Contract Revert Trap (EOA Only)
+### 4. The Payout That Failed for Some Users
 
-The second bug in Socio3 V2 caught me completely off guard: **faucets must never send native gas directly to a Smart Account contract.**
+Socio3's faucet also had a surprise that no limit would have caught. Some payouts failed, only for certain users, and the sender still paid gas for each failure.
 
-Look at the gas math:
-* Standard faucet transfers hardcode a low gas limit (around **25,000 gas**).
-* Sending native POL/ETH to an **EOA** (like MetaMask or Privy's embedded EOA) costs exactly **21,000 gas** and succeeds cleanly.
-* Sending to a **Smart Account** triggers its `receive()` / `fallback()` proxy delegation, burning **>25,000 gas**—causing the faucet drip to **revert out of gas** while the faucet still pays for the failed attempt.
+Sending coins to an ordinary wallet, an EOA, uses 21,000 gas. Our faucet allowed about 25,000, which seemed generous. But in V2, people who joined with Google or email had a [smart account](/learn/track-4/module-3/smart-accounts-explained), which is an account that is itself a contract. When a contract receives coins, its code may run, and that needed more than 25,000. The answer was in the receipt: `status: 0x0`, reverted. The coins went back to the sender, and only the gas was lost.
 
-```text
-Faucet ──(25k Gas Transfer)──▶ MetaMask EOA (21k gas) ──────────▶ Success!
-Faucet ──(25k Gas Transfer)──▶ Smart Account Contract (>25k gas) ──▶ Out of Gas (Revert)
+The fix was to always pay the user's EOA, and give them one button that moves the coins to the smart account. It's simple, and the gas for a payout is always the same. The other choice is to estimate the gas for each address and refuse anything above a ceiling:
+
+```typescript
+const gas = await client.estimateGas({ account: faucetAddress, to: address, value: AMOUNT });
+if (gas > 60_000n) throw new Error("This address costs too much to pay");
 ```
 
-**My fix:**
-Always route faucet payouts strictly to the user's **EOA signer address** (`privyUserAddress`), and verify on the backend with `provider.getCode(address) === "0x"` before sending. Once the EOA receives funds, the UI offers a one-click transfer into their Smart Account.
+Why the ceiling? Because the receiver's code decides how much gas it uses, and you pay the bill. Without a limit, a stranger can write a contract whose only purpose is to empty your wallet through fees.
+
+<MistakeCallout>
+  **Telling an EOA from a contract by its code.** The usual check is "does this address have code?" It's useful, but not final. A contract account may not be deployed yet, so it looks empty today. And on newer Ethereum rules, an ordinary wallet can point to contract code, so it no longer looks empty. Estimating with a ceiling works in all of these cases.
+</MistakeCallout>
 
 ---
+
+### 5. Why Not Do This in the Contract?
+
+A contract can enforce "one per address per day" with a mapping. But it never sees an IP address or a Google login, so it can only count the one thing that is free to fake.
+
+Use both, for different jobs. The server decides **who** gets paid. If the money is worth protecting, a contract holds it and enforces **how much** can leave in a day, even when the server has been hacked. And the faucet's wallet should hold only a few days of coins, because it is a key on a server.
 
 <RealityCheck>
-  Web3 rate limiting requires off-chain state. A blockchain has no concept of time-based IP rate limits, and checking cooldowns in Solidity costs gas. Always use a hybrid backend (like Firestore or Redis) to rate limit requests before they touch the blockchain.
+  Every limit also stops someone innocent. If nobody ever complains, yours may be too loose. If real users complain every day, it's too tight. Write down how often each limit is hit and look at it weekly, because the right number is never your first guess.
 </RealityCheck>
 
----
-
-<LessonChallenge>
-  If a malicious user attempts to bypass your Firestore rate limiter by generating 10,000 new random EOA addresses, how would you protect your faucet? Hint: Think about OAuth verification (like Privy social logins) or Gitcoin Passport scores.
+<LessonChallenge id="rate-limiting-free-uploads">
+  Your app gives each new user five free image uploads, and you pay for the storage. Choose what to count by, and write your three limits: for each person, for each IP, and in total. Then play the attacker. How would you get a thousand uploads, what would it cost you in effort, and does the daily total still hold?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Build an Atomic Redis Rate-Limited EOA Faucet With AI"
-  prompt="Refactor `/api/faucet` using `@upstash/ratelimit` + `@upstash/redis` (atomic sliding window keyed by both authenticated user ID and IP) instead of a non-atomic read-then-write check. Before sending native tokens, validate the address with `isAddress()`, verify `await client.getBytecode({ address }) === undefined` (EOA-only), and cap daily treasury spend."
+  title="Attack Your Own Free Offer"
+  prompt="Here is an endpoint that gives something away: [paste it]. First act as an attacker and list the cheapest ways to take more than your share: many wallets, many accounts, many requests at the same moment, changing IP addresses, and making the payout fail on purpose. Then fix the code with a limit per account, a limit per IP and a total for the day. Counting must happen in one atomic step before anything is paid. Write a script that sends 50 requests at once on a testnet and prints how many were paid."
   watchFor={[
-    "A separate `getDocs()` check followed by `addDoc()` has a race condition—parallel bot requests can both pass the check before either writes. Use atomic Redis rate limiting (`Ratelimit.slidingWindow`).",
-    "Address-only cooldowns don't stop Sybil bots that generate 10,000 fresh wallets; bind limits to authenticated OAuth/Privy user ID + IP + daily global treasury cap."
+    "Any code that checks, then pays, then saves can be raced. Counting comes first.",
+    "Limiting only by wallet address is the same as no limit.",
+    "Check what happens when Redis is down. For a faucet, refusing everyone is the right answer."
   ]}
   deployChecks={[
-    "Fire 5 concurrent `POST /api/faucet` requests in a local script and confirm only 1 succeeds while 4 return HTTP 429.",
-    "Pass a deployed Smart Account contract address to `/api/faucet` and confirm the EOA check rejects it with HTTP 400 before wasting gas."
+    "Send 50 requests at the same time as one user and confirm exactly one payout.",
+    "Set the daily total to 3 and confirm that the fourth user is refused.",
+    "Confirm that the faucet wallet holds only what you could afford to lose."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-3/module-4/rate-limiting-and-abuse"
-  title="Module 4 Mastery Check: Production Infrastructure"
+  quizId="track-3/module-4"
+  title="Module Mastery Check: Production Infrastructure"
   scope="module"
   trackSlug="track-3"
   moduleSlug="module-4"
   lessonSlug="rate-limiting-and-abuse"
   questions={[
     {
-      question: "Why did sending native POL from a standard 25,000-gas faucet transfer fail when the recipient was a Smart Account contract?",
+      question: "Why is 'one payout per wallet address' a weak limit?",
       options: [
-        "Smart Accounts cannot hold native POL",
-        "Calling a contract's `receive()` / `fallback()` proxy logic costs more than 25,000 gas, causing silent out-of-gas reverts, whereas an EOA costs exactly 21,000 gas",
-        "ERC-4337 blocks incoming transfers"
+        "Addresses change every day",
+        "Anyone can create thousands of addresses for free",
+        "Wallet addresses are private"
       ],
       correctIndex: 1,
-      explanation: "Faucet transfers budget ~21k–25k gas for plain EOAs; Smart Account proxy execution exceeds that cap and reverts.",
-      topic: "EOA vs Smart Account Payouts"
-    },
-    {
-      question: "Why is rate-limiting ONLY by `recipientAddress` ineffective against a determined Sybil attacker?",
-      options: [
-        "Addresses expire every hour",
-        "Generating thousands of brand-new EOA keypairs is free—you must anchor limits to verified identity (Privy/OAuth user ID), IP, and a global spend cap",
-        "Firestore cannot index wallet addresses"
-      ],
-      correctIndex: 1,
-      explanation: "Wallets are virtually free to generate; Sybil defense requires anchoring cooldowns to harder-to-forge identities and global budgets.",
+      explanation: "One person with many addresses is a Sybil attack. Count something that costs effort to fake.",
       topic: "Sybil & Rate-Limiting"
     },
     {
-      question: "When prompting Cursor, Claude Code, Antigravity, or Kiro to build a faucet rate limiter, why should you prefer `@upstash/ratelimit` over a manual `SELECT` then `INSERT`?",
+      question: "The code checks the last request, pays, then saves the request. One user sends 50 requests at once. What happens?",
       options: [
-        "Atomic Redis scripts eliminate race conditions when bots fire concurrent parallel requests",
-        "Redis makes Solidity compile faster",
-        "Firestore does not work with Express"
+        "The first is paid and 49 are refused",
+        "The server refuses all 50",
+        "Many of them can be paid, because they all check before any is saved"
+      ],
+      correctIndex: 2,
+      explanation: "That is a race condition. Count in one atomic step before paying.",
+      topic: "Sybil & Rate-Limiting"
+    },
+    {
+      question: "You can't be sure your limits will stop every attacker. Which one caps your loss anyway?",
+      options: [
+        "A total for the whole day",
+        "A longer wait for each address",
+        "A captcha"
       ],
       correctIndex: 0,
-      explanation: "Non-atomic check-then-write queries race under concurrent bot bursts; Redis-backed sliding windows enforce limits atomically.",
-      topic: "Prompting & AI Setup"
+      explanation: "Even if every other check fails, the attacker can take only today's budget.",
+      topic: "Sybil & Rate-Limiting"
+    },
+    {
+      question: "Where must the rule 'only registered students vote' finally be enforced?",
+      options: [
+        "In the contract, for example by checking a note signed by the server",
+        "In the React app, by hiding the button",
+        "On the server only"
+      ],
+      correctIndex: 0,
+      explanation: "The contract can be called directly, so a rule it doesn't check can be skipped.",
+      topic: "Backend Responsibilities"
+    },
+    {
+      question: "What is the best test of what your backend is trusted with?",
+      options: [
+        "Counting its endpoints",
+        "Asking what an attacker who controls it could do to your users",
+        "Checking that it uses HTTPS"
+      ],
+      correctIndex: 1,
+      explanation: "If the answer includes taking what users own, the design gives the server too much power.",
+      topic: "Backend Responsibilities"
     }
   ]}
 />
