@@ -1,11 +1,11 @@
 ---
-title: "Actor modeling — who does what in a blockchain system"
-description: "How to map every human, contract, and service in a system to their exact role, trust level, and permission set — before writing a single line of Solidity."
+title: "Actor modeling — who does what"
+description: "Permissions, trust models, and multi-signature bounds."
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
 module: 1
-moduleName: "System Design Thinking"
+moduleName: "Architecture Thinking"
 lesson: 1
 difficulty: "advanced"
 estimatedMinutes: 13
@@ -17,216 +17,185 @@ realProjectSource: "ChainCure"
 heroProjectContribution: "The 5-actor model you define here is exactly the actor map ProofChain uses. Every contract function you write in later lessons maps to one of these actors."
 ---
 
-# Actor Modeling — Who Does What
+# Actor Modeling: Who Does What
 
 <LessonImage
   src="/images/track-3/actor_modeling.png"
   alt="ChainCure Actor Modeling & Trust Levels Map"
-  caption="The ChainCure actor model maps each role (Manufacturer, Regulator, Distributor, Pharmacy, Patient) to a distinct trust level and allowed smart contract action."
+  caption="The ChainCure actor map. Each role (manufacturer, regulator, distributor, pharmacy, patient) has its own trust level and its own short list of allowed actions."
 />
 
-Before I wrote a single line of Solidity for **ChainCure** — a pharmaceutical supply chain system where counterfeit tablets kill people — I stopped myself from opening the IDE and answered one question first:
+**ChainCure** is a supply chain system for medicine. If a fake tablet gets through, somebody can die. So before anyone opens an editor, one question needs an answer:
 
 *Who is actually allowed to do what?*
 
-Not in a hand-wavy "the admin manages things" way. Precisely, cryptographically, down to the exact function selector.
+"The admin manages things" is not an answer. You want every role, every action, and what happens if that role's key is stolen.
 
-That exercise is **actor modeling**, and it is the first thing I write down before scaffolding any system.
+That exercise is called **actor modeling**. In [Track 1](/learn/track-1/module-2/role-based-access-control) you learned how to give out roles. Here you decide which roles should exist at all. AI can write the first part for you in seconds. It cannot know the second part, because it has never met your users.
 
 ---
 
 ### 1. What Is an Actor?
 
-An actor is not a person—it is a **role with a trust level and a boundary of allowed actions**. One human (say, Esha at a clinic or Tejas at a warehouse) can even wear two different hats at different times, so I never model humans; I model roles.
+An actor is not a person. It is a role, how far you trust it, and the things it may do:
 
 ```text
-Actor = Role + Trust Level + Allowed Actions
+Actor = Role + Trust level + Allowed actions
 ```
 
-In Web2 backends, I enforced this with JWT claims and Postgres row-level security. On-chain, every rule becomes `msg.sender` checks, `modifier` guards, and `AccessControl` registries—publicly verifiable and impossible to quietly patch with an `UPDATE` query.
+Why not just list the people? Because people change hats. Tejas may run a warehouse in the morning and buy stock for a pharmacy in the afternoon. Model "Tejas" and you end up giving one account every power he ever needs. Model the roles and each key stays small.
+
+Actors are not always human, either. A backend server that sends transactions is an actor. So is a script that runs every night. They hold keys, so they can be robbed.
 
 ---
 
-### 2. The ChainCure 5-Actor Model
+### 2. The ChainCure Actor Map
 
-When I architected ChainCure to track batches from factory to patient, I mapped all five actors on a whiteboard before writing a single contract:
+Here is the map. My own testnet version has a manufacturer, a distributor, a pharmacy and an admin. I've added a regulator here, because a real medicine system needs somebody who can recall a bad batch. The last column is the one people skip, and it is the one that matters most:
 
-```text
-┌─────────────────────────────────────────────────────────────────┐
-│                    CHAINCURE ACTOR MAP                          │
-├───────────────┬──────────────┬─────────────────────────────────┤
-│ Actor         │ Trust Level  │ Permitted Actions               │
-├───────────────┼──────────────┼─────────────────────────────────┤
-│ Manufacturer  │ Highest      │ registerDrug()                  │
-│               │              │ mintBatchNFT()                  │
-│               │              │ assignToDistributor()           │
-├───────────────┼──────────────┼─────────────────────────────────┤
-│ Distributor   │ High         │ acceptShipment()                │
-│               │              │ transferToPharmacy()            │
-├───────────────┼──────────────┼─────────────────────────────────┤
-│ Pharmacy      │ Medium       │ receiveFromDistributor()        │
-│               │              │ dispenseToProcurement()         │
-├───────────────┼──────────────┼─────────────────────────────────┤
-│ Regulator     │ Read + Flag  │ verifyDrugHistory()             │
-│               │              │ flagCounterfeit()               │
-├───────────────┼──────────────┼─────────────────────────────────┤
-│ Patient / QR  │ Lowest       │ verifyAuthenticity() (public)   │
-└───────────────┴──────────────┴─────────────────────────────────┘
-```
+| Actor | Trust | May do | If this key is stolen |
+| :--- | :--- | :--- | :--- |
+| Manufacturer | High | Register a batch, hand it to a distributor | Fake batches look real |
+| Distributor | Medium | Accept a shipment, pass it to a pharmacy | Its own shipments go missing |
+| Pharmacy | Medium | Receive and dispense | Its own stock is wrong |
+| Regulator | High | Add pharmacies, recall a batch | Real medicine is blocked everywhere |
+| Patient | None needed | Check a batch | Nothing. There is no key |
 
-Look at the **Patient** row: one read-only action, zero write permissions. When Radhika scans the QR code on a medicine box, her phone triggers a gasless `verifyAuthenticity()` read—she never sees a wallet or knows a blockchain is involved.
+Look at the patient. When Radhika scans the QR code on a box, her phone makes a free read. She needs no wallet, and she may never know a blockchain was involved. The best permission you can give someone is often none.
 
 ---
 
-### 3. Trust Levels → Solidity Patterns
+### 3. From the Map to Solidity
 
-Once I had the table, each trust tier mapped cleanly to a Solidity pattern:
-
-**Highest trust (Manufacturer):** Locked in during deployment so nobody can hijack ownership later. I use a constructor-assigned `MANUFACTURER_ROLE` (or `Ownable` if single-issuer).
+Once the table is full, each row turns into one of three patterns you already know.
 
 ```solidity
-// Manufacturer is set once, in the constructor
-constructor(address _manufacturer) {
-    _grantRole(MANUFACTURER_ROLE, _manufacturer);
+// A known role: only a registered manufacturer
+function registerBatch(bytes32 batchId) external onlyRole(MANUFACTURER_ROLE) {
+    require(batches[batchId].holder == address(0), "Already registered");
+    batches[batchId].holder = msg.sender;
 }
 
-function registerDrug(bytes32 serialHash) external onlyRole(MANUFACTURER_ROLE) {
-    // Only a wallet with MANUFACTURER_ROLE can call this
-}
-```
-
-**Dynamic trust (Pharmacy):** Pharmacies onboard and churn over time, so I manage them dynamically through OpenZeppelin's `AccessControl` gated by a `REGULATOR_ROLE`.
-
-```solidity
-// Regulator can add/remove pharmacies dynamically
-function grantPharmacyRole(address pharmacy) external onlyRole(REGULATOR_ROLE) {
+// A role that changes over time: the regulator adds pharmacies
+function addPharmacy(address pharmacy) external onlyRole(REGULATOR_ROLE) {
     _grantRole(PHARMACY_ROLE, pharmacy);
 }
-```
 
-**Lowest trust (Public):** Zero role checks. Anyone can verify a batch via a gasless `view` call.
-
-```solidity
-// Anyone, any wallet, any device, any QR scanner
-function verifyAuthenticity(bytes32 serialHash) external view returns (bool) {
-    return drugsOnChain[serialHash].isVerified;
+// No role: anyone can check, for free
+function isRecalled(bytes32 batchId) external view returns (bool) {
+    return batches[batchId].recalled;
 }
 ```
 
 ---
 
-### 4. Multi-Signature Bounds
+### 4. When One Key Is Not Enough
 
-Some actions are too destructive to trust to a single private key.
+Go back to the last column. A stolen pharmacy key spoils one pharmacy's records. A stolen regulator key can recall every real batch in the country. Should one laptop have that power?
 
-In ChainCure, **flagging a batch as counterfeit** triggers a supply-chain halt and recall. If one regulator's laptop gets phished, an attacker could freeze every legitimate shipment on the network.
-
-So I put irreversible or high-blast-radius actions behind **multi-signature bounds**:
-
-```text
-Flag as Counterfeit requires:
-  2 of 3 Regulator wallets to sign
-  OR
-  1 Regulator + 1 Manufacturer signature
-```
-
-Off-chain signatures are collected from Manas and Sakshi, then verified on-chain via `ECDSA.recover()` before any state mutates:
+It shouldn't. So let's say a recall needs **two of the three regulators** to agree. This is called a **multi-signature** rule, or multisig: several keys, and no single one is enough. This is the simplest version to read:
 
 ```solidity
-function flagCounterfeit(
-    bytes32 serialHash,
-    bytes calldata sig1,
-    bytes calldata sig2
-) external {
-    // Verify both signatures come from registered REGULATOR_ROLE addresses
-    address signer1 = ECDSA.recover(_hashFlag(serialHash), sig1);
-    address signer2 = ECDSA.recover(_hashFlag(serialHash), sig2);
+function approveRecall(bytes32 batchId) external onlyRole(REGULATOR_ROLE) {
+    require(batches[batchId].holder != address(0), "Unknown batch");
+    require(!approvedBy[batchId][msg.sender], "You already approved");
 
-    require(hasRole(REGULATOR_ROLE, signer1), "Invalid signer 1");
-    require(hasRole(REGULATOR_ROLE, signer2), "Invalid signer 2");
-    require(signer1 != signer2, "Same signer");
+    approvedBy[batchId][msg.sender] = true;
+    approvals[batchId] += 1;
 
-    drugs[serialHash].flaggedCounterfeit = true;
+    if (approvals[batchId] >= 2) {
+        batches[batchId].recalled = true;
+    }
 }
 ```
 
----
+The second `require` does the quiet, important work. Without it, one regulator could approve twice and the rule would mean nothing.
 
-### 5. My 5-Step Actor Modeling Checklist
-
-Before I let an AI coding agent generate a single contract file, I run this checklist:
-
-1. **List every human and service touching the product.** Think concretely—warehouse manager, hospital buyer, regulator, backend relayer.
-2. **Cluster them by trust.** Who writes? Who reads? Who can pause or flag?
-3. **Map each cluster to a Solidity pattern.** Constructor-locked role, dynamic `AccessControl`, or public `view`.
-4. **Mark multi-party thresholds.** If one stolen key can ruin users, require 2-of-3 or Gnosis Safe / ECDSA threshold sign-off.
-5. **Freeze the actor table before generating code.** If I can't fill out that 3-column table, my architecture isn't ready yet.
+So why not protect everything this way? Because it is slow. Two people must be awake, reachable and in agreement. Use it where the damage is large or can't be undone, and leave daily work on one key.
 
 ---
+
+### 5. Find the Mistake in the AI's Version
+
+The map says a distributor may pass a shipment to a pharmacy. Suppose your AI tool gives you this. The role is there and it compiles. What can go wrong?
+
+```solidity
+function transferToPharmacy(bytes32 batchId, address pharmacy)
+    external
+    onlyRole(DISTRIBUTOR_ROLE)
+{
+    batches[batchId].holder = pharmacy;
+}
+```
+
+**Any distributor can move any other distributor's medicine.** The role proves that the caller is *a* distributor. It doesn't prove that they hold *this* batch. The function needs one more line: `require(batches[batchId].holder == msg.sender, "Not your batch");`
+
+The receiver is never checked either. A typing mistake would send the batch to a stranger, so it also needs `require(hasRole(PHARMACY_ROLE, pharmacy), "Not a pharmacy");`
+
+Look for this one first in AI-written access control: **a role tells you what kind of actor is calling, not which one.**
 
 <RealityCheck>
-  The most common smart contract architecture mistake I see is "admin does everything." One owner address with full control is a single point of failure — and a single point of compromise. Actor modeling forces you to distribute trust before you code it in.
+  The most common design mistake I see is "admin does everything". It is quick to write, and it means one stolen key ends your project. If you can't fill in the actor table, you aren't ready to generate the contract.
 </RealityCheck>
 
----
-
-<LessonChallenge>
-  Map the actors for a decentralized voting system. Who registers candidates? Who casts votes? Who tallies results? Who can pause the election? For each actor, specify: (1) their trust level, (2) which Solidity access pattern applies, and (3) whether any action requires multi-party sign-off.
+<LessonChallenge id="actor-modeling-voting-map">
+  Draw the actor table for a student election: who registers candidates, who votes, who can pause it, who reads the result? Fill in the "if this key is stolen" column for each. Then pick the one action that should need more than one key, and say what that would cost you on election day.
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Generate an Actor-Scoped AccessControl Spec With AI"
-  prompt="Before writing Solidity for [describe system], output a 3-column Actor Map (Actor, Trust Level, Permitted Functions) and flag any irreversible or halt-level action that needs 2-of-N ECDSA or multi-sig approval. Then scaffold an OpenZeppelin AccessControl contract enforcing those exact role boundaries plus Foundry negative tests proving unauthorized actors revert."
+  title="Get the Actor Table Before the Contract"
+  prompt="I am designing [describe the system]. Do not write Solidity yet. First give me a table with these columns: actor, trust level, allowed actions, and what an attacker can do with that actor's key. Include servers and scripts that hold keys. Mark any action that is hard to undo and say whether it should need more than one key. Ask me about anything you had to guess. After I approve the table, write an OpenZeppelin AccessControl contract that matches it, with a Foundry test for every actor trying an action that is not theirs."
   watchFor={[
-    "Agents love slapping `onlyOwner` onto every admin function—force separate roles (`MANUFACTURER_ROLE`, `REGULATOR_ROLE`) and multi-sig thresholds for recalls or pauses.",
-    "Check that multi-signature verification includes `signer1 != signer2` and an incrementing nonce or domain separator so signatures cannot be replayed."
+    "If the AI writes onlyOwner on everything, it skipped the table. Send it back.",
+    "For every function with a role, ask whether the caller must also own the specific item they are changing.",
+    "Check that one person cannot approve the same action twice."
   ]}
   deployChecks={[
-    "Run `forge test --match-test testUnauthorized` to confirm every restricted function reverts for wrong actors.",
-    "Verify `DEFAULT_ADMIN_ROLE` is transferred to a multi-sig wallet, never left on a single developer EOA."
+    "Run the tests where the wrong actor calls each protected function. Every one must revert.",
+    "Check who holds DEFAULT_ADMIN_ROLE after deployment. It should not be one developer's everyday wallet."
   ]}
 />
 
 <LessonQuiz
   quizId="track-3/module-1/actor-modeling"
-  title="Chapter Check: Actor Modeling & Trust Tiers"
+  title="Chapter Check: Actor Modeling"
   scope="chapter"
   trackSlug="track-3"
   moduleSlug="module-1"
   lessonSlug="actor-modeling"
   questions={[
     {
-      question: "In ChainCure, why did I model actors as roles with trust levels instead of checking individual human user accounts?",
+      question: "Tejas works in a warehouse and also buys for a pharmacy. How should your model describe him?",
       options: [
-        "Solidity does not support storing user names",
-        "One person can hold different permissions in different contexts, and contracts enforce permissions cryptographically per role",
-        "Roles make view functions cost zero ETH"
+        "As one actor called Tejas, with every permission he needs",
+        "As two separate roles, so each key can only do its own job",
+        "As the owner, because he does the most work"
       ],
       correctIndex: 1,
-      explanation: "Modeling roles + trust levels maps cleanly to AccessControl and prevents accidental over-privileging of a single wallet.",
+      explanation: "You model roles, not people. Separate roles keep the damage small if one key is stolen.",
       topic: "Actor Modeling"
     },
     {
-      question: "Why should a critical action like `flagCounterfeit()` require 2-of-3 Regulator signatures instead of a single `onlyRole(REGULATOR_ROLE)` check?",
+      question: "A function has onlyRole(DISTRIBUTOR_ROLE) and nothing else. What does that line prove?",
       options: [
-        "To increase gas fees so attackers run out of ETH",
-        "So a single compromised regulator key cannot unilaterally halt the entire supply chain",
-        "Because OpenZeppelin AccessControl only supports two users"
+        "That the caller is the distributor holding this batch",
+        "That the batch exists",
+        "Only that the caller is one of the distributors"
       ],
-      correctIndex: 1,
-      explanation: "Threshold multi-sig eliminates the single point of failure on irreversible or system-halting actions.",
-      topic: "Multi-Signature Bounds"
+      correctIndex: 2,
+      explanation: "A role says what kind of actor is calling. You still need a check that this caller holds this item.",
+      topic: "Actor Modeling"
     },
     {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to scaffold permissions for a new protocol, what should you demand BEFORE it writes Solidity?",
+      question: "Which action most deserves a rule that two keys must agree?",
       options: [
-        "A concrete Actor Map listing roles, trust tiers, allowed functions, and which actions need multi-sig",
-        "A single `onlyOwner` modifier on every function to keep it simple",
-        "Deploying straight to mainnet to test roles live"
+        "Recalling a batch, because it stops real medicine for everyone",
+        "Checking a batch, because patients do it often",
+        "Receiving a shipment, because it happens every day"
       ],
       correctIndex: 0,
-      explanation: "Freezing the Actor Map first stops your AI agent from defaulting to a dangerous god-mode admin wallet.",
-      topic: "Prompting & AI Setup"
+      explanation: "Needing two keys is slow, so save it for actions with large damage or no easy way back.",
+      topic: "Multi-Signature Bounds"
     }
   ]}
 />

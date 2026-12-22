@@ -1,11 +1,11 @@
 ---
-title: "What goes on-chain vs off-chain — the gas optimization boundary"
-description: "The exact decision framework for determining which data belongs on the blockchain and which belongs in IPFS, databases, or caches — with real gas cost numbers."
+title: "What goes on-chain vs off-chain"
+description: "Proofs vs data. Gas optimization boundaries."
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
 module: 1
-moduleName: "System Design Thinking"
+moduleName: "Architecture Thinking"
 lesson: 3
 difficulty: "advanced"
 estimatedMinutes: 14
@@ -22,232 +22,230 @@ heroProjectContribution: "The on-chain/off-chain split you define here directly 
 <LessonImage
   src="/images/track-3/onchain_boundaries.png"
   alt="On-Chain vs Off-Chain Data Decision Boundary"
-  caption="The gas optimization boundary defines a strict split: on-chain for trust-critical signatures and fingerprint hashes, off-chain for large documents and user-facing cache details."
+  caption="One question sends each piece of data left or right: do people who don't trust each other need to agree on it?"
 />
 
-When I architected **ProofChain**, I realized there is exactly one question that draws the line between on-chain and off-chain state:
+In the last lesson you drew the line between what users can check and what they have to believe. Now comes the practical part. You have a list of fields and a blank contract. Which fields go in?
+
+When I designed **ProofChain**, one question settled most of them:
 
 **Does this data need to be verified by people who don't trust each other?**
 
-If yes: on-chain (and only the smallest cryptographic proof).  
-If no: off-chain.
-
-Everything else—gas cost, latency, queryability—flows from that single constraint.
+If yes, the smallest useful proof of it goes on-chain. If no, it stays off.
 
 ---
 
-### 1. Why the Boundary Exists
+### 1. Put a Number on It First
 
-On-chain storage is the most expensive general-purpose storage ever built. Here are real numbers I benchmarked against Ethereum mainnet:
+You know that saving a new 32-byte slot costs a little over 20,000 gas. Let's see what that does to real data:
 
-```text
-SSTORE opcode (writing 32 bytes to a new slot): 20,000 gas
-At 30 gwei base fee:                            20,000 × 30 gwei = 600,000 gwei = $0.0018
+| Data | New slots | Gas, roughly |
+| :--- | :--- | :--- |
+| One 32-byte hash | 1 | 22,000 |
+| 1 KB of text | 32 | 700,000 |
+| A 50 MB PDF | 1.6 million | 36 billion |
 
-Storing 1 KB of data:                           ~32 slots × 20,000 gas = 640,000 gas
-At 30 gwei:                                     = ~$1.15
+The hash costs about the same as sending a friend some ETH. The kilobyte costs as much as thirty of those. And the PDF doesn't fit at all, because no single transaction may use more than a small part of one block.
 
-Storing a 50 MB PDF:                            = ~$47,000
-```
-
-Postgres stores that PDF reference for fractions of a cent. IPFS holds the bytes for content-addressed retrieval. A blockchain isn't competing on storage price—it sells **consensus without a trusted middleman**, and I refuse to waste that premium on display metadata.
+So cost says "as little as possible". It doesn't say *which* little. For that you need the next three questions.
 
 ---
 
-### 2. My 3-Question Decision Framework
+### 2. Three Questions for Every Field
 
-Every field in my system design docs goes through this filter:
+1. **Would changing this be fraud?** Changing who owns a proof is fraud. Changing a typo in a description isn't.
+2. **Do people with opposite interests need to agree on it?** A buyer and a seller must agree on the price. Nobody argues about a profile photo.
+3. **Must a stranger be able to check it without trusting you?**
 
-```text
-For each piece of data, ask:
+One "yes" is enough to put a proof of that field on-chain. Three times "no" means a normal database is simply better.
 
-1. Does altering this data constitute fraud?
-   └─ Yes → needs blockchain immutability
-   └─ No  → database or IPFS is fine
-
-2. Do multiple parties with conflicting interests need to agree on its state?
-   └─ Yes → needs blockchain consensus
-   └─ No  → centralized storage is fine
-
-3. Does it need to be verified without trusting the party presenting it?
-   └─ Yes → needs blockchain or cryptographic proof
-   └─ No  → standard API response is fine
-
-If ANY answer is Yes → ON-CHAIN (but store only the minimum necessary)
-If ALL answers are No → OFF-CHAIN
-```
+Then ask one more, and treat it as a veto: **is this private?** Everything on-chain is public, for good. Hashing doesn't save you here. There are only so many phone numbers, so anyone can hash them all and find the one that matches yours. Names, emails, phone numbers and medical data stay off-chain, hashed or not.
 
 ---
 
-### 3. ProofChain: Walking Every Field
+### 3. ProofChain, Field by Field
 
-When Sakshi uploads a legal PDF to ProofChain and wants to prove it existed unmodified at a specific block time under her wallet, here is how I split every single field:
+Sakshi uploads a legal PDF. Here is where each piece went, and why:
 
-```text
-┌────────────────────────┬──────────────┬───────────────────────────────────┐
-│ Data Field             │ Decision     │ Reason                            │
-├────────────────────────┼──────────────┼───────────────────────────────────┤
-│ SHA-256 hash of file   │ ON-CHAIN ✅  │ Fraud if altered. Core proof.     │
-│ Owner wallet address   │ ON-CHAIN ✅  │ Ownership dispute = fraud.        │
-│ Timestamp (block time) │ ON-CHAIN ✅  │ Existence at time = core claim.   │
-├────────────────────────┼──────────────┼───────────────────────────────────┤
-│ Filename               │ OFF-CHAIN ❌ │ No consensus needed.              │
-│ File size              │ OFF-CHAIN ❌ │ Informational only.               │
-│ IPFS CID               │ OFF-CHAIN ❌ │ Redundant with hash. Mutable ptr. │
-│ User display name      │ OFF-CHAIN ❌ │ Not a trust primitive.            │
-│ Upload description     │ OFF-CHAIN ❌ │ Subjective. No consensus needed.  │
-└────────────────────────┴──────────────┴───────────────────────────────────┘
-```
+| Field | Where | Reason |
+| :--- | :--- | :--- |
+| SHA-256 hash of the file | On-chain | This is the proof |
+| Owner's address | On-chain | Changing it would be fraud |
+| Time of registration | On-chain | "It existed by this date" is the claim |
+| Filename, description | Database | Nobody needs to agree on it |
+| File size | Database | Anyone with the file can see it |
+| IPFS CID | Database | It helps find the file. It isn't the proof |
+| Display name | Database | Personal, and it changes |
 
-The ProofChain contract stores just 3 fields per proof:
+And the contract that comes out of that table:
 
 ```solidity
 struct Proof {
-    bytes32 fileHash;    // 32 bytes — the SHA-256 hash
-    address owner;       // 20 bytes — who registered it
-    uint32 timestamp;    // 4 bytes  — when it was registered (block.timestamp)
+    address owner;     // 20 bytes
+    uint32 timestamp;  //  4 bytes, enough until the year 2106
 }
-// Total per proof: 56 bytes → fits in 2 storage slots
-// Gas cost to register: ~42,000 gas (~$0.003 at 30 gwei)
+
+mapping(bytes32 => Proof) private proofs;
+
+event ProofRegistered(bytes32 indexed fileHash, address indexed owner);
+
+function registerProof(bytes32 fileHash) external {
+    require(proofs[fileHash].owner == address(0), "Already registered");
+    proofs[fileHash] = Proof(msg.sender, uint32(block.timestamp));
+    emit ProofRegistered(fileHash, msg.sender);
+}
+
+function getProof(bytes32 fileHash) external view returns (address, uint32) {
+    Proof memory p = proofs[fileHash];
+    return (p.owner, p.timestamp);
+}
 ```
 
-Everything else—filename, IPFS link, description, Sakshi's display name—stays in Firebase. The frontend queries Firebase to render the UI and hits the contract to verify mathematical integrity.
+Where is the hash stored? It is the **key** of the mapping, so it doesn't need a place in the struct as well. My earlier layout kept a copy of it inside, which used two slots for each proof. Without the copy, the owner and time share one slot, using the [packing from Track 1](/learn/track-1/module-4/optimizing-smart-contract-storage). The cheapest field is the one you notice you already have.
 
 ---
 
-### 4. The Mistake: Storing the IPFS CID On-Chain
+### 4. The Mistake: Storing the IPFS CID
 
 <MistakeCallout>
-  When I first designed ProofChain, I stored the IPFS CID on-chain alongside the hash. My reasoning: "the CID proves where the file is." This was wrong for two reasons. First, the CID is derivable from the hash — it's redundant data. Second, IPFS CIDs can be unpinned and disappear. Storing a pointer to potentially-missing data on a permanent ledger creates false confidence. The hash is the proof. The CID is a convenience link. One belongs on-chain. One belongs in Firebase.
+  In my first ProofChain design I stored the CID on-chain beside the hash. "It proves where the file is," I told myself. It doesn't. A CID says what the file is, not that anybody still keeps a copy. If nobody pins the file, the CID stays on the chain forever and points to nothing. I was paying for a string in every proof and getting false confidence in return.
 </MistakeCallout>
 
+Does that mean a CID never belongs on-chain? No. An NFT contract often points to its image that way, and you will see **Socio3** do it with posts in the next module. There the CID *is* the thing being recorded. In ProofChain we already had a fingerprint, so a second one added cost and no extra proof.
+
+One detail AI tools get wrong: a CID is usually **not** the same value as the file's SHA-256 hash, because IPFS often splits a file into pieces before hashing. Don't compare one with the other.
+
 ---
 
-### 5. The Gas Packing Rule
+### 5. The Middle Option: Events
 
-Once a field earns a spot on-chain, I pack it tightly into 32-byte EVM storage slots. Loose ordering burns free money.
+There is a third place between "in storage" and "in my database". Event data is written to the chain, anyone can check it, and it is far cheaper than storage. What's the catch? **Contracts can't read events.**
 
-**Wasteful layout:**
+So ask who needs the value. If `registerProof` must look at it later, as it does with `owner`, use storage. If only people and indexers need it, an event may be enough.
+
+---
+
+### 6. Can the Owner Delete It?
+
+Ask this one before you deploy anything that holds people's posts, photos or names.
+
+**Socio3**, my social app, put every post in a contract: the author, the time, and a CID that points to the photo. Many of my teachers asked the same thing about it: if someone can't delete their own post, what is the use of a social media app? The contract had no delete function, and a deployed contract like that can't be edited to add one.
+
+But suppose it did have one. What would "delete" really remove?
+
+| Where | What "delete" can do |
+| :--- | :--- |
+| The app's screen | Stop showing the post. Easy |
+| Contract storage | Mark it as deleted, or clear the slot. Old transactions and events stay readable |
+| IPFS | Stop pinning the file. Anyone else who pinned it still has it |
+| Your database | Really delete it |
+
+So on-chain you can *hide*, and you can never *erase*. That isn't always wrong. A proof of ownership should be impossible to erase. A photo from a party shouldn't be.
+
+Decide three things while the contract is still a blank file: who can remove something, who can undo that, and what the button should honestly say. If people must be able to erase it, the content belongs in a place you can erase.
+
+---
+
+### 7. Find the Mistake in the AI's Version
+
+You ask for a document registry, and this struct comes back:
 
 ```solidity
-struct BadProof {
-    bytes32 fileHash;  // Slot 0: full (32 bytes)
-    uint256 timestamp; // Slot 1: full (32 bytes) — wasteful, timestamp never needs 32 bytes
-    address owner;     // Slot 2: only 20 bytes used — 12 bytes wasted
+struct Document {
+    bytes32 fileHash;
+    string fileName;
+    string ownerEmail;
+    uint256 timestamp;
+    address owner;
 }
-// 3 slots = 3 × 20,000 gas = 60,000 gas per write
 ```
 
-**Packed layout:**
-
-```solidity
-struct GoodProof {
-    bytes32 fileHash;  // Slot 0: full (32 bytes)
-    address owner;     // Slot 1: 20 bytes
-    uint32 timestamp;  // Slot 1: +4 bytes → still fits in same slot
-    // uint32 max value = 4,294,967,295 = year 2106. Fine for timestamps.
-}
-// 2 slots = 2 × 20,000 gas = 40,000 gas per write
-// Saves 33% on storage cost — for free.
-```
-
-The rule I follow: **order struct fields so `address` (20 bytes) + small `uint`s / `bool`s pack together into single 32-byte slots.**
-
----
-
-### 6. Choosing the Right Off-Chain Store
-
-"Off-chain" isn't one bucket. Here is how I route each off-chain field:
-
-```text
-┌─────────────────┬──────────────────────────────────────────────────┐
-│ Storage         │ Use When                                         │
-├─────────────────┼──────────────────────────────────────────────────┤
-│ IPFS / Arweave  │ File content. Large blobs. Permanent references. │
-│                 │ Immutable by design. Content-addressed.          │
-├─────────────────┼──────────────────────────────────────────────────┤
-│ Firebase / SQL  │ User metadata. Search indexes. Display data.     │
-│                 │ Needs sorting, filtering, fuzzy search.          │
-├─────────────────┼──────────────────────────────────────────────────┤
-│ Redis           │ Frequently read on-chain state that's too slow   │
-│                 │ to fetch from RPC on every page load.            │
-├─────────────────┼──────────────────────────────────────────────────┤
-│ The Graph       │ Historical event data. Aggregations. Sorted      │
-│                 │ views over on-chain event logs.                  │
-└─────────────────┴──────────────────────────────────────────────────┘
-```
-
-In ProofChain:
-- **IPFS:** stores the raw PDF bytes
-- **Firebase:** stores filename, CID, owner display name, description
-- **The Graph:** indexes `ProofLogged` events for wallet → proof history queries
-- **On-chain:** stores only the 2-slot packed `Proof` struct
-
----
+The worst line isn't the expensive one. `ownerEmail` publishes a person's email address **permanently**, and no update can take it back. Then `fileName` pays storage prices for a label, `uint256` takes a full slot for a date, and `fileHash` may repeat the mapping's key. Every one of those falls to the questions above.
 
 <RealityCheck>
-  "But what if Firebase goes down? The proof is lost." No. The cryptographic proof is the hash on-chain. Firebase going down means the frontend can't display the filename. The tamper-evidence is unaffected. Design your system so that the off-chain layer failing degrades UX gracefully, but never compromises the core trust primitive.
+  "If Firebase goes down, is the proof lost?" No. The filename disappears from the screen, but anyone with the file can still hash it and ask the contract. What you do lose is convenience, so back the database up like any other.
 </RealityCheck>
 
----
-
-<LessonChallenge>
-  You are designing a decentralized freelance marketplace. A client posts a job. A freelancer delivers work. Payment is released on delivery approval. For each of the following fields, apply the decision framework and assign it to the correct storage layer: (1) agreed payment amount, (2) freelancer's portfolio URL, (3) client's approval signature, (4) project description text, (5) dispute resolution vote, (6) freelancer's wallet address, (7) delivery timestamp.
+<LessonChallenge id="onchain-boundaries-freelance">
+  A client posts a job, a freelancer delivers, and payment is released on approval. Place each field in contract storage, an event, IPFS or a database, and give one reason each: agreed payment, portfolio link, the client's approval, project description, freelancer's address, delivery time, and the freelancer's phone number.
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Audit Struct Slot Packing & Boundaries With AI"
-  prompt="Audit this Solidity struct and off-chain schema. First, apply the 3-question trust boundary test and move any non-consensus fields (strings, URLs, descriptions) off-chain. Second, pack the remaining on-chain struct fields into minimal 32-byte slots (e.g., address + uint32 timestamp in one slot) and show the exact gas savings with `forge inspect`."
+  title="Question Every Field Before It Goes On-Chain"
+  prompt="Here is my data model: [paste the struct or list of fields]. For each field answer: would changing it be fraud, do people with opposite interests need to agree on it, must a stranger be able to check it, and is it private? Then place it in contract storage, an event, IPFS or a database, with one sentence of reason. Finally write the smallest struct for the storage fields, show which slot each one lands in, and point out any field that repeats a mapping key."
   watchFor={[
-    "Agents often default timestamps to `uint256`, wasting a whole 32-byte slot when `uint32` or `uint48` packs right next to an `address`.",
-    "Make sure an unpinned IPFS CID isn't treated as permanent on-chain proof—only the cryptographic hash belongs in contract state."
+    "Personal data in any on-chain place is a hard no, even when it is hashed.",
+    "If the AI puts a value only in an event, make sure no contract function needs to read it later.",
+    "Check that it does not claim a CID equals the SHA-256 hash of the file."
   ]}
   deployChecks={[
-    "Run `forge inspect ContractName storage-layout --pretty` to confirm your packed struct fits in 2 slots instead of 3+.",
-    "Verify graceful degradation: kill your Firebase/SQL connection locally and confirm raw hash verification still passes."
+    "Run `forge inspect YourContract storage-layout` and confirm the number of slots is what you expected.",
+    "Turn off your database locally and confirm that a proof can still be checked."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-3/module-1/onchain-boundaries"
-  title="Module 1 Mastery Check: Architecture Thinking"
+  quizId="track-3/module-1"
+  title="Module Mastery Check: Architecture Thinking"
   scope="module"
   trackSlug="track-3"
   moduleSlug="module-1"
   lessonSlug="onchain-boundaries"
   questions={[
     {
-      question: "Why did I remove the IPFS CID string from ProofChain's on-chain struct and keep only `bytes32 fileHash`, `address owner`, and `uint32 timestamp`?",
+      question: "Why does ProofChain keep the filename off-chain?",
       options: [
-        "IPFS CIDs are illegal in Solidity",
-        "Strings cost multiple 20,000-gas storage slots, the CID is a mutable convenience pointer that can be unpinned, and the 32-byte hash is the actual proof",
-        "Because `bytes32` automatically uploads files to IPFS"
+        "Solidity can't store text",
+        "Nobody needs to agree on it, and changing it isn't fraud",
+        "Filenames are too short to store"
       ],
       correctIndex: 1,
-      explanation: "On-chain state is for minimal cryptographic truth—never redundant strings or pointers to external pinning services.",
+      explanation: "None of the three questions gets a yes, so a normal database is the better home.",
       topic: "On-Chain vs Off-Chain Boundaries"
     },
     {
-      question: "How many 32-byte EVM storage slots does `struct GoodProof { bytes32 fileHash; address owner; uint32 timestamp; }` consume?",
+      question: "An AI suggests storing only the hash of each user's phone number on-chain, 'for privacy'. Is that safe?",
       options: [
-        "3 slots (60,000 gas)",
-        "2 slots (40,000 gas) because `address` (20B) and `uint32` (4B) pack into one 32-byte slot",
-        "1 slot (20,000 gas)"
+        "No, because someone can hash every possible number and find the match",
+        "Yes, because a hash can't be reversed",
+        "Yes, if the contract marks the variable as private"
       ],
-      correctIndex: 1,
-      explanation: "Grouping `address` (20 bytes) with `uint32` (4 bytes) packs them into Slot 1, cutting write gas by 33%.",
-      topic: "Storage Slot Packing"
+      correctIndex: 0,
+      explanation: "A hash protects you only when the input is hard to guess. And private variables can still be read by anyone looking at the chain's data.",
+      topic: "On-Chain vs Off-Chain Boundaries"
     },
     {
-      question: "When using Cursor, Claude Code, Antigravity, or Kiro to optimize a Solidity data model, what check confirms your struct packing actually worked?",
+      question: "A value must be public and checkable, but no contract function will ever read it. What is usually the cheapest good place?",
       options: [
-        "Asking the AI if it looks fast",
-        "Running `forge inspect <Contract> storage-layout --pretty` or `forge test --gas-report` to verify slot count and gas",
-        "Counting the lines of code in the `.sol` file"
+        "A storage array",
+        "A Firebase document",
+        "An event"
       ],
-      correctIndex: 1,
-      explanation: "Never eyeball slot packing—verify the compiler's actual storage layout table via Foundry.",
-      topic: "Prompting & AI Setup"
+      correctIndex: 2,
+      explanation: "Event data is on the chain and costs much less than storage. Contracts can't read it, which doesn't matter here.",
+      topic: "On-Chain vs Off-Chain Boundaries"
+    },
+    {
+      question: "Which column of the actor table tells you where a second key is worth the delay?",
+      options: [
+        "What an attacker could do with a stolen key",
+        "How many people have the role",
+        "How often the action is used"
+      ],
+      correctIndex: 0,
+      explanation: "Several keys slow everyone down, so you spend that delay where the possible damage is large.",
+      topic: "Multi-Signature Bounds"
+    },
+    {
+      question: "Your indexer shows that Esha owns an item, but the contract says Manas does. Who is right?",
+      options: [
+        "The indexer, because it is faster",
+        "Whichever was updated last in your database",
+        "The contract. The indexer may be late or wrong"
+      ],
+      correctIndex: 2,
+      explanation: "Use the indexer to find things and the contract to prove them.",
+      topic: "Hybrid Stack Boundaries"
     }
   ]}
 />

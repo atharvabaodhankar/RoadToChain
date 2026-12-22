@@ -1,11 +1,11 @@
 ---
-title: "Blockchain is NOT your database — enterprise system boundaries"
-description: "Designing enterprise smart contract trust boundaries, hybrid data architecture, off-chain indexers, and fallback RPC configurations."
+title: "Blockchain is NOT your database — hybrid design rules"
+description: "Crucial system design architectures: ProofChain, Firebase caching, IPFS hashing, event indexing, and resolving query issues."
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
 module: 1
-moduleName: "System Design Thinking"
+moduleName: "Architecture Thinking"
 lesson: 2
 difficulty: "advanced"
 estimatedMinutes: 15
@@ -17,186 +17,157 @@ realProjectSource: "ProofChain"
 heroProjectContribution: "The exact file→hash→blockchain→Firebase architecture that ProofChain is built on. This lesson IS ProofChain's system design."
 ---
 
-# Blockchain is NOT Your Database: System Design Boundaries
+# Blockchain Is NOT Your Database: Drawing the Trust Boundary
 
 <LessonImage
   src="/images/track-3/hybrid_storage.png"
   alt="Web3 Hybrid Enterprise Storage Architecture"
-  caption="A production-grade Web3 storage stack splits data: 32-byte cryptographic proofs on-chain, large assets in IPFS, and metadata / indexes cached in Firebase / The Graph."
+  caption="One app, several stores. The chain holds the small facts people must be able to check. Files, search and profile data live elsewhere."
 />
 
-When I was building **ProofChain** — a proof-of-existence system where you can register a document on the blockchain and prove it hasn't been tampered with — I hit the wall instantly.
+I was building **ProofChain**, where you register a document and can later prove that nobody changed it. My first instinct was to put everything on-chain: the document, the filename, the owner, the time.
 
-My first instinct: store everything on-chain. The document. The metadata. The owner. The timestamp. The filename.
+You already know how that ends. In [Track 1](/learn/track-1/module-4/blockchain-is-not-your-database) we looked at the price of storage, and a 50 MB PDF would need tens of billions of gas, hundreds of full Ethereum blocks. So most of the data has to live somewhere else.
 
-I calculated the gas cost for storing a 50MB PDF on Ethereum.
-
-*$47,000 per upload.*
-
-I stared at that number for a full minute. Then I understood the fundamental rule that every enterprise Web3 architect eventually learns the hard way:
-
-**The blockchain is not your database. It's your notary.**
+This lesson is about the question that comes next, and cost can't answer it: **once the data is spread over a chain, a database, an indexer and IPFS, which of them does your user have to believe?**
 
 ---
 
-### 1. The Core Principle: Defining the Trust Boundary
+### 1. Two Kinds of Facts
 
-When I architected **ChainCure** and **ProofChain**, I forced every single data variable through one binary filter:
+Think of a notary and a filing cabinet. The cabinet holds your papers and you open it every day. The notary only puts a stamp on one page. If someone swaps a paper in the cabinet, the stamp no longer matches, and you notice.
 
-```text
-Does this variable require mathematical consensus or double-spend protection?
-            │
-            ├─────────────── Yes ──────────────> [ ON-CHAIN STORAGE ] (Ledger State)
-            │
-            └─────────────── No ───────────────> [ OFF-CHAIN STORAGE ] (IPFS / Database)
+Everything your app shows is one of two kinds of fact:
+
+- **Facts your user can check.** "This file has this fingerprint, and it was registered by this address." They can ask the chain.
+- **Facts your user has to believe.** "This file is called contract.pdf." They only have your word.
+
+The line between the two is the **trust boundary**. Every system has one. If you don't draw it on purpose, it ends up wherever the code happened to put it.
+
+---
+
+### 2. Ask Each Layer: What If You Lie?
+
+This is how I draw it. For every part of ProofChain, I imagine that part has been hacked, and ask what it could get away with.
+
+| Part | Its job | If it lies | How would the user know? |
+| :--- | :--- | :--- | :--- |
+| Contract | Hash, owner, time | It can't quietly change its rules or old records | Anyone can read it |
+| IPFS | Holds the file | It could return nothing, or a wrong file | Hash the file and compare |
+| The Graph | Lists a user's proofs | It could hide one, or show an old list | Ask the contract about that proof |
+| Firebase | Filename, search | It could show any filename | They can't. They believe you |
+
+Read the last column again. Three rows have a way to check, and one doesn't. Is that a problem? Not for a filename. It would be a disaster for "this document is genuine".
+
+So here is the rule: **any claim your product makes a promise about must be in a row the user can check.**
+
+---
+
+### 3. The Check Itself
+
+Tejas sends Sakshi a contract and says, "I registered this in May." This is all Sakshi's browser has to do:
+
+```typescript
+// 1. Make the fingerprint from the file in Sakshi's hands
+const bytes = await file.arrayBuffer();
+const digest = await crypto.subtle.digest("SHA-256", bytes);
+const fileHash = toHex(new Uint8Array(digest)); // toHex comes from viem
+
+// 2. Ask the contract who registered it, and when
+const [owner, timestamp] = await client.readContract({
+  address: PROOF_REGISTRY,
+  abi: proofAbi,
+  functionName: "getProof",
+  args: [fileHash],
+});
 ```
 
-* **On-Chain Candidates:** Token ownership mappings, 32-byte cryptographic document hashes, supply chain state transitions, and authorization registries.
-* **Off-Chain Candidates:** User avatars, descriptions, profile details, transaction history tables, and search indexes.
+If one letter of the PDF has changed, `fileHash` is completely different and the contract has no record of it. Notice what isn't in this code: Firebase, The Graph and our server. They could all be down, or all be lying, and the answer would still be right.
 
----
+What does Sakshi still trust? The RPC provider that answers the question, and the web page that ran the code. You can shrink those too, by asking a second provider or publishing the contract address so anyone can check without your site. Trust never reaches zero. You just want to know exactly where it is.
 
 <RealityCheck>
-  "Fully decentralized" is a system design trap. Storing descriptive data on-chain is an anti-pattern that leads to gas bottlenecks and unusable user interfaces. You must design your system to store only the mathematical proof on-chain, caching all descriptive assets off-chain.
+  The chain proves that **this address registered this fingerprint at this time**. It doesn't prove that the address belongs to Tejas, or that the document is honest. A false contract can have a perfect proof.
 </RealityCheck>
 
 ---
 
-### 2. The Hybrid Enterprise Web3 Stack
-
-In production, I split execution, file storage, indexing, and UI caching into four distinct layers:
-
-```
-+-------------------------------------------------------------------+
-|                     ENTERPRISE HYBRID STACK                       |
-|                                                                   |
-|   [ FRONTEND CLIENT ] (Next.js Application)                       |
-|           │                   │                    │              |
-|           ▼ (Gasless Reads)   ▼ (Upload Metadata)  ▼ (State Writes)|
-|     [ CACHE LAYER ]     [ FILE STORAGE ]     [ LEDGER STATE ]     |
-|    (Firebase / SQL)    (IPFS / Arweave)     (Smart Contracts)     |
-|           ▲                                        │              |
-|           │                                        ▼              |
-|           └─────────── [ INDEXING ENGINE ] ────────┘              |
-|                      (The Graph / Subgraph)                       |
-+-------------------------------------------------------------------+
-```
-
-1. **The Ledger Layer (Smart Contracts):** Executes the state machine, verifies signatures, and locks 32-byte proof hashes.
-2. **The Decentralized File Layer (IPFS):** Holds the actual heavy PDFs or images, addressed by their immutable **Content Identifier (CID)**.
-3. **The Indexing Layer (The Graph):** Watches contract events in real time and materializes a queryable GraphQL index.
-4. **The Cache Layer (Firebase / Postgres):** Serves instant search, filtering, and human-readable metadata to the UI.
-
----
+### 4. The Mistake: A Green Tick From the Wrong Side
 
 <MistakeCallout>
-  During an early supply-chain build, I tried querying historical shipment logs directly from RPC nodes on every dashboard load. The RPC provider rate-limited the app immediately and page loads crossed 12 seconds. Routing reads through a synced Subgraph + off-chain cache dropped response times to 80ms.
+  It is very easy to write `if (doc.verified) showGreenTick()`, where `doc` came from Firebase. The page looks the same and the demo works. But the tick now means "our database says so", and anyone who can edit that database can verify a forgery. You paid for a blockchain and then didn't ask it.
 </MistakeCallout>
 
----
+Use the database to **find** things and the contract to **prove** things. The list of Sakshi's documents can come from Firebase in an instant. The green tick beside one of them has to come from the check above.
 
-### 3. ProofChain: The Real Example
-
-In **ProofChain**, Tejas uploads a contract PDF to prove it existed unchanged at a specific timestamp under his wallet. Here is the exact hybrid flow I built:
-
-```
-FILE (50MB PDF)
-  │
-  ├─► Browser hashes it: SHA-256 → 0x9a8f... (32 bytes)
-  │
-  ├─► Browser uploads PDF to IPFS → CID: QmXyZ...
-  │
-  └─► User signs: registerProof(0x9a8f...) → blockchain
-                    │
-                    Only 32 bytes on-chain.
-                    Gas cost: ~$0.002.
-                    (vs $47,000 to store the PDF itself)
-
-FIREBASE (off-chain cache)
-  │
-  Stores: { hash: "0x9a8f...", cid: "QmXyZ...",
-            filename: "contract.pdf", ownerId: "user123",
-            timestamp: 1716000000 }
-  │
-  Serves: instant search, sort, filter, dashboard
-
-THE GRAPH (indexing)
-  │
-  Listens to: ProofLogged(hash, owner) events
-  Serves: historical proof registry, owner lookup
-```
-
-If anyone edits a single byte of the PDF on IPFS, its recomputed SHA-256 hash immediately mismatches `0x9a8f...` locked on-chain. Tampering is mathematically provable—even though the blockchain only ever held **32 bytes**, Firebase held the browsable metadata, and The Graph indexed the event history.
-
-**The blockchain is the notary. Firebase is the filing cabinet. IPFS is the vault.**
+Click through the full stack below and ask the same question of each box: if this one lied, who would notice? Two of the boxes belong to Track 4, so don't worry about how they work yet.
 
 <ArchitectureExplorer />
 
 ---
 
-<RealityCheck>
-  Always design a fallback path in your system. If the indexing engine experiences an outage, your frontend must fallback to querying the RPC node directly for essential trust validations, ensuring your core security is never compromised by cache failures.
-</RealityCheck>
+### 5. Decide What Happens on a Bad Day
 
----
+The boundary also tells you how to fail. If The Graph is down for ten minutes, the history page can say "temporarily unavailable", but verifying a document must keep working, straight from the contract. If the RPC is down, say "we can't check right now". Never show a tick you didn't earn.
 
-<LessonChallenge>
-  Look at a decentralized protocol like OpenSea. When you search for "trending NFTs" and filter by "price: low to high," identify which layer of the hybrid stack is executing that sorting. Why is it mathematically impossible to run that query directly against an Ethereum node?
+<LessonChallenge id="trust-boundary-ticket-app">
+  Manas is building an app that sells concert tickets as NFTs. It shows the seat number, the owner, a photo of the band, and a "valid ticket" badge at the door. Make the four-column table for it: job, what if it lies, how would the user know. Which of the four facts must come straight from the chain, and at what moment?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Architect a Hybrid Stack Boundary With AI"
-  prompt="Design a hybrid Web3 data architecture for [describe app]. Output: (1) a minimal Solidity contract storing only 32-byte proofs/ownership and emitting events, (2) a Postgres/Firebase cache schema for search and filtering, and (3) a TypeScript client verification helper with a direct RPC fallback if the indexer is down."
+  title="Find the Trust Boundary in Your Own App"
+  prompt="Here is my app: [describe it or paste the code]. List every fact the interface shows to the user. For each one, say where the value comes from in the code (contract, indexer, database, IPFS or cache), who could change it without the user noticing, and how the user could check it. Then list any claim about ownership, payment or authenticity that does not come from the contract, quote the line, and suggest the smallest fix. Do not rewrite the app."
   watchFor={[
-    "Stop the AI from putting filenames, descriptions, or search arrays inside Solidity structs—only 32-byte hashes and addresses belong on-chain.",
-    "Verify that trust-critical checks (like proving a hash matches an owner) can fall back to the RPC node if The Graph or Firebase lags."
+    "A field like verified, isOwner or paid that is read from your own database is the main thing to look for.",
+    "Check that the hash is made from the file itself, not copied from the database beside it.",
+    "AI often says 'secured by blockchain' about everything. Ask which exact contract call proves it."
   ]}
   deployChecks={[
-    "Confirm IPFS uploads go through a server proxy so Pinata/storage API keys never leak into client JS.",
-    "Simulate an indexer outage locally and verify core proof verification still works via RPC."
+    "Change one byte of a registered file and confirm that verification fails.",
+    "Turn off the database and the indexer locally, and confirm that checking a document still works."
   ]}
 />
 
 <LessonQuiz
   quizId="track-3/module-1/blockchain-is-not-your-database"
-  title="Chapter Check: Hybrid Enterprise Boundaries"
+  title="Chapter Check: The Trust Boundary"
   scope="chapter"
   trackSlug="track-3"
   moduleSlug="module-1"
   lessonSlug="blockchain-is-not-your-database"
   questions={[
     {
-      question: "In ProofChain, why did I store only a 32-byte SHA-256 hash on-chain while keeping the filename and description in Firebase?",
+      question: "What does the trust boundary separate?",
       options: [
-        "Firebase cannot store 32-byte hashes",
-        "On-chain storage is orders of magnitude too expensive for metadata, and filenames don't require mathematical consensus",
-        "Smart contracts cannot accept string parameters"
+        "Facts users can check themselves from facts they have to believe",
+        "Cheap storage from expensive storage",
+        "The frontend from the backend"
       ],
-      correctIndex: 1,
-      explanation: "The blockchain acts as the tamper-evident notary (32 bytes); Firebase and IPFS handle searchable metadata and heavy blobs.",
+      correctIndex: 0,
+      explanation: "Cost tells you what you can't afford to store on-chain. The trust boundary tells you what users can verify without you.",
       topic: "Hybrid Stack Boundaries"
     },
     {
-      question: "If your Subgraph or cache layer goes down for 10 minutes, what should still work for a user verifying a document?",
+      question: "ProofChain shows a green tick because a Firebase field says verified: true. What is wrong?",
       options: [
-        "Nothing—the document proof is permanently lost",
-        "The frontend should fall back to querying the smart contract via RPC for core proof verification",
-        "The user must re-upload and pay gas again"
+        "Firebase is too slow for a tick",
+        "Nothing, because the data was on the blockchain once",
+        "Anyone who can edit the database can make a forged document look genuine"
       ],
-      correctIndex: 1,
-      explanation: "Off-chain caches improve speed and UX; core cryptographic truth remains on-chain and verifiable via RPC fallback.",
-      topic: "Fallback Resilience"
+      correctIndex: 2,
+      explanation: "A claim about authenticity has to come from hashing the file and asking the contract.",
+      topic: "Hybrid Stack Boundaries"
     },
     {
-      question: "When prompting Cursor, Claude Code, Antigravity, or Kiro to scaffold a document registry, what instruction prevents bloated contracts?",
+      question: "The indexer is down for ten minutes. What should ProofChain do?",
       options: [
-        "Store the entire JSON payload in a Solidity string for convenience",
-        "Explicitly separate the 4 layers—Solidity proof hash, IPFS blob, Graph indexer, and SQL/Firebase cache—before generating code",
-        "Disable all off-chain storage"
+        "Show every document as verified until it returns",
+        "Keep verifying through the contract, and say the history list is unavailable",
+        "Ask users to register their documents again"
       ],
       correctIndex: 1,
-      explanation: "Explicitly assigning each field to one of the 4 hybrid layers prevents your agent from dumping Web2 fields into EVM storage.",
-      topic: "Prompting & AI Setup"
+      explanation: "Lists and search may fail for a while. The core promise must not depend on them.",
+      topic: "Fallback Resilience"
     }
   ]}
 />
