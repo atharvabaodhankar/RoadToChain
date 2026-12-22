@@ -15,174 +15,202 @@ hasMistake: true
 hasProject: false
 ---
 
-# How Uniswap Actually Works: AMM System Design
+# How Uniswap Actually Works
+
+Radhika has 1 ETH and wants USDC. In the world you know, she needs to find someone who has USDC, wants ETH, and agrees on the price at the same moment.
+
+Normal exchanges solve this with an **order book**: a long list of offers to buy and sell, with a fast computer matching them. When I first tried to imagine that list inside a smart contract, I saw the problem straight away. Every new offer, change and cancellation would be a transaction with a fee, and traders change their offers all day long.
+
+**Uniswap** removed the list. Radhika trades with a contract that always has both coins ready. Nobody has to be on the other side. This lesson takes that idea apart, because it is one of the cleanest system designs you will ever read.
+
+---
+
+### 1. A Pot With Two Coins
+
+Imagine a pot on a table with two piles in it: 10 ETH and 20,000 USDC. The rule on the pot says: *put some of one in, take some of the other out.* Trading one token for another like this is called a **swap**.
+
+The pot is a **liquidity pool**, and it is simply a contract that holds two tokens.
+
+Who filled it? People like Sakshi, who had both coins and wanted to earn from them. She is a **liquidity provider**. Every swap pays a small fee, 0.3% in the version we study here, and the providers share it. She can take her part out whenever she likes, although the mix of coins may have changed by then, and sometimes she would have done better by just holding them.
+
+So what is 1 ETH worth in this pot? Compare the two piles: 20,000 ÷ 10 = **2,000 USDC**. No one typed that price in. It is just the balance between the piles.
+
+---
+
+### 2. One Rule Sets Every Price
+
+If the price stayed at 2,000, someone could empty the pot. So the pool follows one rule. Multiply the two piles, and the answer must stay the same after every swap:
+
+```text
+x * y = k
+10 ETH * 20,000 USDC = 200,000
+```
+
+This is the **constant product formula**. A contract that sets prices with a formula instead of a list of offers is called an **automated market maker**, or **AMM**.
+
+Now Radhika puts in her 1 ETH. Follow the numbers, leaving the fee out for a moment:
+
+```text
+ETH in the pool:       10 + 1       = 11
+USDC that must remain: 200,000 / 11 = 18,181.82
+Radhika receives:      20,000 - 18,181.82 = 1,818.18 USDC
+```
+
+Wait. The price was 2,000, so why did she get 1,818? Because **her own trade moved the price.** After it, the pool holds 11 ETH and 18,181.82 USDC, so the next ETH is worth only about 1,653. She didn't pay the starting price or the ending one, but something in between.
+
+This is called **price impact**. She traded a tenth of the pool, so the effect is big. In a pool 100 times larger, the same 1 ETH would get her about 1,998 USDC. Big pools give better prices, and that is why everyone cares about liquidity.
+
+Here is the same sum in Solidity, with the 0.3% fee included:
+
+```solidity
+function getAmountOut(uint256 amountIn, uint256 reserveIn, uint256 reserveOut)
+    public pure returns (uint256)
+{
+    uint256 amountInWithFee = amountIn * 997; // 99.7% of the input counts
+    return (amountInWithFee * reserveOut) / (reserveIn * 1000 + amountInWithFee);
+}
+```
+
+With the fee, Radhika gets about 1,813 USDC. The fee stays in the pool, so `k` grows a little with every swap.
+
+---
+
+### 3. How Does It Know the Real Price?
+
+It doesn't. The pool can't see any other exchange. After Radhika's trade it thinks ETH is worth 1,653, while the rest of the world says about 1,980.
 
 <LessonImage
   src="/images/track-3/uniswap_amm.png"
   alt="Automated Market Maker (AMM) Constant Product Model"
-  caption="Uniswap replaces traditional order books with a Constant Product formula (x * y = k) Liquidity Pool, pricing assets purely on internal reserves ratio and correcting to market via arbitrage."
+  caption="The same pool as in our example. A trader sells 1 ETH, the pool's price falls below the outside market, and an arbitrage trader brings it back while making a profit."
 />
 
-Traditional exchanges run an **Order Book**: buyers post bids ("1 ETH at $3,000"), sellers post asks, and a centralized matching engine pairs them in microseconds.
+To a trader, that is free money. They buy cheap ETH from the pool and sell it elsewhere for more. Each purchase takes ETH out, so the pool's price climbs, and they stop when no profit is left. That is **arbitrage**.
 
-When I first tried designing an exchange mental model for Ethereum, I immediately saw why order books die on-chain: inserting, canceling, and sorting thousands of open limit orders inside EVM storage would burn millions of gas every block and grind the network to a halt.
+Think about how unusual this is as a design. Uniswap doesn't run a service to keep its prices right. It made being wrong *profitable for whoever fixes it*. When you design a system, ask the same thing: who will do this job if I don't, and why would they bother?
 
-**Uniswap** bypassed the matching engine completely with the **Automated Market Maker (AMM)**. Instead of waiting for a counterparty, traders swap straight against pooled reserves held inside a smart contract, priced by one deterministic invariant: **the Constant Product Formula**.
-
----
-
-### 1. The Math: Constant Product (x * y = k)
-
-A Uniswap V2 pool holds two token reserves: `x` (say ETH) and `y` (say USDC). Ignoring the 0.3% swap fee for a moment, every swap must preserve:
-
-```text
-x * y = k
-```
-
-Where:
-* **x** is the reserve of Token A (ETH).
-* **y** is the reserve of Token B (USDC).
-* **k** is the constant product invariant before and after the swap.
-
-```
-   TRADITIONAL ORDER BOOK MATCHING:
-   [ Buyer Bid ] ──┐
-                   ├──► [ Matching Engine ] ──► Settlement on Ledger
-   [ Seller Ask ] ─┘    (Centralized server / High gas cost on-chain)
-
-   UNISWAP LIQUIDITY POOL (AMM):
-                        [ Trader ]
-                            │
-              Swap dX ETH   │   Get dY USDC
-                            ▼
-                  +───────────────────+
-                  |  UNI-V2 POOL      |
-                  |  ETH (x)  USDC (y)|  <── Invariant: x * y = k
-                  +───────────────────+
-```
-
-When Radhika swaps Token A for Token B:
-1. She sends **`delta_x`** of Token A into the contract.
-2. Token A's reserve rises to **`x + delta_x`**.
-3. To keep **`k`** invariant, the pool calculates the remaining Token B reserve (**`y - delta_y`**):
-   
-   `(x + delta_x) * (y - delta_y) = k`
-
-4. Solving for **`delta_y`**, Radhika receives:
-   
-   `delta_y = y - (k / (x + delta_x)) = (y * delta_x) / (x + delta_x)`
-
-Because `delta_x` sits in the denominator, buying more ETH makes each marginal unit exponentially more expensive—supply and demand emerge purely from three lines of arithmetic, with zero order book memory loops.
+There is a warning in here too. The pool's price can be pushed away from the truth, even if only for a moment. Never let your own contract use it as "the price of ETH". Track 6 shows [how attackers use exactly that](/learn/track-6/module-4/oracle-manipulation).
 
 ---
 
-### 2. The Architecture: Factories and Pairs
+### 4. The Price You Saw and the Price You Get
 
-Uniswap V2 splits registry from custody across two contracts: the **Factory** and the **Pair**.
+Radhika's screen says 1,813 USDC. She signs, and a few seconds pass. Somebody else's swap lands first, and now the pool would give her 1,700.
 
-```
-            +──────────────────────────────────────+
-            |          UNISWAP V2 FACTORY          |
-            |                                      |
-            |   createPair(tokenA, tokenB) ────────┼────────┐
-            +──────────────────────────────────────+        │
-                                                            ▼ (Deploys new clone)
-                                           +─────────────────────────────────+
-                                           |        UNISWAP V2 PAIR          |
-                                           |                                 |
-                                           |   Reserves: x, y                |
-                                           |   swap(amountOutA, amountOutB)  |
-                                           |   mint() / burn()               |
-                                           +─────────────────────────────────+
-```
+The gap between the price you were shown and the price you get is **slippage**. Notice that it isn't the same as price impact. Impact comes from your own trade, and you can calculate it before you sign. Slippage comes from what others do while you wait.
 
-* **The Factory Contract:** A deterministic registry mapping `(tokenA, tokenB)` to a single pool address, deployed via `CREATE2` so routers can compute any pool's address off-chain without an extra RPC lookup.
-* **The Pair Contract:** Holds the actual ERC-20 reserves and executes `swap()`, `mint()` (add liquidity), and `burn()` (withdraw liquidity).
-
----
-
-### 3. Price Slippage and Arbitrage Boundaries
-
-Because a Pair contract only knows its own internal ratio (`x / y`), it has **zero idea** what ETH is trading for on Coinbase or Binance.
-
-If Sakshi executes a huge ETH buy against a shallow pool, she drains ETH reserves and drives the pool's internal price way above the global market—that distortion is **Price Slippage**.
-
-The moment the pool price drifts from the outside market, **arbitrage bots** step in:
-1. They spot ETH priced higher inside Uniswap than on Binance.
-2. They buy ETH cheaper externally and sell it into the Uniswap pool for USDC, keeping the spread.
-3. Their trades push `x / y` right back into alignment with global market value.
-
-Arbitrage isn't an accident—it is the **economic boundary** that keeps a blind smart contract synced to external market prices without needing an oracle inside every swap.
-
----
+You can't prevent it, but you can refuse it. Every swap carries a minimum: "give me at least 1,795, or cancel the whole thing." Some traders watch for swaps with no minimum and push the price on purpose, a trick called [front-running](/learn/track-6/module-4/front-running-and-mev).
 
 <MistakeCallout>
-  **The Low Liquidity Sandbox Trap:**
-  During testing, I set up a mock swap pool for a custom token and deposited only $50 worth of tokens. I then attempted to execute a swap for $30. Because the pool liquidity was extremely low, my swap represented a percentage of the pool reserves that was too large. The transaction succeeded, but the constant product math caused a 90% price slippage. I received only $3 worth of output tokens. Always verify pool depth and implement slippage tolerances in your client-side routers!
+  **The tiny test pool.** While testing, I made a pool for a custom token with only about $50 in it, then swapped $30 through it. The transaction succeeded and I received far less than I put in. Nothing was broken. With $25 on each side, the formula gives 25 × 30 ÷ 55, about $13.60. I had traded against a puddle. Check how deep the pool is before you blame the code.
 </MistakeCallout>
 
 ---
 
-<LessonChallenge>
-  Suppose an ETH/USDC pool has 10 ETH (x) and 20,000 USDC (y).
-  1. What is the value of the invariant k?
-  2. If a trader swaps 2 ETH into the pool, how much USDC will they receive? (Assume zero swap fees).
-  3. Calculate the new reserves and verify that the product remains k.
+### 5. Find the Mistakes in the AI's Version
+
+This call compiles and works in every test. It should never reach real money. What is wrong with it?
+
+```solidity
+router.swapExactTokensForTokens(
+    amountIn,
+    0,                // amountOutMin
+    path,
+    msg.sender,
+    block.timestamp   // deadline
+);
+```
+
+**The minimum is 0.** It tells the pool "I'll accept anything", so a bad price, or an attacker, can take almost all of it.
+
+**The deadline does nothing.** It should say "cancel if this hasn't happened by 12:05". But `block.timestamp` is whatever time it is when the transaction finally runs, so the check always passes, even hours later.
+
+Both values must be chosen **before signing**, in the app, from a fresh price, and then passed in. If the contract works out the minimum during the same transaction, it looks at the already damaged price and happily agrees with it.
+
+<RealityCheck>
+  This is the design of Uniswap V2, the easiest version to learn from. V2 puts each pair of tokens in its own pool contract, created by one factory contract. Later versions let providers choose a price range, and the maths is harder. Two pots, one rule and arbitrage are still the core.
+</RealityCheck>
+
+<LessonChallenge id="uniswap-swap-two-eth">
+  Start again with 10 ETH and 20,000 USDC, with no fee. Radhika swaps **2 ETH** this time. How much USDC does she get? What price per ETH is that, and is it exactly double the result for 1 ETH? Check that the piles still multiply to 200,000.
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Simulate Constant-Product AMM & Slippage Guards With AI"
-  prompt="Write a minimal Solidity ConstantProductPair contract enforcing `(x + dx_after_fee) * (y - dy) >= k` (0.3% fee) plus a Router helper with `amountOutMin` slippage protection and deadline check. Include Foundry tests proving both the invariant holds and a front-run sandwich attack reverts when `amountOut < amountOutMin`."
+  title="Build a Pool Simulator and Try to Lose Money"
+  prompt="Write a small TypeScript simulator of a constant product pool, with no blockchain libraries. Use whole-number bigint amounts. Support addLiquidity, quote and swap with a 0.3% fee and a minimum output. Start with 10 ETH and 20,000 USDC. Print the price before and after swaps of 0.1, 1 and 5 ETH. Then show what one user receives if another large swap lands just before theirs, first with a minimum of 0 and then with a minimum 1% below the quote. Explain each number."
   watchFor={[
-    "Never let the AI omit `amountOutMin` or `deadline` on swap calls—zero-slippage swaps get sandwiched by MEV bots immediately.",
-    "Check integer rounding direction: rounding must always favor the pool (`k_new >= k_old`), never leak dust to the trader."
+    "Check one result by hand: 1 ETH without a fee gives 1,818.18 USDC, and with the fee about 1,813.",
+    "Rounding must always favour the pool. The product of the piles must never go down after a swap.",
+    "If the AI uses the words slippage and price impact as if they were the same, correct it."
   ]}
   deployChecks={[
-    "Run `forge test` with fuzz inputs (`testFuzz_SwapPreservesInvariant`) to verify `reserve0 * reserve1` never shrinks.",
-    "Confirm reentrancy guards (`nonReentrant`) protect `swap()`, `mint()`, and `burn()`."
+    "Before any real swap integration, confirm the minimum and the deadline are chosen by the app before signing.",
+    "Test on a testnet with a pool that is too small, and check that your app warns the user about price impact."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-3/module-2/how-uniswap-actually-works"
-  title="Module 2 Mastery Check: Data Flow & AMM Design"
+  quizId="track-3/module-2"
+  title="Module Mastery Check: Data Flow Design"
   scope="module"
   trackSlug="track-3"
   moduleSlug="module-2"
   lessonSlug="how-uniswap-actually-works"
   questions={[
     {
-      question: "Why did Uniswap replace traditional order books with `x * y = k` liquidity pools?",
+      question: "A pool holds 10 ETH and 20,000 USDC. Why does selling 1 ETH give less than 2,000 USDC, even with no fee?",
       options: [
-        "Order books are illegal in DeFi",
-        "Matching, sorting, and canceling thousands of limit orders in EVM storage would consume prohibitive gas, whereas `x * y = k` prices swaps in O(1) arithmetic",
-        "Liquidity pools never experience price slippage"
+        "Because the network takes the difference as gas",
+        "Because the trade itself moves the price while it happens",
+        "Because liquidity providers choose the price"
       ],
       correctIndex: 1,
-      explanation: "AMM reserves reduce price discovery to constant-time math over two reserve slots instead of unbounded on-chain order matching.",
+      explanation: "The piles must still multiply to the same number, so each bit of ETH buys slightly less than the one before. That is price impact.",
       topic: "AMM System Design"
     },
     {
-      question: "Without an external price feed inside the Pair contract, what brings a skewed Uniswap pool price back in line with Binance or Coinbase?",
+      question: "What brings a pool's price back in line with the rest of the market?",
       options: [
-        "A cron job owned by Uniswap Labs",
-        "Arbitrageurs who buy the underpriced asset and swap against the pool until `x / y` matches global market prices",
-        "The Factory contract resets `k` every block"
-      ],
-      correctIndex: 1,
-      explanation: "Economic arbitrage is the core alignment mechanism—external traders profit by pushing pool reserves back toward market equilibrium.",
-      topic: "Arbitrage Boundaries"
-    },
-    {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to build a token swap integration, which two parameters MUST you inspect on every swap call?",
-      options: [
-        "`amountOutMin` (slippage floor) and `deadline` (expiration timestamp)",
-        "`gasPrice` and `blockHash`",
-        "`tokenSymbol` and `decimals`"
+        "Traders who profit by buying where it is cheap and selling where it is expensive",
+        "A server that updates the price every minute",
+        "The factory contract, which resets the pool"
       ],
       correctIndex: 0,
-      explanation: "Omitting `amountOutMin` or `deadline` leaves users wide open to MEV sandwich attacks and stale mempool execution.",
+      explanation: "Arbitrage. The design makes a wrong price profitable for whoever corrects it.",
+      topic: "AMM System Design"
+    },
+    {
+      question: "An AI-written swap uses 0 as the minimum output. What does that mean?",
+      options: [
+        "The swap is free",
+        "The router will pick a safe minimum",
+        "The user accepts any result, however bad"
+      ],
+      correctIndex: 2,
+      explanation: "The minimum is the user's only protection if the price moves while they wait. Choose it before signing.",
       topic: "Prompting & AI Setup"
+    },
+    {
+      question: "A feature uploads a file, then sends a transaction. Which order is safer, and why?",
+      options: [
+        "Transaction first, because it is the important part",
+        "Upload first, because an unused file is harmless and a permanent record of nothing isn't",
+        "Both together, to save time"
+      ],
+      correctIndex: 1,
+      explanation: "Do the step you can't undo last.",
+      topic: "Hybrid Data Flow"
+    },
+    {
+      question: "When should a worker save 'I have finished block 500'?",
+      options: [
+        "After every event in block 500 has been handled",
+        "Before it starts block 500",
+        "Once a day"
+      ],
+      correctIndex: 0,
+      explanation: "If it saved first and then crashed, those events would be skipped forever. Saving last only risks repeating work, which unique IDs make harmless.",
+      topic: "Event-Driven Pipelines"
     }
   ]}
 />

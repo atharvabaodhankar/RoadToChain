@@ -14,7 +14,7 @@ hasDiagram: true
 hasMistake: false
 hasProject: true
 realProjectSource: "Socio3"
-heroProjectContribution: "This lesson details the exact frontend-to-backend-to-blockchain-to-indexer pipeline that Socio3 V2 is built on."
+heroProjectContribution: "This lesson follows one photo post through the kind of pipeline a social app like Socio3 needs."
 ---
 
 # How Data Moves Through Hybrid Systems
@@ -22,137 +22,123 @@ heroProjectContribution: "This lesson details the exact frontend-to-backend-to-b
 <LessonImage
   src="/images/track-3/data_flow_pipeline.png"
   alt="Web3 Hybrid Application End-to-End Data Flow Pipeline"
-  caption="Trace the path: files flow through API gateways to IPFS, metadata hashes commit to smart contracts on-chain, and emitted logs sync down to Graph indexers for low-latency queries."
+  caption="One post, several hops: the file goes through the server to IPFS, its CID goes on-chain, and the event flows on to the indexer that feeds the screen."
 />
 
-In a standard Web2 app, data flows in one straight line:
+In a normal web app, data goes there and back along one road: browser, server, database, server, browser.
+
+A single photo post in **Socio3** visits IPFS, a blockchain and an indexer before anyone else can see it. You built each of those pieces in Track 2. What you haven't done yet is follow **one** piece of data through all of them and ask an uncomfortable question at every stop: *what if it breaks right here?*
+
+Skipping that exercise has a price. Socio3 had no server in the middle at first, so the browser spoke to Pinata itself, and the Pinata keys had to be in the browser too. The path below is the one I'd draw today, before writing any code.
+
+---
+
+### 1. Follow Esha's Photo
+
+Esha picks a photo, writes a caption and presses **Post**.
+
 ```text
-Browser ──▶ Express API ──▶ Postgres DB ──▶ Express API ──▶ Browser
-```
-Simple, fast, centralized.
-
-When I architected **Socio3 V2**, a single image post set off a five-hop choreography across client compression, a key-isolating API proxy, IPFS, Polygon, and The Graph:
-
-```text
-               ┌──▶ Express Proxy ──▶ IPFS (Pinata) ──▶ CID Hash
-               │                                           │
-Browser Upload ┼───────────────────────────────────────────┴──▶ signs Tx
-               │
-               ▼
-         Polygon Amoy ──▶ Log Event ──▶ The Graph Node ──▶ React State
+1. Browser     shrinks the photo and sends it to our server
+2. Server      checks the session, pins the photo to IPFS   ──▶ image CID
+               pins a small JSON (caption + image CID)      ──▶ metadata CID
+3. Wallet      Esha signs createPost(metadata CID)
+4. Blockchain  the transaction is included; PostCreated is emitted
+5. Indexer     sees the event and saves a row
+6. Manas       opens the feed and reads that row
 ```
 
-Until I mapped every single hop explicitly, my early prototypes were either painfully slow or leaking Pinata keys in the browser bundle. Here is the exact data pipeline I shipped.
+Why this order? Because each step needs something the one before it produced. The contract call needs the CID, so the file must be pinned first. The indexer needs the event, so the transaction must be confirmed first. You can't swap them around to save time.
 
----
-
-### Phase 1: Client Upload and Compression (The Frontend)
-
-Suppose Esha uploads a 4 MB high-res photo to **Socio3**:
-1. **Client-Side Compression:** The browser resizes and compresses the image down to ~500 KB using Canvas APIs before it ever hits the wire, saving IPFS pinning bandwidth and speeding up feed loads.
-2. **FormData Packing:** The frontend wraps the compressed image and caption into a standard `FormData` payload.
-
----
-
-### Phase 2: The Gateway and Key Isolation (The Backend)
-
-In my first naive build, the browser posted straight to Pinata—which meant anyone could inspect DevTools and steal my Pinata keys. So in V2, the browser **never** talks to IPFS directly.
-
-1. **The Express Proxy:** The client posts to my Node.js gateway (`POST /api/upload`).
-2. **Credential Isolation:** Express validates the session, reads `PINATA_JWT` strictly from server `.env`, and keeps secrets completely out of the React bundle.
-3. **Pinning:** Express pins the file on Pinata and receives the immutable Content Identifier (CID):
-   ```text
-   QmXyZ... (46-character hash)
-   ```
-
----
-
-### Phase 3: The Cryptographic Notary (The Blockchain)
-
-Storing that CID inside Express alone isn't Web3—anyone with database access could silently swap it. Writing the pointer on-chain makes it tamper-evident.
-
-1. **Payload Packaging:** Express returns the image CID to the client.
-2. **Metadata Compilation:** The frontend builds a metadata JSON linking the image CID and caption, pins that JSON via the proxy, and receives `QmMetadata...`.
-3. **Transaction Signature:** Esha's embedded wallet signs a call to `PostContract.createPost("QmMetadata...")`.
-4. **State Storage:** The contract never touches the image bytes. It stores only the pointer mapped to her account:
-   ```solidity
-   mapping(uint256 => Post) public posts; // Struct stores string ipfsHash
-   ```
-   **Gas cost:** ~$0.003 on Polygon Amoy.
-
----
-
-### Phase 4: Event Emission and Propagation (The Indexer)
-
-Right after confirmation, the contract emits `PostCreated`:
+Why two pins instead of one? The contract should store one short pointer, not a caption and a picture. The JSON ties them together, and the chain only holds the CID of that JSON.
 
 ```solidity
 event PostCreated(uint256 indexed postId, address indexed author, string ipfsHash);
+
+function createPost(string calldata ipfsHash) external {
+    require(bytes(ipfsHash).length > 0, "Empty CID");
+    postCount += 1;
+    postAuthors[postCount] = msg.sender;
+    emit PostCreated(postCount, msg.sender, ipfsHash);
+}
 ```
 
-At that instant, the record is permanent on-chain, yet **unqueryable** as a sorted social feed—I can't run `SELECT * FROM posts` against a Polygon node.
-
-1. **The Graph Listeners:** My Subgraph watches Polygon block logs and catches `PostCreated`.
-2. **Handler Mapping:** The AssemblyScript handler writes a structured entity into The Graph's Postgres store:
-   ```typescript
-   export function handlePostCreated(event: PostCreatedEvent): void {
-     let post = new Post(event.params.postId.toString());
-     post.author = event.params.author;
-     post.ipfsHash = event.params.ipfsHash;
-     post.createdAt = event.block.timestamp;
-     post.save();
-   }
-   ```
-3. **Data Hydration:** Off-chain workers/caches resolve the IPFS metadata JSON so feed queries don't stall on raw DHT lookups.
+The contract remembers the author, because other functions need to know it. The CID goes only into the event, because no contract code ever reads it. That is the storage-or-event choice from [the last lesson](/learn/track-3/module-1/onchain-boundaries), paying off.
 
 ---
 
-### Phase 5: Hydrated Feed Loading (The Loop Completes)
+### 2. Now Break It at Every Hop
 
-When Manas opens his home feed:
-1. **GraphQL Query:** React executes one paginated GraphQL request against The Graph:
-   ```graphql
-   query {
-     posts(orderBy: createdAt, orderDirection: desc, first: 10) {
-       id
-       author
-       ipfsHash
-       caption
-       imageUrl
-     }
-     user(id: "0x...") {
-       username
-     }
-   }
-   ```
-2. **Instant Rendering:** The indexed feed resolves in under 150ms. Esha's new post appears without a single slow `getAllPosts()` RPC loop.
+This table is the real lesson. Make one for any feature that crosses more than two systems.
+
+| It stops after... | What exists now | What Esha sees | What you do |
+| :--- | :--- | :--- | :--- |
+| 1. Upload fails | Nothing | "Upload failed" | Let her try again |
+| 2. Pinned, but she closes the tab | A file nobody points to | No post | Delete old unused pins later |
+| 3. She rejects the signature | The same unused file | Her draft, still there | Offer to sign again with the same CID |
+| 4. The transaction fails | Gas spent, no event | "Post failed" | Show why, then offer a retry |
+| 5. The indexer is behind | A real post on-chain | Her post is missing! | Show it from local state |
+
+Look at rows 2 and 3. They leave rubbish behind, but nothing false. That is on purpose: we do the cheap steps that can be repeated first, and the permanent step last. If the contract call came first and the upload failed afterwards, you would have a permanent post that points to nothing, with no way to delete it.
+
+**Do the part you can't undo last.** It works for almost every flow that touches a blockchain.
 
 ---
+
+### 3. The Gap That Confuses Everyone
+
+Row 5 deserves a closer look, because it isn't a failure. Everything worked. Esha paid, the transaction confirmed, the app refreshed the feed, and her post isn't there. What would you think in her place? You'd think it was lost. You might even post it again.
+
+The chain knows about the post, but the indexer may need a few more seconds. So the app should be honest about which stage it is in:
+
+```text
+Uploading ──▶ Waiting for your signature ──▶ Sending ──▶ Confirmed ──▶ In the feed
+```
+
+Once the receipt says the transaction succeeded, the app already knows everything about the post. It can put the post at the top of Esha's own screen immediately, and swap in the indexed version when it arrives. Match the two by `postId`, or she will see it twice.
+
+One thing the app must **not** do is show "Posted!" when she has only signed. Signed means asked. Confirmed means done.
+
+---
+
+### 4. Find the Mistake in the AI's Version
+
+You ask for the upload flow, and it comes back short and tidy:
+
+```typescript
+async function publish(file: File, caption: string) {
+  const { cid } = await uploadMetadata(file, caption);
+  const hash = await writeContractAsync({
+    address: POSTS,
+    abi: postsAbi,
+    functionName: "createPost",
+    args: [cid],
+  });
+  toast("Your post is live!");
+  await refetchFeed();
+}
+```
+
+There are two lies in the last two lines. `writeContractAsync` returns as soon as the transaction has been **sent**, so it may still fail, and "live" is only a hope. And `refetchFeed` runs before the indexer could possibly know about it, so the feed comes back without the post. The code needs to wait for the receipt, check that its status is `"success"`, and then add the post locally.
 
 <RealityCheck>
-  A common design failure is attempting to bypass the indexer by reading directly from contracts during feed render. If you do this, your app will take 5+ seconds to load a simple list of posts, hitting public RPC provider limits immediately.
+  Every hop you add is one more thing that can be late, full or offline. A social feed needs several, because photos are large and lists need sorting. Even so, Socio3 V2 ended up with [too many parts that disagreed](/learn/track-3/module-5/socio3-autopsy). If your app saves one number for each user, you may need only the wallet, the contract and one read.
 </RealityCheck>
 
----
-
-<LessonChallenge>
-  Trace the data flow of a decentralized supply-chain trace (like **ChainCure**). When a QR code on a bottle of medicine is scanned by a regulator:
-  1. What data flows from the QR code to the scanner?
-  2. What on-chain state variables are checked?
-  3. Where is the drug batch manufacturing metadata retrieved from?
-  4. Sketch the pipeline in your notepad.
+<LessonChallenge id="data-flow-chaincure-scan">
+  Follow a medicine box through **ChainCure**. A regulator scans the QR code on it. What is inside the code, what is read from the contract, and where do the factory's documents come from? Write the hops in order, then make the "it stops after..." table. Which hop must never fall back to a guess?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Wire an End-to-End Upload → IPFS → Contract → Subgraph Flow With AI"
-  prompt="Build a complete 4-hop upload pipeline for a Web3 social post: (1) React client compressing the image and posting FormData to `/api/upload`, (2) Express/Next.js API route pinning to Pinata using `process.env.PINATA_JWT` with a 5MB MIME-type check, (3) wagmi/viem contract write emitting `PostCreated(postId, author, cid)`, and (4) a GraphQL query fetching the paginated feed."
+  title="Write the Failure Table Before the Feature"
+  prompt="I am building this feature: [describe it]. It touches these systems: [list them]. List the hops in order and say why the order can't change. Then make a table with one row for each hop: what already exists if we stop here, what the user sees, whether it is safe to retry, and what must be cleaned up. Point out any permanent step that happens before a step that can fail. Only after that, write the TypeScript for the flow with a separate state for uploading, waiting for signature, sending, confirmed and indexed."
   watchFor={[
-    "Catch any `NEXT_PUBLIC_PINATA_JWT` or `VITE_PINATA_JWT` leak—pinning secrets must live exclusively in server-only env vars.",
-    "Make sure the frontend does not query `allPosts()` via RPC to render the feed; reads must go through the GraphQL indexer."
+    "The app must wait for the transaction receipt and check its status before it says anything succeeded.",
+    "The Pinata key belongs on the server. Reject any NEXT_PUBLIC_ or VITE_ version of it.",
+    "After a retry, check that the same file isn't posted twice."
   ]}
   deployChecks={[
-    "Inspect the built client JS bundle (`next build`) and grep for Pinata tokens to confirm zero secret leakage.",
-    "Test an upload larger than your limit (e.g., 12 MB) and confirm the backend rejects it with HTTP 413/400 before hitting Pinata."
+    "Reject the signature, close the tab halfway, and make the transaction fail. Each one should end in a message you planned.",
+    "Pause the indexer and create a post. The author must still see it."
   ]}
 />
 
@@ -165,37 +151,37 @@ When Manas opens his home feed:
   lessonSlug="how-data-moves-through-systems"
   questions={[
     {
-      question: "In Socio3 V2, why does the browser send images to an Express `/api/upload` proxy instead of pinning directly to Pinata?",
+      question: "Why does the photo go to IPFS before the contract call, and not after?",
       options: [
-        "Browsers cannot send FormData over HTTPS",
-        "Direct browser calls would expose your Pinata JWT/API keys in the client JavaScript bundle for anyone to steal",
-        "Express automatically converts PNGs into Solidity structs"
+        "IPFS is slower, so it should start early",
+        "Contracts refuse calls until a file is pinned",
+        "If the upload failed after the call, a permanent post would point to nothing"
       ],
-      correctIndex: 1,
-      explanation: "Anything shipped to the browser is public. The API proxy isolates pinning credentials and enforces size/MIME validation on the server.",
+      correctIndex: 2,
+      explanation: "Do the steps you can repeat first, and the step you can't undo last.",
       topic: "Hybrid Data Flow"
     },
     {
-      question: "What happens immediately after `PostContract.createPost(cid)` confirms on-chain so the feed can load in under 150ms?",
+      question: "Esha's transaction is confirmed, but the feed doesn't show her post. What is the most likely reason?",
       options: [
-        "The contract pushes an HTTP POST webhook to React",
-        "The Graph catches the emitted `PostCreated` log, maps it in AssemblyScript, and serves it over GraphQL",
-        "Polygon nodes run `ORDER BY createdAt DESC` natively"
+        "The indexer hasn't processed that block yet",
+        "The post was lost and she should send it again",
+        "Her wallet was on the wrong network"
       ],
-      correctIndex: 1,
-      explanation: "Contracts only emit logs; an off-chain indexer like The Graph materializes those logs into a sortable, paginated GraphQL read model.",
+      correctIndex: 0,
+      explanation: "The indexer is always a little behind the chain. Show her own post from local state while it catches up.",
       topic: "Indexing Pipeline"
     },
     {
-      question: "When prompting Cursor, Claude Code, Antigravity, or Kiro to generate an IPFS upload feature, which constraint prevents secret leaks?",
+      question: "When is it honest to say 'Your post is live'?",
       options: [
-        "Prefix the secret with `NEXT_PUBLIC_` so React can read it easily",
-        "Instruct the agent to keep `PINATA_JWT` strictly inside a server route handler and expose only `/api/upload` to the client",
-        "Hardcode the JWT in `constants.ts`"
+        "When the user has signed",
+        "When the receipt shows that the transaction succeeded",
+        "When the file has been pinned"
       ],
       correctIndex: 1,
-      explanation: "Explicitly constraining secrets to server-side handlers stops AI agents from accidentally bundling API keys into frontend code.",
-      topic: "Prompting & AI Setup"
+      explanation: "A signed or sent transaction can still fail. The receipt tells you what really happened.",
+      topic: "Hybrid Data Flow"
     }
   ]}
 />

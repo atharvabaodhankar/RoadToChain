@@ -14,7 +14,7 @@ hasDiagram: true
 hasMistake: false
 hasProject: false
 realProjectSource: "Socio3"
-heroProjectContribution: "This lesson details the event-driven loop powering likes, comments, and push notifications inside the Socio3 system."
+heroProjectContribution: "This lesson explains how one contract event can feed many listeners, and what goes wrong when the same like is written in two places."
 ---
 
 # Event-Driven Architecture in Web3
@@ -22,167 +22,175 @@ heroProjectContribution: "This lesson details the event-driven loop powering lik
 <LessonImage
   src="/images/track-3/event_driven_pipeline.png"
   alt="Event-Driven Web3 Pipeline"
-  caption="In an event-driven Web3 loop, state-changing smart contract transactions emit logs that are picked up asynchronously by off-chain indexers and backend daemons."
+  caption="A transaction emits an event. After that, separate services read it in their own time: one updates the feed, another sends notifications."
 />
 
-In a standard Web2 stack, when Esha likes Tejas's post, Express increments a row in Postgres and immediately fires a WebSocket push to Tejas's screen:
-```text
-Like Button ──▶ express.js ──▶ PostgreSQL (likes + 1)
-                    │
-                    └───────▶ Firebase (push notification to Tejas)
-```
-Everything is synchronous and tightly coupled.
+Esha likes Tejas's post, and his phone should buzz. In a normal web app that is one function: add one to the like count, then send the push.
 
-When I built **Socio3**, I hit an immediate wall: a blockchain is **asynchronous and blind to the web**. A smart contract cannot make an outbound HTTP call, trigger Firebase Cloud Messaging, or wake up Tejas's phone.
+In **Socio3**, likes reach a contract and notifications live in Firebase, and the first can't talk to the second. A smart contract can't call a web address. It can't reach Firebase, and it has no idea that phones exist. It can change its own storage and emit events, and that is all.
 
-To deliver real-time UX on top of an immutable ledger, I had to build an **event-driven loop**:
-
-```text
-Like Button ──▶ Smart Contract ──▶ emits PostLiked() event
-                                         │
-                                   Polygon Node logs
-                                         │
-   ┌─────────────────────────────────────┴─────────────────────────────────────┐
-   ▼                                                                           ▼
-The Graph Indexer                                                      Node.js Backend
-   │                                                                           │
-GraphQL Feed updates                                                  Firestore DB updates
-                                                                               │
-                                                                               ▼
-                                                                      Push Notification
-```
+So who tells Tejas? Somebody outside has to be **watching**. In [Track 2](/learn/track-2/module-2/event-driven-data-loading) your browser did the watching while the page was open. Now we need something that watches all day, and that raises a harder question: what happens when the watcher blinks?
 
 ---
 
-### 1. The On-Chain Event Trigger
+### 1. Announce Once, Let Others React
 
-Solidity event logs are dramatically cheaper than `SSTORE` storage. Instead of maintaining an on-chain array of likers inside **Socio3**, I stored only a duplicate-guard boolean and emitted `PostLiked`:
+Think of a train station. The announcer says "the 9:15 is arriving" once. One person picks up their bag, another runs for coffee. The announcer doesn't know them and doesn't wait for them.
+
+That is **event-driven architecture**: one side announces what happened, and any number of listeners react in their own time.
+
+```text
+likePost() ──▶ emits PostLiked ──┬──▶ The Graph      ──▶ like counts in the feed
+                                 └──▶ our worker     ──▶ Firestore ──▶ Tejas's bell icon
+```
 
 ```solidity
-// SocialContract.sol
-event PostLiked(
-    uint256 indexed postId,
-    address indexed liker,
-    address indexed author,
-    uint256 timestamp
-);
+event PostLiked(uint256 indexed postId, address indexed liker, address indexed author);
 
 function likePost(uint256 postId) external {
-    require(!postLikes[postId][msg.sender], "Post already liked");
+    require(postAuthors[postId] != address(0), "No such post");
+    require(!postLikes[postId][msg.sender], "Already liked");
     postLikes[postId][msg.sender] = true;
-    
-    // Emit event for off-chain systems
-    emit PostLiked(postId, msg.sender, postAuthors[postId], block.timestamp);
+
+    emit PostLiked(postId, msg.sender, postAuthors[postId]);
 }
 ```
 
-Marking `postId`, `liker`, and `author` as `indexed` writes them into the transaction receipt's **32-byte log topics**, letting external indexers filter logs without scanning every byte of raw calldata.
+The contract stores only what it needs to enforce its own rule, which is one like per person. It keeps no counter and no list of likers, because an off-chain listener can work those out. This event costs roughly 2,000 gas, and a new storage slot costs more than 20,000.
 
 ---
 
-### 2. Two Asynchronous Consumer Pipelines
+### 2. What the Split Buys You
 
-Once Polygon mines the block, two independent consumers pick up the exact same `PostLiked` log:
+Suppose Firestore is down for an hour. In the one-function version, either the like fails too or the notification is lost.
 
-#### Pipeline A: The Feed Indexer (The Graph)
-1. **The Graph Node** ingests the block receipt and matches the `PostLiked` topic signature.
-2. My AssemblyScript handler increments `likeCount` on the `Post` entity in Postgres.
-3. Anyone refreshing the feed immediately sees the updated count via GraphQL.
+Here the likes keep landing, because the chain has never heard of Firestore. The events sit in their blocks, and when the service returns, the worker reads what it missed. The feed never noticed. **The chain is the one copy nobody can lose, and every listener can be rebuilt from it.**
 
-#### Pipeline B: The Notification Daemon (Express Backend)
-1. A lightweight listener (WebSocket RPC subscription or Graph/Alchemy webhook) catches `PostLiked`.
-2. It reads `author` and `liker` from the decoded event.
-3. Express writes a short-lived alert document to Firestore:
-   ```text
-   collection("notifications").add({
-     type: "like",
-     sender: likerAddress,
-     recipient: authorAddress,
-     postId: postId,
-     timestamp: timestamp
-   })
-   ```
-4. Tejas's browser has a Firestore `onSnapshot` listener attached, so his bell icon lights up within a second of block confirmation.
+That is true only if you keep one promise: **each piece of data has one owner.** Here the contract owns the likes. Everyone else holds a copy, and a wrong copy can be thrown away and built again.
+
+Socio3 V2 didn't keep that promise. When you tapped Like, the app wrote to Firebase *and* to the contract, as two separate writes. If one worked and the other failed, there were two different counts, and the design never said which was right. With events there's only one write, and the copies follow it.
+
+What does it cost you? Delay, and a new kind of bug. The listener runs on its own, so you have to plan for three things the single function never had to worry about.
 
 ---
 
-### 3. Decoupling Web2 Delivery from Web3 Truth
+### 3. Three Ways a Listener Goes Wrong
 
-Notice how clean the failure boundaries become:
-* **Blockchain:** Enforces the cryptographic rule (no double-liking) and emits the immutable log.
-* **The Graph:** Serves fast, paginated feed counts.
-* **Firebase:** Handles transient notification delivery.
+**It misses events.** The server restarts at 3 a.m. and the live connection drops. The events from those two minutes don't come again by themselves.
 
-If Firestore goes down for maintenance, zero likes are lost—the chain still recorded every `PostLiked` event, and I can replay missed blocks once the worker restarts. If The Graph lags, the UI still submits transactions directly to Polygon.
+*Fix:* write down the last block you finished. After a restart, continue from there.
+
+**It sees the same event twice.** It crashes after sending the push but before saving its place. On restart it reads that block again, and Tejas's phone buzzes twice.
+
+*Fix:* give every event a fixed ID, transaction hash plus log index, and refuse to handle an ID twice. Doing something twice with the same result as once is called being **idempotent**.
+
+**It sees an event that later un-happens.** This one surprises people. The newest blocks aren't settled yet. Sometimes the network replaces the last block or two with different ones. That is a **reorg**, short for reorganisation, and any transaction in the replaced blocks may move or vanish.
+
+*Fix:* for anything you can't take back, such as an email or a payment, wait a few blocks before you act.
 
 ---
+
+### 4. The Worker, With All Three Fixes
+
+It runs every few seconds:
+
+```typescript
+async function tick() {
+  const head = await client.getBlockNumber();
+  const safeHead = head - CONFIRMATIONS;          // fix 3: stay behind the newest blocks
+  const fromBlock = (await loadLastBlock()) + 1n; // fix 1: continue where we stopped
+  if (fromBlock > safeHead) return;
+
+  const maxTo = fromBlock + MAX_RANGE - 1n;       // providers limit the block range
+  const toBlock = maxTo < safeHead ? maxTo : safeHead;
+
+  const logs = await client.getContractEvents({
+    address: POSTS, abi: postsAbi, eventName: "PostLiked", fromBlock, toBlock,
+  });
+
+  for (const log of logs) {
+    const id = `${log.transactionHash}-${log.logIndex}`;
+    await createNotificationOnce(id, log.args);   // fix 2: does nothing if the id exists
+  }
+
+  await saveLastBlock(toBlock);                   // only after the work is done
+}
+```
+
+Look at the last line. What if you saved the block first and then did the work? A crash in between would skip those events forever. Saving last means a crash repeats work instead, and fix 2 makes repeating harmless. The two fixes only work as a pair.
+
+In Firestore, `createNotificationOnce` can be a single `doc(id).create(...)`, which fails if that document already exists.
+
+How many confirmations? It depends on what a mistake would cost you. A wrong bell icon is a shrug, so one or two blocks is fine. If the event releases real goods, wait until your network calls the block final.
 
 <RealityCheck>
-  Do not write state variables for temporary features (like 'last active time' or 'like counts') directly to Solidity variables if they are not needed for smart contract execution logic. Emit events instead. Storage costs gas; event logs are cheap.
+  A live WebSocket subscription feels better because it is instant, and it is fine as an extra. But it only tells you about events while it is connected. Keep the saved-block loop as the part you rely on.
 </RealityCheck>
 
 ---
 
-<LessonChallenge>
-  In a Web3 marketplace, a buyer places a bid. Design the event-driven notifications pipeline.
-  1. What event does the contract emit?
-  2. Which parameters should be indexed (topics)?
-  3. Sketch the pipeline that alerts the seller's browser without polling the RPC node.
+### 5. When Is This Too Much?
+
+If a person is looking at the page and only needs to know whether their own transaction worked, wait for the receipt. No worker needed. Build one when something must happen **while nobody is looking**: an alert, an email, a record in another system.
+
+<LessonChallenge id="event-driven-marketplace-bid">
+  In a marketplace, Radhika bids on Manas's NFT and he should get an alert. Choose the event and its three indexed fields. Then answer for your design: what happens if the worker is off for an hour, if it sees the bid twice, and if the block with the bid is replaced?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Build an Event-Driven Notification Listener With AI"
-  prompt="Write a Solidity `PostLiked` event with up to 3 `indexed` parameters, then scaffold a TypeScript/viem event-listener worker (or webhook handler) that writes idempotent notifications keyed by `${txHash}:${logIndex}` into Firestore/Postgres so duplicate block re-deliveries never spam the recipient."
+  title="Build a Listener That Survives a Restart"
+  prompt="Write a TypeScript worker with viem that reads PostLiked events from [contract] on [testnet] and saves notifications. Save the last finished block in the database and continue from it after a restart. Stay [N] blocks behind the newest block. Split reads into ranges my provider allows. Use transactionHash plus logIndex as a unique id, enforced by the database and not by a check in code. Save the block number only after all its events are handled. Then explain what happens if the process is killed at each line."
   watchFor={[
-    "Solidity allows at most 3 `indexed` parameters on non-anonymous events—make sure the AI doesn't put 4 and fail compilation.",
-    "Verify the off-chain worker deduplicates by `(transactionHash, logIndex)` so WebSocket reconnects or chain reorgs don't send duplicate push alerts."
+    "An 'if it doesn't exist, insert it' check in code can still run twice at once. The database must enforce the unique id.",
+    "The checkpoint must be saved after the work, never before.",
+    "Solidity allows at most three indexed parameters in a normal event."
   ]}
   deployChecks={[
-    "Test event emission in Foundry with `vm.expectEmit(true, true, true, true)` to verify indexed topics match your worker's ABI.",
-    "Track `lastProcessedBlock` in persistent storage so the worker can backfill missed events after a restart."
+    "Kill the worker halfway through a batch, start it again, and confirm nothing is missing or repeated.",
+    "Set the saved block back by 100 and confirm that nobody receives a second notification."
   ]}
 />
 
 <LessonQuiz
   quizId="track-3/module-2/event-driven-architecture"
-  title="Chapter Check: Event-Driven Web3 Loops"
+  title="Chapter Check: Event-Driven Systems"
   scope="chapter"
   trackSlug="track-3"
   moduleSlug="module-2"
   lessonSlug="event-driven-architecture"
   questions={[
     {
-      question: "Why does Socio3 emit `PostLiked(postId, liker, author, timestamp)` instead of pushing liker addresses into an on-chain `address[]` array?",
+      question: "Your worker crashes after sending a notification but before saving its block number. What makes the restart harmless?",
       options: [
-        "Solidity arrays cannot store addresses",
-        "Event logs are orders of magnitude cheaper than `SSTORE` arrays and let off-chain indexers/daemons react asynchronously",
-        "Events automatically send browser push notifications without a backend"
+        "A unique ID for each event that the database refuses to accept twice",
+        "Reading only the newest block after a restart",
+        "A faster RPC provider"
       ],
-      correctIndex: 1,
-      explanation: "On-chain arrays burn gas to write and break when iterated; event logs decouple cheap on-chain proof from rich off-chain indexing and notifications.",
+      correctIndex: 0,
+      explanation: "The worker will read that event again. Transaction hash plus log index lets it recognise work it has already done.",
       topic: "Event-Driven Pipelines"
     },
     {
-      question: "What does adding `indexed` to `postId`, `liker`, and `author` in a Solidity event actually do?",
+      question: "What is a reorg?",
       options: [
-        "Encrypts the fields on-chain",
-        "Stores them in searchable log topics inside the receipt so indexers and listeners can filter by them fast",
-        "Saves them inside the contract's `SSTORE` slots"
+        "A contract being deployed again",
+        "The indexer rebuilding its database",
+        "The network replacing its newest block or blocks with different ones"
       ],
-      correctIndex: 1,
-      explanation: "Indexed parameters become bloom-filterable log topics (up to 3 per event), making off-chain filtering fast without reading storage.",
-      topic: "Log Topics & Indexing"
+      correctIndex: 2,
+      explanation: "A transaction in a replaced block may move or disappear, so wait a few blocks before doing something you can't take back.",
+      topic: "Event-Driven Pipelines"
     },
     {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to build a Web3 notification daemon, what safeguard should you explicitly require?",
+      question: "Firestore is offline for an hour while people keep liking posts. What happens in this design?",
       options: [
-        "Deduplicate incoming events by `(txHash, logIndex)` and persist `lastProcessedBlock` for restarts",
-        "Poll `eth_call` on every user's browser every 500ms",
-        "Put 5 `indexed` fields on the Solidity event"
+        "Every like fails until Firestore returns",
+        "Likes are recorded on-chain, and the worker catches up afterwards",
+        "The likes succeed but those notifications are lost forever"
       ],
-      correctIndex: 0,
-      explanation: "Idempotency by `(txHash, logIndex)` and block checkpointing prevent duplicate alerts and missed notifications across restarts.",
-      topic: "Prompting & AI Setup"
+      correctIndex: 1,
+      explanation: "The contract doesn't know about Firestore. The events stay on the chain until the worker can handle them.",
+      topic: "Event-Driven Pipelines"
     }
   ]}
 />
