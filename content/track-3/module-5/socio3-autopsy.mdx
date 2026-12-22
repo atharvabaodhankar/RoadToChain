@@ -1,6 +1,6 @@
 ---
-title: "Socio3 autopsy — from naive RPC to decoupled production stack"
-description: "A postmortem on Socio3: tracing how direct JSON-RPC queries froze the browser at 1,000 posts, and how we rebuilt it using Privy, ERC-4337, The Graph, and Redis."
+title: "Socio3 autopsy — what V2 fixed, and what it got wrong"
+description: "A case study of Socio3, a social app on a testnet: why V1 was slow, what V2 repaired and in what order, which new problems V2 made, and why it is being retired."
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
@@ -14,152 +14,227 @@ hasDiagram: true
 hasMistake: true
 hasProject: true
 realProjectSource: "Socio3"
-heroProjectContribution: "The final system architectural review detailing the evolution from Socio3 V1 to V2."
+heroProjectContribution: "The full story of Socio3: V1's problems, V2's repairs, V2's own mistakes, and the decision to retire it."
 ---
 
-# Socio3 Autopsy: From Naive RPC to Decoupled Production Stack
+# Socio3 Autopsy: What V2 Fixed, and What It Got Wrong
 
 <LessonImage
   src="/images/track-3/socio3_autopsy.png"
-  alt="Socio3 V1 Direct RPC Fail vs Socio3 V2 Decoupled Production Stack"
-  caption="Socio3 V1 failed by querying state arrays directly via RPC. Socio3 V2 introduces Privy authentication, paymasters, caching gateways, and subgraphs to deliver a responsive feed."
+  alt="Socio3 V1 reading straight from the chain beside Socio3 V2 with its indexer, cache and sign-in services"
+  caption="V1 asked the chain for nearly everything. V2 gives each job to a separate part. You will meet the sign-in and gas parts on the right in Track 4."
 />
 
-When I shipped **Socio3 V1**, I chased ideological purity: every post, profile link, and interaction lived straight on-chain, and the React client read directly from Polygon via JSON-RPC.
+**Socio3** is a social app I built: photos, likes, follows, comments, chat and tips. It runs on Polygon Amoy, which is a testnet, so the coins in it have no value.
 
-On localhost with 20 posts, it felt fine. When we shared the demo at a developer meetup and hit 500 posts, the home feed took 4.5 seconds. By 1,200 posts, the browser's main thread locked up completely and Chrome popped a "Page Unresponsive" dialog. Meanwhile, 80% of new visitors bounced the second MetaMask demanded a 12-word seed phrase.
+I'd love to tell you that V1 was slow, V2 fixed it, and everyone was happy. The first half is true. But V2 also made problems of its own, and I'm retiring it and starting again with a V3.
 
-Here is the autopsy of why Socio3 V1 died at 1,200 posts—and how I rebuilt **Socio3 V2** into a decoupled production stack.
-
----
-
-### 1. The V1 Architecture and Its Failure Nodes
-
-```
-SOCIO3 V1 FLOW (Direct Contract reads):
-React Frontend ──▶ JSON-RPC Query ──▶ Public Node (Alchemy) ──▶ JS Array Sorting (Freeze!)
-```
-
-Four bottlenecks stacked on top of each other to kill V1:
-1. **Unbounded RPC Read:** Calling `getAllPosts()` shipped a huge ABI-encoded payload over HTTP, chewing through Alchemy Compute Units and tripping rate limits.
-2. **Browser-Side Sorting:** Because Solidity had no `ORDER BY`, React parsed, filtered, and sorted hundreds of posts on the UI thread.
-3. **Cold IPFS Gateway Latency:** Every post image hit a public IPFS gateway directly, adding 3–5 seconds of DHT lookup delay per card.
-4. **Seed-Phrase Dropoff:** Requiring MetaMask + gas tokens just to say "hello world" killed 80% of signups.
+So this autopsy has three parts: what hurt in V1, what V2 repaired, and what V2 got wrong. I think the third part is the most useful one.
 
 ---
 
-### 2. The Refactoring: Socio3 V2 Decoupled Stack
+### 1. V1, and How It Hurt
 
-The breakthrough was accepting one boundary: the blockchain's job is **tamper-evident validation**, never database querying or media hosting. So I split Socio3 V2 into clean Write, Read, and Cache pipelines:
+V1 began in October 2025. It was a React app, three contracts (posts, social, profiles) and MetaMask. Each photo and caption went to IPFS through Pinata, and the contract kept the pointer, the author and the time. Comments, chat and the like counts on the screen came from Firebase.
 
-```
-                  +──────────────────────────────────────────+
-                  |               WRITE PATH                 |
-                  |  Google Sign-in ──► Privy (Embedded)     |
-                  |  ──► UserOp ──► Pimlico Paymaster        |
-                  |  ──► Polygon (On-Chain Write)            |
-                  +──────────────────────────────────────────+
-                                       │
-                                       ▼ (Emits Event)
-                  +──────────────────────────────────────────+
-                  |               READ PATH                  |
-                  |  The Graph Subgraph ──► GraphQL DB       |
-                  |  ──► Upstash Redis Cache ──► Frontend    |
-                  +──────────────────────────────────────────+
-```
+It worked. Then it got slow, and these are the numbers I wrote down at the time, on the testnet:
 
-#### The Write Path (Fixing Onboarding):
-* **Embedded Wallets:** Integrated **Privy** for Google/Apple/email sign-in, generating a sharded embedded signer with zero seed-phrase screens.
-* **Account Abstraction (ERC-4337):** Paired the signer with a Smart Account so posts and likes became **UserOperations**.
-* **Gas Sponsorship:** Routed UserOps through a **Pimlico Paymaster** so Esha or Manas could sign up and post in 15 seconds with zero MATIC/POL in their wallet.
+| Symptom | The decision that caused it |
+| :--- | :--- |
+| Page ready in 3 to 8 seconds, and just as slow after a reload | About 20 IPFS fetches for each page, and nothing remembered the answers |
+| Feed took 5 to 10 seconds, with "Rate limit exceeded" errors | The browser searched old events itself, through the RPC |
+| Every new post made the feed heavier | `getAllPosts()` returned every post ever made, then each post needed its own extra calls |
+| New people had to install MetaMask and find test coins first | A wallet was the only way in |
 
-#### The Read Path (Fixing Scale):
-* **The Graph Indexing:** Replaced `getAllPosts()` with a Subgraph listening to `PostCreated` logs.
-* **Paginated GraphQL Reads:** One query replaced dozens of RPC calls:
-  ```graphql
-  query { posts(first: 10, orderBy: timestamp, orderDirection: desc) { id author text imageUrl } }
-  ```
-  Feed latency dropped from **4.5 seconds to 35 milliseconds**.
-* **Upstash Redis IPFS Proxy:** Wrapped Pinata lookups behind an Express + Redis cache so warm media metadata loads in under **80ms**.
+My notes also say that the feed would need 10 to 30 seconds "at scale". That one is an estimate, so I keep it out of the table.
+
+Look at the last row again. It's a different illness. The first three are **read** problems, and they hurt people who stayed. The last is a **write** problem, and it stopped people at the door. A faster feed does nothing for someone who never got in.
 
 ---
 
-### 3. Live From the Repo: Socio3's Actual V2 Architecture
+### 2. What V2 Repaired, in Order
 
-Don't take my word for it — here's the actual system architecture docs from the Socio3 repository, with every contract address, every service layer, and the real identity model we shipped:
+I didn't rewrite everything in one night. The rule was that **the old app must keep working after every step**, and the contracts must not change.
 
-<LiveProjectExample repo="Socio3" section="System Architecture" showMetadata={false} />
+**April 2026: reading.** [The Graph](/learn/track-3/module-3/why-the-graph-exists) took over the feed, the follower counts and the event searches. A small [server](/learn/track-3/module-4/why-backends-exist-in-web3) kept IPFS answers in Redis for seven days.
 
-And here's how the V2 identity model actually works — the dual EOA + Smart Account system:
+**May 2026: the front door.** People could sign in with Google or email, and a wallet was made for them in the background. Their account became a [smart account](/learn/track-4/module-3/smart-accounts-explained), a small contract that acts as their wallet, so that someone else could pay the gas. MetaMask stayed as a second door. Track 4 teaches all of this slowly.
 
-<LiveProjectExample repo="Socio3" section="V2 Identity Model" showMetadata={false} />
+```text
+WRITE   sign in ──▶ approve ──▶ contract on Polygon Amoy ──▶ PostCreated event
+                                                                  │
+READ    screen ◀── Redis (captions, image links) ◀── The Graph ◀──┘
+```
+
+I measured again, on the same testnet:
+
+| | Before | After |
+| :--- | :--- | :--- |
+| Feed and profile numbers | 5 to 10 seconds | Under 200 ms |
+| Page ready, first visit | 3 to 8 seconds | About 1.5 seconds |
+| Page ready, repeat visit | 3 to 8 seconds | About 65 ms |
+
+These are one developer's measurements on a small app, so don't quote them as a benchmark. The size of the drop is the lesson: **most of the waiting was work that nobody needed to repeat.**
 
 ---
+
+### 3. Two Surprises on the Way
+
+**One person, two addresses.** With a smart account, one address signs and another one acts:
+
+```text
+Google sign-in ──▶ key address         signs, and nothing more
+                        │ controls
+                        ▼
+                   smart account       posts, follows, tips. This is the profile
+```
+
+My faucet sent a few test coins to new users, using a plain transfer with about 25,000 gas. Sent to the key address, it worked. Sent to the smart account, it **reverted**, because receiving coins there runs a little code, and that needed more gas. The receipt said `status: 0x0`. The coins weren't lost, since a revert undoes the transfer, but the sender still paid the gas. The fix was to pay the key address, then give the user one button to move the coins across.
+
+**Some keys stayed in the browser.** In April the faucet's password moved to the server. The Pinata upload keys didn't. They stayed in the website's JavaScript until December 2026, when uploads finally went through the server, with a login check and an image check. Moving one secret feels like finishing the job. Search for all of them.
+
+Some keys work like a payment card. I once got [a bill of around $512](/learn/track-4/module-5/consumer-web3-realities) from Pimlico, the service that sponsors the gas.
+
+---
+
+### 4. What V2 Got Wrong
+
+Now the uncomfortable part.
+
+**It had too many parts.** The contracts, The Graph, Firebase, Redis, our server, Pinata, the sign-in service, the gas service. Each one was added to solve something. But I kept adding and never took anything away, and every part brought its own keys, limits and bad days.
+
+| If this stops... | Users notice |
+| :--- | :--- |
+| The Graph | The feed is old or empty |
+| Redis | Pages are slow again |
+| Our server | No faucet, no uploads |
+| Firebase | No comments, no chat, no likes on the screen |
+| The sign-in service | Nobody new gets in |
+| The gas service | Posts and likes fail for Google and email users |
+
+**The parts disagreed.** A like was written to Firebase *and* to the contract. A post lived in the contract, in The Graph's database, in Redis and in Firestore. When two copies say different things, which one is right? The design never said, so the code couldn't either. [One owner for each piece of data](/learn/track-3/module-2/event-driven-architecture) would have.
+
+**Nobody could delete their own post.** Many of my teachers asked the same question: if someone can't delete their own post, what is the use of a social media app? They were right. The contract has no function for it.
+
+**And the report system didn't do what I thought it did.** That one deserves its own section.
+
+---
+
+### 5. Find the Mistake: The Rule That Wasn't There
+
+The idea was that users report a bad post, and the contract compares reports with likes. A popular post shouldn't vanish because of a few angry people. Here is the code, shortened. How many reports remove a post with 500 likes?
+
+```solidity
+uint256 public reportThreshold = 10;  // Minimum reports needed
+uint256 public reportToLikeRatio = 2; // Reports must be 2x likes to auto-remove
+
+function _checkAutoRemoval(uint256 postId) internal {
+    uint256 reports = reportCounts[postId];
+
+    if (reports >= reportThreshold) {
+        _removePost(postId, "Exceeded report threshold");
+        return;
+    }
+    // We'll check likes from SocialContract in the frontend
+    if (reports >= 3) {
+        _removePost(postId, "Multiple reports on low-engagement content");
+    }
+}
+```
+
+**Three.** Not ten, and not a thousand.
+
+- `reportToLikeRatio` is declared, and you can even change it. No removal code ever reads it.
+- A comment says the likes will be checked in the frontend. But this runs inside the contract, and the contract never asks anybody for the likes.
+- The `10` never matters, because the post is already gone at 3.
+
+My own guide described another rule again: five reports, or three if the post has no likes. So the comment, the guide and the code told three different stories, and only one of them runs.
+
+It gets worse. The contract counts one report per **address**, and [addresses are free](/learn/track-3/module-4/rate-limiting-and-abuse). Three reports can be one person. And there is no function to undo a removal.
 
 <MistakeCallout>
-  **The Direct RPC dependency:**
-  Assuming an RPC provider (like Alchemy, Infura, or QuickNode) can act as your main database query engine is a fatal architectural mistake. RPC nodes are designed to validate and route state mutations, not to run heavy queries or custom sorting. Any data that needs to be displayed in a feed must go through an indexing layer.
+  **Believing the comment.** A comment says what somebody meant. Only the code says what happens. Before you deploy, write each rule as a test: "a post with 500 likes and 3 reports stays up". That test would have failed in a second, before the rule became permanent.
 </MistakeCallout>
+
+Could I just patch it? Not in place. A deployed contract like this one can't be edited. A new rule means a new contract at a new address, and then every post, every like and all the other parts have to follow.
 
 ---
 
-<LessonChallenge>
-  Analyze the frontend loading lifecycle of your dApp. Open the Network tab in your browser console. How many JSON-RPC requests (`eth_call`) does your page make on load? Can you consolidate these calls into a single query or migrate them to a Graph subgraph? Sketch the decoupled flow on your design board.
+### 6. Why Retiring It Was Fair
+
+I could have fixed these one at a time. But look at what they are. Deleting, reporting and "who owns this number?" aren't bugs in a file. They are **decisions we never settled**, and the rest was built on top of them.
+
+So instead of patching V2, I'm retiring it and building a V3. The work isn't wasted. The faster reads, the easier sign-in and these lessons all came out of it.
+
+When is retiring the right choice, and when is it just running away? I'd ask three questions:
+
+1. Are the problems in the **foundation**, or in one part you can replace?
+2. Does each fix need changes in many other parts?
+3. Can you write down what you'll decide differently? If you can't, you'll build the same app again.
+
+<RealityCheck>
+  If you're starting today, don't copy V2's boxes. Take two habits from it, because they're cheap now and painful later: **emit a clear event for every change**, and **never read a growing list from the contract**. Add any other part only when you can name the problem it removes, and what it lets you take away.
+</RealityCheck>
+
+<LessonChallenge id="socio3-autopsy-failure-table">
+  You're designing a photo app, and the contract doesn't exist yet. Write its delete and report rules in plain sentences. Who can remove a post, and who can bring it back? What really disappears: the post on the screen, the file, or the record on-chain? What counts as one report, when addresses are free? Then write three tests for your rules, each one a sentence like "a post with 500 likes and 3 reports stays up".
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Run a Socio3-Style Read/Write Split Audit With AI"
-  prompt="Audit this dApp codebase and separate its Read Path from its Write Path: (1) flag every `eth_call` or `readContract` inside list/feed components and replace them with a paginated Subgraph GraphQL query + Upstash Redis CID cache proxy, and (2) flag any raw MetaMask-only onboarding blocker and outline the Privy + ERC-4337 Paymaster UserOp write flow."
+  title="Check the Rules and the Parts Before You Deploy"
+  prompt="Read this project, including its contracts, comments and docs. First, list every rule about who can delete, hide, report or restore content. For each rule, give three columns: what the comments and docs say, what the code really does (quote it), and whether they match. Mark every variable that is set but never read. Second, for each kind of data (posts, likes, follows, comments), list every place it is stored, and say which one is the owner and which are copies. If there is no clear owner, say so. Third, for each service, name the specific problem it removes and quote the code that uses it. If you can't find the problem, say the service may not be needed. Do not change any code."
   watchFor={[
-    "Agents often migrate the feed to GraphQL but leave 20 individual `useReadContract` calls inside each `<PostCard />` for like counts or author usernames—index those in the Subgraph too.",
-    "Ensure the Paymaster sponsorship policy has per-user rate limits so bots can't drain your Pimlico gas tank."
+    "AI may repeat a comment as if it were the rule. Ask for the line of code that enforces it.",
+    "AI likes adding services. Ask what pain each one removes today, and what you could take away.",
+    "A report count per wallet address is not a count of people."
   ]}
   deployChecks={[
-    "Measure cold-load feed latency and count total `eth_call` network requests in DevTools before and after the refactor.",
-    "Verify a first-time user can sign in and execute a sponsored action without installing a browser extension."
+    "Write one test for each rule, in plain words first. Include the case where a popular post gets a few reports.",
+    "Turn off each service once on a test deployment, and write down what users notice.",
+    "Search the built JavaScript of your website for every key and password you use."
   ]}
 />
 
 <LessonQuiz
   quizId="track-3/module-5/socio3-autopsy"
-  title="Chapter Check: Socio3 Architecture Autopsy"
+  title="Chapter Check: Socio3 Autopsy"
   scope="chapter"
   trackSlug="track-3"
   moduleSlug="module-5"
   lessonSlug="socio3-autopsy"
   questions={[
     {
-      question: "In Socio3 V1, what combination caused Chrome to freeze at 1,200 posts?",
+      question: "V1's pages were just as slow after a reload. What does that tell you?",
       options: [
-        "CSS animations on post cards",
-        "Fetching the entire unbounded array via `getAllPosts()` over RPC, sorting it in the browser main thread, and hitting uncached IPFS gateways",
-        "Using GraphQL instead of REST"
+        "Polygon had stopped producing blocks",
+        "Nothing remembered the IPFS answers, so every visit fetched them again",
+        "MetaMask was blocking the page"
       ],
       correctIndex: 1,
-      explanation: "Direct `O(N)` RPC reads + main-thread sorting + 3–5s IPFS cold lookups compound into browser freezes and RPC rate limits.",
+      explanation: "The content behind a CID never changes, so it only needs to be fetched once. V2 kept it in Redis.",
       topic: "RPC & Read Path Failure"
     },
     {
-      question: "How did Socio3 V2 drop feed load latency from 4.5 seconds down to ~35ms–80ms?",
+      question: "The contract sets reportThreshold to 10, but also removes a post when reports >= 3. A popular post gets 3 reports. What happens?",
       options: [
-        "By switching to a faster MetaMask version",
-        "By decoupling the Read Path into a paginated Subgraph GraphQL query plus an Upstash Redis proxy caching immutable IPFS CIDs",
-        "By storing JPEG bytes directly in Solidity structs"
-      ],
-      correctIndex: 1,
-      explanation: "The Graph handles indexed pagination/sorting in ~35ms, and Redis eliminates repeated 3–5s IPFS DHT lookups.",
-      topic: "Decoupled Read Stack"
-    },
-    {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to audit an existing dApp's read performance, which hidden anti-pattern should you check inside `<PostCard />`?",
-      options: [
-        "Per-card `useReadContract` calls that quietly fire N separate `eth_call` requests even after the main list uses a Subgraph",
-        "Using Tailwind CSS classes",
-        "Passing `first: 10` in GraphQL"
+        "It is removed, because the code never looks at likes",
+        "It stays, because the threshold is 10",
+        "It stays, because the ratio protects popular posts"
       ],
       correctIndex: 0,
-      explanation: "Per-item RPC hooks recreate an N+1 RPC waterfall on every feed render; all list-item metadata should come from the indexed query.",
-      topic: "Prompting & AI Setup"
+      explanation: "The ratio was declared and never used. Read what the code does, not what the comment promises.",
+      topic: "Read the Code, Not the Comment"
+    },
+    {
+      question: "A like is saved in Firebase and in the contract, and the two counts differ. What was missing from the design?",
+      options: [
+        "A third copy to compare with",
+        "A faster RPC",
+        "One owner for the data, with every other copy built from it"
+      ],
+      correctIndex: 2,
+      explanation: "When two places are both the truth, nobody can say which is wrong. Pick one owner first.",
+      topic: "One Owner for Each Piece of Data"
     }
   ]}
 />

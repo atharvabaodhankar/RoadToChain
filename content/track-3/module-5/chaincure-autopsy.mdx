@@ -1,6 +1,6 @@
 ---
 title: "ChainCure autopsy — role permissions and trust boundaries"
-description: "A postmortem on ChainCure: how a single compromised key halted a pharmaceutical supply chain, and how to design multi-signature role constraints."
+description: "A postmortem on ChainCure: how a single stolen key could halt a pharmaceutical supply chain, and how to design multi-signature role constraints."
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
@@ -22,179 +22,219 @@ heroProjectContribution: "Security audits and cryptographic boundaries for multi
 <LessonImage
   src="/images/track-3/chaincure_autopsy.png"
   alt="Compromised RBAC vs Multi-Signature Threshold Defense"
-  caption="RBAC permissions fail completely if a single role key is compromised. A secure supply chain maps critical actions to multi-signature threshold bounds, verifying multiple signers before state changes."
+  caption="Top: one stolen key is enough to stop the supply chain. Bottom: two of three operators must agree, so one stolen key does nothing."
 />
 
-When I architected **ChainCure**—a pharmaceutical tracking platform—I needed five distinct actors to coordinate safely on-chain: Manufacturers, Distributors, Warehouses, Pharmacies, and Regulators.
+The other two autopsies began with something that went wrong. This one is different. Nobody attacked **ChainCure**, and nothing broke. We'll find the failure in a thought experiment, which is the cheapest place to find one.
 
-In V1, I reached straight for standard OpenZeppelin `AccessControl` (RBAC). Only `DISTRIBUTOR_ROLE` could verify shipments, and only `MANUFACTURER_ROLE` could register drug batches. Clean on paper.
+ChainCure follows medicine on a testnet. A manufacturer registers a batch and passes it to a distributor, who passes it to a pharmacy. An admin approves who may join. What it doesn't have is a way to say "this batch is fake, stop using it". So let's design that button together, starting with the version most of us would write first. Every role gets its own actions, and it looks clean on paper. Then run one scenario through it: *a distributor's laptop gets malware tonight.*
 
-Then I ran a simple threat model against a real-world failure: a regional distributor's laptop gets hit with malware and their private key leaks off disk. Before an admin can submit a `revokeRole()` transaction, the attacker uses that single compromised key to mark thousands of real batches as "counterfeit"—halting pharmacy deliveries across an entire region.
-
-Here is the autopsy of why single-key RBAC breaks on high-impact state transitions, and how I refactored ChainCure around **threshold multi-signature bounds**.
+The attacker now has that distributor's key. Before an admin can call `revokeRole()`, they mark thousands of real batches as counterfeit. Pharmacies refuse the deliveries. Patients go home without medicine. And every one of those transactions was **allowed**.
 
 ---
 
-### 1. The Single Point of Failure (SPOF) in RBAC
+### 1. The Symptom
 
-In standard RBAC, authorization is binary:
+There isn't one, and that's the frightening part. The contract would work exactly as written. No error, no revert, nothing strange in the tests. A block explorer would show a registered distributor doing registered things.
+
+---
+
+### 2. The Cause
 
 ```solidity
-// ❌ Naive authorization check
-function verifyShipment(uint256 batchId, bool isAuthentic) public {
+function verifyShipment(uint256 batchId, bool isAuthentic) external {
     require(hasRole(DISTRIBUTOR_ROLE, msg.sender), "Not authorized");
-    batches[batchId].isAuthentic = isAuthentic; // Single-key compromise target!
+    isCounterfeit[batchId] = !isAuthentic;
 }
 ```
 
-A smart contract cannot tell whether Sakshi physically clicked "Approve" or malware signed the transaction from Sakshi's machine—it only checks `ecrecover == address`. Giving one hot key unilateral power to halt a supply chain turns that single laptop into a catastrophic blast radius.
+Read the `require` the way you learned in Track 1. It proves that a distributor's **key** made this call. It can't tell whether Sakshi pressed the button, or malware on Sakshi's laptop did. To a contract they're the same thing.
+
+So one key, on one ordinary laptop, could stop medicine for everybody.
 
 ---
 
-### 2. The Solution: Multi-Signature Handshakes and Threshold Authorization
+### 3. The Decision Behind It
 
-To eliminate the single point of failure, I refactored ChainCure's critical mutations to require **threshold cryptographic signatures**. Multiple authorized signers approve the payload off-chain, and the contract verifies all `REQUIRED_SIGNATURES` via `ECDSA.recover` before touching state:
+The first version decided **who** may act, and stopped there. It never asked **how much damage** each action could do. Accepting a shipment and condemning a batch got the same protection, one key, although one of them is paperwork and the other closes pharmacies.
 
-```
-SINGLE-KEY FLOW (Vulnerable):
-[ Compromised Distributor ] ──▶ verifyShipment() ──▶ State Mutated (System Halted)
+That is why the [actor map](/learn/track-3/module-1/actor-modeling) in lesson 1 has the column "if this key is stolen". Fill it in, and this failure is visible before any code exists.
 
-THRESHOLD MULTI-SIG FLOW (Secure):
-[ Distributor 1 Signature ] ─┐
-                             ├──► verifyShipmentWithSignatures() ──► Check Threshold ──► State Mutated
-[ Distributor 2 Signature ] ─┘    (Requires 2-of-3 signatures / Single compromise fails)
-```
+---
 
-Here is the threshold validation pattern I implemented:
+### 4. The Repair
+
+Condemning a batch should need more than one person. Following the actor map, it belongs to the regulators, and two of them must agree. They sign off-chain, and anyone can deliver the signatures:
 
 ```solidity
-contract SecureChainCure {
+contract RecallRegistry {
     using ECDSA for bytes32;
+    using MessageHashUtils for bytes32;
 
-    mapping(address => bool) public isAuthorizedDistributor;
-    uint256 public constant REQUIRED_SIGNATURES = 2;
-    mapping(uint256 => uint256) public txNonces; // Prevent replay attacks
+    uint256 public constant REQUIRED = 2;
+    mapping(address => bool) public isRegulator;
+    mapping(uint256 => uint256) public nonces;
+    mapping(uint256 => bool) public isCounterfeit;
 
-    // Requires multiple distributor signatures to flag a counterfeit report
-    function reportCounterfeit(
-        uint256 batchId,
-        bool isAuthentic,
-        uint256 nonce,
-        bytes[] memory signatures
-    ) public {
-        require(signatures.length >= REQUIRED_SIGNATURES, "Insufficient signatures");
-        require(nonce == txNonces[batchId], "Invalid nonce");
-        txNonces[batchId]++;
-
-        // Reconstruct the signed message hash
-        bytes32 messageHash = keccak256(abi.encodePacked(batchId, isAuthentic, nonce));
-        bytes32 ethSignedMessageHash = messageHash.toEthSignedMessageHash();
-
-        address lastSigner = address(0);
-        uint256 validSignatures = 0;
-
-        for (uint256 i = 0; i < signatures.length; i++) {
-            address signer = ethSignedMessageHash.recover(signatures[i]);
-            
-            // Prevent duplicate signatures from the same address
-            require(signer > lastSigner, "Signatures must be ordered to prevent duplicates");
-            lastSigner = signer;
-
-            if (isAuthorizedDistributor[signer]) {
-                validSignatures++;
-            }
+    constructor(address[] memory regulators) {
+        for (uint256 i = 0; i < regulators.length; i++) {
+            isRegulator[regulators[i]] = true;
         }
+    }
 
-        require(validSignatures >= REQUIRED_SIGNATURES, "Threshold not met");
-        
-        // Execute the state change
-        batches[batchId].isAuthentic = isAuthentic;
+    function setCounterfeit(uint256 batchId, bool value, bytes[] calldata signatures) external {
+        bytes32 digest = keccak256(
+            abi.encode(batchId, value, nonces[batchId], block.chainid, address(this))
+        ).toEthSignedMessageHash();
+
+        address last = address(0);
+        uint256 valid = 0;
+        for (uint256 i = 0; i < signatures.length; i++) {
+            address signer = digest.recover(signatures[i]);
+            require(signer > last, "Signers must be in order");
+            last = signer;
+            if (isRegulator[signer]) valid += 1;
+        }
+        require(valid >= REQUIRED, "Not enough regulators");
+
+        nonces[batchId] += 1;
+        isCounterfeit[batchId] = value;
     }
 }
 ```
 
----
+Slowly now, because two parts carry most of the weight:
 
-### 3. Three Rules I Never Break Now
+**The digest** is what each regulator really agrees to: this batch, this value, this nonce, on this chain, in this contract. Leave one out and their signature means more than they intended.
 
-1. **Never put catastrophic mutations behind a single key.** Recalls, treasury sweeps, and role grants require threshold sign-off.
-2. **Bind every signature to a nonce, contract address, and `block.chainid`.** Without replay bounds, one valid signature gets re-submitted across batches or chains.
-3. **Separate crypto verification from human identity.** Signatures prove key possession, not human intent—use threshold bounds + timelocks for physical-world systems.
-
----
+**`signer > last`** looks odd. Addresses are numbers, so they can be put in order. If each signer must be larger than the one before, nobody can appear twice. Without that line, a thief with *one* key could submit the same signature two times and be counted as two people.
 
 <MistakeCallout>
-  **The Replay Signature Vulnerability:**
-  During early multi-sig trials, I didn't include nonces or batch IDs in the signed hash. When a distributor signed a message saying "Approve transaction," an attacker intercepted the signature and submitted it to a different batch. The contract validated the signature, recognized the distributor address, and approved the second batch automatically. Always include unique nonces, contract addresses, and chain IDs inside the signed hashing logic!
+  **A signature that is too general.** Leave the batch ID and the nonce out of the signed message, and a regulator signs what is basically "approve". Anyone who copies that signature can use it on a different batch, and the contract will accept it, because the signature is real. The signer agreed to one thing and the contract heard another.
 </MistakeCallout>
 
----
-
-### 4. Live From the Repo: ChainCure's Actual Architecture
-
-This is ChainCure's real README — the same project we've been dissecting. Everything described above is documented and version-controlled here:
-
-<LiveProjectExample repo="ChainCure" section="Project Overview" />
+There is one more weakness. A regulator's wallet shows them a hash like `0x8f3a...` and asks them to sign. They can't see which batch it is. A standard named [EIP-712](/learn/track-6/module-1/eip712-typed-signatures) lets the wallet show readable fields instead, and Track 6 teaches it. Use it before real people sign real recalls.
 
 ---
 
-<LessonChallenge>
-  Look at the role privileges in your system. Identify which roles can execute actions that are impossible or highly expensive to reverse (like pausing a contract or moving funds). Implement a multi-sig helper function inside your contract to protect these critical execution boundaries.
+### 5. Should You Write This Contract Yourself?
+
+Usually not. Read the code above to understand the pattern. For a real system, give `REGULATOR_ROLE` to an existing **multisig wallet** such as Safe, which is a contract that acts only when enough owners agree. ChainCure then goes back to a simple `onlyRole`, and the difficult code is code that many people have already checked.
+
+When is it worth writing your own? When the rule isn't just "any two of three". For example, "one regulator and one manufacturer".
+
+---
+
+### 6. What the Repair Costs
+
+Speed. Think of a batch that really is poisoned. It's Sunday, and one regulator is on a plane. Every minute spent finding a second signature, somebody may be taking that tablet.
+
+So the same rule that protects you from an attacker slows you down in an emergency. Which matters more? You don't have to choose, if you split the action in two:
+
+| Action | Keys | Why |
+| :--- | :--- | :--- |
+| Pause one batch for 24 hours | One regulator | Fast, small, and ends by itself |
+| Condemn a batch for good | Two of three | Large, and hard to take back |
+
+A stolen key can still cause trouble, so limit how many batches one regulator may pause in a day. But every pause ends by itself, and the others have time to remove the key. For changes to the rules themselves, you can also add [a waiting period](/learn/track-6/module-3/multisigs-and-timelocks), so that everyone sees a change before it takes effect.
+
+**Quick to pause, slow to destroy.** That shape fits almost any system with an emergency button.
+
+And here is where this button would sit in the real project:
+
+```text
+Manufacturer ──▶ Distributor ──▶ Pharmacy      each handover is recorded on-chain
+      │               │              │
+      └───────────────┴──────────────┴──▶      anyone can check a batch, for free
+
+Regulators    one key:  pause a batch for 24 hours
+              two keys: condemn it for good    ◀── the part we designed today
+```
+
+<RealityCheck>
+  Two of three is worth nothing if one person keeps all three keys, or if all three live on the same office laptop. The contract counts keys. Only you can make sure they belong to different people on different devices.
+</RealityCheck>
+
+<LessonChallenge id="chaincure-autopsy-pause-or-destroy">
+  Take the student election from lesson 1, or a system of your own. Pick its three most dangerous actions. For each, say whether you can split it into a quick, small, temporary version and a slow, permanent one. Then do the thought experiment: one key is stolen tonight. What is the worst thing you find in the morning?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Upgrade Single-Key RBAC to EIP-712 Multi-Sig With AI"
-  prompt="Refactor this high-impact `onlyRole` function into a 2-of-N EIP-712 threshold multi-sig check. Include `address(this)` and `block.chainid` in the EIP-712 domain separator, enforce `nonce == txNonces[batchId]`, require strictly ascending unique signers (`signer > lastSigner`) to block duplicate signatures, and write Foundry tests proving: (1) 1 compromised signer fails, (2) duplicate signatures from the same signer fail, and (3) replaying an old nonce reverts."
+  title="Run the Stolen-Key Exercise"
+  prompt="Here is my contract: [paste it]. For every role, assume its key was stolen an hour ago and nobody has noticed. List what the attacker can do, in order of damage, quoting the function. Then divide the actions into three groups: fine with one key, should need several keys, and could be split into a quick temporary action and a slow permanent one. Recommend an existing multisig wallet first, and custom signature code only if the rule can't be expressed that way. If you write signature checks, include tests for the same signer twice, a signature from another batch, another chain, another contract, and an old nonce."
   watchFor={[
-    "Agents often forget `signer > lastSigner` (or a seen check), allowing one compromised signer to pass their own signature twice and satisfy `REQUIRED_SIGNATURES = 2`.",
-    "Make sure `block.chainid`, `address(this)`, `batchId`, and `nonce` are all inside the signed digest—otherwise signatures can be replayed across batches or testnets."
+    "Custom signature code must reject the same signer appearing twice.",
+    "The signed data must include the action, the item, a nonce, the chain ID and the contract address.",
+    "Ask who can add or remove regulators. If one key can, the attacker only needs that one."
   ]}
   deployChecks={[
-    "Run Foundry negative tests for duplicate signers, cross-chain replay (`vm.chainId`), and stale nonces.",
-    "Confirm signers are distinct hardware/multi-party keys before deploying to production."
+    "On a testnet, try to condemn a batch with one key, and with one signature submitted twice. Both must fail.",
+    "Practise removing a stolen key, and time how long it takes."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-3/module-5/chaincure-autopsy"
-  title="Module 5 Mastery Check: Architecture Autopsies"
+  quizId="track-3/module-5"
+  title="Module Mastery Check: Architecture Autopsies"
   scope="module"
   trackSlug="track-3"
   moduleSlug="module-5"
   lessonSlug="chaincure-autopsy"
   questions={[
     {
-      question: "Why did standard OpenZeppelin `onlyRole(DISTRIBUTOR_ROLE)` fail in the ChainCure supply-chain threat model?",
+      question: "What does require(hasRole(DISTRIBUTOR_ROLE, msg.sender)) prove?",
       options: [
-        "OpenZeppelin AccessControl cannot verify `msg.sender`",
-        "One stolen distributor laptop key could unilaterally mark thousands of legitimate batches as counterfeit before admins could revoke it",
-        "RBAC costs 1 million gas per check"
+        "That a real distributor decided to do this",
+        "That the call was made with a distributor's key",
+        "That the batch was inspected"
       ],
       correctIndex: 1,
-      explanation: "Binary single-key RBAC creates a single point of failure on irreversible or halt-level actions; threshold signatures prevent one leaked key from freezing the system.",
+      explanation: "A contract sees keys, not people. Malware with the key looks exactly like its owner.",
       topic: "Trust Boundaries & Multi-Sig"
     },
     {
-      question: "In `SecureChainCure.reportCounterfeit()`, what attack does `require(signer > lastSigner)` block?",
+      question: "A 2-of-3 check recovers each signer but never compares them. How can a thief with one key pass?",
       options: [
-        "Reentrancy attacks",
-        "Submitting the exact same signer's signature twice (or out of order) to fake meeting the 2-signature threshold",
-        "Gas price spikes"
+        "By submitting the same signature twice",
+        "By paying a higher gas price",
+        "By using a different RPC provider"
       ],
-      correctIndex: 1,
-      explanation: "Enforcing strictly ascending recovered addresses guarantees every signature comes from a distinct authorized signer in O(1) extra memory.",
+      correctIndex: 0,
+      explanation: "Each copy counts as a valid signer. Requiring the signers in rising order makes a repeat impossible.",
       topic: "Signature Verification"
     },
     {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to implement multi-sig signature checks, which fields must be bound inside the signed message hash?",
+      question: "A dangerous action also has to be fast in an emergency. What is a good design?",
       options: [
-        "Action parameters, a sequential `nonce`, `address(this)`, and `block.chainid` (ideally via EIP-712)",
-        "Only the boolean `isAuthentic` flag",
-        "Only `msg.sender`"
+        "Let any one key do everything",
+        "Always ask for all three keys",
+        "One key for a short pause, several keys for the permanent action"
+      ],
+      correctIndex: 2,
+      explanation: "Quick to pause, slow to destroy. A stolen key does limited harm, and a real emergency isn't blocked.",
+      topic: "Trust Boundaries & Multi-Sig"
+    },
+    {
+      question: "A voting app fails late on election day, although nobody has changed the code. What does that suggest?",
+      options: [
+        "Work that grows with the amount of data",
+        "A stolen key",
+        "A wrong contract address"
       ],
       correctIndex: 0,
-      explanation: "Omitting nonce, contract address, or chain ID allows attackers to replay valid signatures across different batches, contracts, or chains.",
-      topic: "Prompting & AI Setup"
+      explanation: "If only the data changed, look for loops and lists that grow with it.",
+      topic: "Gas Limits & Unbounded Loops"
+    },
+    {
+      question: "Socio3 V2 was much faster than V1, and it is still being retired. Why?",
+      options: [
+        "Faster apps cost more gas",
+        "Basic decisions were never settled, such as who can delete a post and which copy of a like is the true one",
+        "The Graph stopped working"
+      ],
+      correctIndex: 1,
+      explanation: "Speed was repaired. The missing decisions sat underneath everything else, so patching one part would have meant changing many.",
+      topic: "One Owner for Each Piece of Data"
     }
   ]}
 />

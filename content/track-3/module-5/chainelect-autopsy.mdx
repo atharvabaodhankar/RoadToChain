@@ -1,6 +1,6 @@
 ---
 title: "ChainElect autopsy — gas limits and storage bottlenecks"
-description: "A postmortem on ChainElect: how a naive smart contract architecture hit the Block Gas Limit, how on-chain storage traversals fail, and how to pack slots for efficiency."
+description: "A postmortem on ChainElect: why too much on-chain data made it fail only sometimes, how a loop over voters hides a second limit, and what a contract really needs to store."
 track: 3
 trackName: "Blockchain System Design"
 trackColor: "#22c55e"
@@ -22,176 +22,226 @@ heroProjectContribution: "The final system audit and optimization guidelines for
 <LessonImage
   src="/images/track-3/chainelect_autopsy.png"
   alt="O(n) State Loop vs O(1) Constant Time Slot Pack Defense"
-  caption="Traversing arrays inside Solidity contracts scales linearly and hits Block Gas Limits. Constant-time checks and packed structures optimize operations to constant O(1)."
+  caption="The teaching contract in this lesson: with a loop, every new voter makes the next vote more expensive, until one no longer fits. With a counter, the cost stays flat."
 />
 
-I was sitting in my bedroom staring at the live dashboard of my first real deployment: **ChainElect**, a voting contract built for a university student election. At 50 votes, everything felt spotless.
+**ChainElect** was my first voting app. When I thought it was ready, I asked a lot of my friends to try it. With me and a few test accounts, it had worked. With a crowd, it broke. MetaMask showed errors, and parts of the page kept retrying without ever working.
 
-At 200 votes, the dashboard started dragging.  
-At 400 votes, "View Leaderboard" hung for 8 seconds.  
-At 700 votes, every single incoming student vote died with `Out of Gas`.
+It wasn't a bug in the code. I was trying to keep **too much data on the blockchain**. You read [that story in Track 1](/learn/track-1/module-4/blockchain-is-not-your-database): a small entry fits in one transaction, a big one doesn't, so the app failed only sometimes.
 
-I had to call off the live election. Here is the exact autopsy of how my first ChainElect contract ran straight into the EVM's physical Block Gas Limit—and how I rebuilt it so gas stays `O(1)` at any scale.
+There is also a second limit in the same contract, one that an ordinary voter never notices: [a loop that grows with every voter](/learn/track-1/module-4/how-i-broke-my-first-voting-system). It didn't break the app that day. Left alone, it would break a big enough election.
+
+An **autopsy** doesn't stop at "what was the bug?". It asks **"which decision made this certain, and what would have shown it earlier?"** We'll do three of these, always in the same order: the symptom, the cause, the decision, the repair, and what the repair costs.
 
 ---
 
-### 1. The Naive Design
+### 1. The Symptom
 
-In V1 of ChainElect, I wrote Solidity as if it were Postgres—pushing voter records into a dynamic array and scanning it on-chain:
+The two limits feel different from outside.
+
+**Too much data:** it works for one person and fails for the next, with the same code on the same day. The clue is the size of what each person tries to save.
+
+**A growing loop:** it works for everyone, and then for no one. Imagine an election day where `vote()` has such a loop. The first votes go through. By the afternoon, they cost more. In the evening, they fail, and every vote after that fails too. Nothing was deployed or changed in between. Both clues lead to one habit you can use for years: **when nothing changed except the amount of data, look for work that grows with the data.**
+
+---
+
+### 2. The Cause
+
+The first cause is simple arithmetic. Every 32 bytes saved on-chain fill another slot, at about 22,000 gas each, and one transaction may use only so much gas. A longer entry takes you closer to that wall, until one goes over it.
+
+The second cause is easier to see in code. This is a small teaching contract, not ChainElect's own. It stores more than it needs, and it puts a loop in the worst possible place, the vote itself:
 
 ```solidity
-// ❌ Naive voting architecture
-contract NaiveChainElect {
-    struct Voter {
-        address voterAddress;
-        bool hasVoted;
-        string voterName; // Storing variable-length strings on-chain
-    }
-
-    Voter[] public voters; // Dynamic array to store voters
-    
-    // To calculate the total vote count, I iterated through the array
-    function countVotes() public view returns (uint256) {
-        uint256 total = 0;
-        for (uint256 i = 0; i < voters.length; i++) { // O(N) gas loop!
-            if (voters[i].hasVoted) {
-                total++;
-            }
-        }
-        return total;
-    }
+struct Voter {
+    address voterAddress;
+    bool hasVoted;
+    string voterName;
 }
-```
+Voter[] public voters;
 
----
+function countVotes() public view returns (uint256) {
+    uint256 total = 0;
+    for (uint256 i = 0; i < voters.length; i++) {
+        if (voters[i].hasVoted) total++;
+    }
+    return total;
+}
 
-### 2. The Clinical Failure: The Block Gas Limit
-
-Every block enforces a hard **Block Gas Limit** (e.g., 30M gas on Ethereum). Cross it, and the EVM aborts the entire transaction while still burning the caller's gas.
-
-ChainElect tripped two traps at once:
-
-#### 1. The Dynamic Loop Gas Trap
-`countVotes()` walked `voters` in an $O(N)$ loop. Calling it off-chain looked "free"—until I called `countVotes()` inside the state-changing `vote()` transaction to enforce quorum:
-
-```solidity
 function vote(uint256 candidateId) public {
-    require(countVotes() < quorumLimit, "Quorum reached");
-    // ...
+    require(countVotes() < maxVotes, "Election is full");
+    // ...save the vote
 }
 ```
 
-Every new voter made the next voter's transaction more expensive:
-- At 50 voters: ~45,000 gas.
-- At 400 voters: ~360,000 gas.
-- At 700 voters: right past the transaction gas ceiling—every `vote()` reverted.
+`countVotes()` is marked `view`, so it looks free. It is free when a browser asks. But `vote()` calls it **inside a transaction**, and there every step is paid for.
 
-#### 2. On-Chain String Storage
-Putting `string voterName` inside `Voter` was pure gas burn. Dynamic strings spill across multiple 32-byte storage slots (`SSTORE` = **20,000 gas** per cold slot). Storing Tejas's or Radhika's full name cost more gas than casting the vote itself.
+How bad is it? Compile this loop, measure it, and you get roughly:
+
+| Voters | Gas for the loop alone |
+| :--- | :--- |
+| 50 | 130,000 |
+| 400 | 1,030,000 |
+| 700 | 1,790,000 |
+
+That is about 2,560 gas for every voter already in the list. The 700th student pays to read 699 strangers.
+
+Where exactly does it break? At the **smallest** limit in the way. First comes the gas limit on the transaction itself. A fixed number that was generous at 50 voters is far too small at 700. Raise it, and you reach the next wall: Ethereum currently allows about 16.8 million gas in one transaction, which this loop passes at around 6,500 voters. Behind that stands the block gas limit. Each wall you push back buys you time. None of them changes the slope.
+
+---
+
+### 3. The Decision Behind It
+
+The big entry and the long loop are only where it hurts. The real decision comes earlier, when you treat the contract as a **table**, the way you would in Postgres. A table invites you to put everything in it, and later to scan it.
+
+Ask instead: what does this contract need to *know* at the moment somebody votes? The list is tiny:
+
+- May this address vote?
+- Has it voted already?
+- How many votes does this candidate have?
+
+No question on that list needs the other voters. And no voter's *name* is needed at all. The teaching contract pays to store names that the voting rules never use.
 
 ---
 
-### 3. The Remediated Architecture
+### 4. The Repair
 
-I tore out the array loop and rebuilt ChainElect around constant-time `O(1)` writes:
+Store the answers to those questions, and nothing else:
 
+```solidity
+struct Voter {
+    bool registered;  // 1 byte
+    bool hasVoted;    // 1 byte
+    uint32 votedAt;   // 4 bytes, so all three share one slot
+}
+
+mapping(address => Voter) public voters;
+mapping(uint256 => uint256) public votesFor;
+uint256 public totalVotes;
+
+event Voted(address indexed voter, uint256 indexed candidateId);
+
+function vote(uint256 candidateId) external {
+    Voter storage v = voters[msg.sender];
+    require(v.registered, "Not registered");
+    require(!v.hasVoted, "Already voted");
+    require(candidateId > 0 && candidateId <= candidateCount, "No such candidate");
+
+    v.hasVoted = true;
+    v.votedAt = uint32(block.timestamp);
+    votesFor[candidateId] += 1;
+    totalVotes += 1;
+
+    emit Voted(msg.sender, candidateId);
+}
 ```
-NAIVE WRITE PATH:
-[ User ] ──► write voter name ──► SSTORE name string ──► O(N) validation loop (REVERT)
 
-OPTIMIZED WRITE PATH:
-[ User ] ──► check mapping ──► SSTORE uint256 slot ──► Increment counter O(1) (SUCCESS)
-```
-
-1. **O(1) Mappings + Running Counter:** Replaced the `voters` array scan with direct slot lookups and an incremented counter:
-   ```solidity
-   mapping(address => bool) public hasVoted;
-   uint256 public totalVotes; // Constant-time increment
-   ```
-2. **Off-Chain Voter Metadata:** Moved voter names/profiles off-chain, keeping only a 32-byte commitment hash or verified auth claim.
-3. **Storage Slot Packing:** Packed `address` (20 bytes) + `bool` (1 byte) into a single 32-byte slot:
-   ```solidity
-   // Packed into a single 32-byte slot (20 bytes address + 1 byte bool = 21 bytes)
-   struct OptimizedVoter {
-       address voterAddress; 
-       bool hasVoted;
-   }
-   ```
+Voter 10 and voter 10,000 now pay about the same. (A candidate's first vote costs a little more, because it writes to an empty slot.) The names belong in a database, where they can be corrected or deleted if a voter asks. A big file can live on IPFS, with only its fingerprint in the contract.
 
 ---
+
+### 5. What the Repair Costs
+
+No repair is free, and an honest autopsy says so. With a mapping, the contract **can no longer list its voters**. You can ask about one address, but you can't ask "who are they all?".
+
+So the leaderboard and the voter list now depend on events, and on [something off-chain that reads them](/learn/track-3/module-3/why-the-graph-exists). That's one more part to run, and one that can be late. I'd still make the trade every time. A late list is an annoyance. A blocked vote is the end of the election.
 
 <MistakeCallout>
-  **The View Loop Illusion:**
-  It is a common mistake to think: "If a function is marked `view`, its gas cost doesn't matter." While true for standard client reads, if a `view` function is called by a *state-changing* transaction (e.g. inside another contract or as a requirement check), the gas cost of the `view` loop is fully added to the transaction execution cost. Never put $O(N)$ dynamic loops inside checking logic.
+  **"It's only a view function."** Ask who calls it. From a browser it costs nothing. From inside a transaction the voter pays for every step. And even from a browser, a loop that keeps growing will one day be too long for the RPC provider.
 </MistakeCallout>
 
 ---
 
-### 4. Live From the Repo: The Real ChainElect
+### 6. What Would Have Shown It Earlier?
 
-Here's ChainElect's actual README — the project where all these gas failures happened. You can trace every optimization we discussed back to the real codebase:
+Two tests. First, save the **longest** entry your page allows, not a short one, and look at the gas. If it comes close to the limit, you have found the failure that shows up only sometimes.
 
-<LiveProjectExample repo="ChainElect" section="Project Overview" />
+Second, cast ten votes, then register and cast 1,000 more, and compare the gas of the last one with the tenth. If the number climbs, you've found next month's outage. Most tests ask whether votes are counted *correctly*. These two ask whether voting will still be *possible*.
 
 ---
 
-<LessonChallenge>
-  Take a look at your current smart contracts. Search for any `for` loops that iterate over dynamic arrays. Rewrite the contract using a mapping or state counter to eliminate the loop entirely. Calculate the gas savings using a mock test deployment.
+### 7. What Is in My Real Code?
+
+Open ChainElect's contract today, and you'll find candidate names, votes and addresses. The voters' photos and profiles are kept off-chain, in Supabase.
+
+And the loop? Where is it in the real ChainElect? Not in `vote()`. That function uses a mapping, so each vote costs about the same. The loop over voters hides in a function that only an admin calls, the one that resets the election:
+
+```solidity
+for (uint256 i = 0; i < voterAddresses.length; i++) {
+    address voterAddress = voterAddresses[i];
+    voters[voterAddress].hasVoted = false;
+    voters[voterAddress].votedFor = 0;
+    emit VoterReset(voterAddress);
+}
+```
+
+It is easy to miss, because users never press that button. But each voter adds storage writes and an event to it. After a large enough election, **the reset no longer fits in one transaction, and the contract can never run a second election.** Can you think of a fix that needs no loop at all? One way is to number the elections and store votes under that number. Then "reset" just means adding 1.
+
+Here is the project, straight from its README:
+
+<LiveProjectExample repo="ChainElect" section="Features" />
+
+<RealityCheck>
+  Loops aren't evil. A loop over five candidates is fine, because five stays five. The danger is a loop whose length is decided by your users.
+</RealityCheck>
+
+<LessonChallenge id="chainelect-autopsy-slope">
+  Take any contract you have written or generated, and find every loop and every array that grows. For each one, write who controls its length and whether a transaction ever walks through it. Pick the worst and calculate: at 2,560 gas per item, how many items until it passes 16.8 million?
 </LessonChallenge>
 
 <AIAgentPlaybook
-  title="Run a Gas & Unbounded-Loop Autopsy With AI"
-  prompt="Audit this Solidity contract like a ChainElect postmortem: find every `for` loop over dynamic arrays, every `string` stored in state, and any unpacked struct. Refactor them to `O(1)` mappings + incremental counters + event logs, and write a Foundry scale test casting 2,000 votes confirming gas per `vote()` stays flat."
+  title="Find the Function That Will Die Later"
+  prompt="Review this contract for work that grows over time: [paste it]. List every loop and every growing array. For each, say who controls the length, whether a state-changing function reaches it directly or through a view function, and how gas grows with the number of items. Then write a Foundry test that measures the gas of the main action after 10 uses and after 1,000 uses, and fails if the second is more than 5% higher. Finally, suggest the smallest redesign, and tell me what the contract will no longer be able to answer after it."
   watchFor={[
-    "Agents love leaving a 'helper' `getAllVoters()` view function over a growing array—that still blows up RPC calls at scale.",
-    "Check that `totalVotes` updates atomically inside `vote()` rather than recalculating in a loop."
+    "Look for view functions that are called inside transactions. They are easy to miss.",
+    "The redesign should remove the loop, not just limit how long the list can be.",
+    "Ask what was lost. If the answer is 'nothing', the AI didn't think about listing."
   ]}
   deployChecks={[
-    "Run `forge test --gas-report` at 10 votes vs 2,000 votes and assert `vote()` gas does not grow with voter count.",
-    "Run `forge inspect ContractName storage-layout` to confirm structs are packed cleanly."
+    "Run the gas test with 1,000 uses before every release.",
+    "Check that the app estimates gas instead of sending a fixed limit."
   ]}
 />
 
 <LessonQuiz
   quizId="track-3/module-5/chainelect-autopsy"
-  title="Chapter Check: ChainElect Gas Autopsy"
+  title="Chapter Check: ChainElect Autopsy"
   scope="chapter"
   trackSlug="track-3"
   moduleSlug="module-5"
   lessonSlug="chainelect-autopsy"
   questions={[
     {
-      question: "Why did ChainElect's `vote()` transaction pass for the first 50 students and revert with `Out of Gas` at 700 votes?",
+      question: "countVotes() is a view function. Why did it make voting expensive?",
       options: [
-        "Ethereum bans voting contracts after 700 transactions",
-        "`vote()` called `countVotes()`, which looped over the growing `voters` array in O(N) until gas exceeded the block/transaction gas limit",
-        "Solidity booleans overflow after 512 writes"
+        "View functions always cost gas",
+        "It was public instead of external",
+        "vote() called it inside a transaction, so its whole loop was paid for"
       ],
-      correctIndex: 1,
-      explanation: "Calling an `O(N)` `view` loop inside a state-changing function adds the entire loop's gas cost to every transaction.",
+      correctIndex: 2,
+      explanation: "A view function is free only when it is called from outside. Inside a transaction, every step counts.",
       topic: "Gas Limits & Unbounded Loops"
     },
     {
-      question: "What was the fix that made `vote()` gas stay constant whether 50 or 50,000 students vote?",
+      question: "Which decision leads to both limits in this autopsy?",
       options: [
-        "Replacing the `voters` array scan with `mapping(address => bool) hasVoted` + a `uint256 totalVotes` counter, and moving `voterName` strings off-chain",
-        "Increasing the `voters` array size in the constructor",
-        "Using `uint8` instead of `uint256` for the loop index"
+        "Treating the contract as a table of voters instead of asking what it must know",
+        "Choosing Polygon instead of Ethereum",
+        "Deploying on the day of the election"
       ],
       correctIndex: 0,
-      explanation: "O(1) mappings and running counters decouple write cost from total user count.",
+      explanation: "A table invites you to store everything and then scan it. The contract needs only a few facts about the person voting.",
       topic: "O(1) State Design"
     },
     {
-      question: "When asking Cursor, Claude Code, Antigravity, or Kiro to catch ChainElect-style time bombs before launch, what test should you ask it to write?",
+      question: "What does a voting contract give up when it moves from an array to a mapping?",
       options: [
-        "A Foundry scale test that simulates 1,000+ sequential actions and asserts gas per call stays flat",
-        "A test with only 2 users",
-        "A unit test that mocks out the smart contract completely"
+        "Protection against voting twice",
+        "The contract can no longer list all voters by itself",
+        "The total number of votes"
       ],
-      correctIndex: 0,
-      explanation: "Testing with 2 users hides `O(N)` gas bugs; a 1,000+ iteration scale test exposes rising gas curves immediately.",
-      topic: "Prompting & AI Setup"
+      correctIndex: 1,
+      explanation: "Listing now depends on events and an off-chain reader. It's a good trade, but it is a trade.",
+      topic: "O(1) State Design"
     }
   ]}
 />
