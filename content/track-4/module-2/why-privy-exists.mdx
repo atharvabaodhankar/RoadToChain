@@ -17,72 +17,94 @@ hasProject: false
 
 # Why Privy Exists
 
-When I shipped Socio3 V1, I learned something nobody tells you in Solidity tutorials: **wallet providers and app developers have opposite incentives.**
+Socio3 V1 only let people in through MetaMask. Build an app like that, and you meet something nobody mentions in Solidity tutorials: **the people who build wallets and the people who build apps want opposite things.**
 
-External wallets like MetaMask or Rainbow are built to be general-purpose crypto vaults. They want users inside *their* extension, reviewing every single hex popup manually. Meanwhile, as an app builder, I needed Esha to open my app, sign in with Google in two taps, and start posting without a 10-minute onboarding lecture.
+A wallet company wants you to slow down. Stop, read, check the amount, approve. That is its job, because it protects everything you own.
 
-Privy exists to close that exact gap.
+I wanted Esha to open Socio3, sign in, and post something silly about lunch.
 
----
-
-### 1. The Structural Conflict: External Vault vs. Consumer App
-
-Look at the mismatch between what a standalone wallet wants and what a consumer product needs:
-
-* **Standalone Wallets Optimize for Caution:** Every action asks *"Are you sure?"*, keeps the user aware of gas, chain IDs, and signatures, and pulls attention outside your app.
-* **Consumer Apps Optimize for Flow:** Users expect signup to take seconds, interactions (liking, posting, saving) to feel instant, and keys to stay out of sight.
-
-Asking Sakshi to install a separate browser extension just to use a social app is like forcing her to install pgAdmin before she can comment on Instagram.
+Neither of us was wrong. But every one of my users had to pass through their product to reach mine. So the question became: what if a user could have a real wallet without ever visiting a wallet app?
 
 ---
 
-### 2. The Embedded Wallet Shift
+### 1. The Hotel Safe
 
-Instead of sending users out to an external wallet, **Privy lets your app provision an embedded wallet behind standard Web2 auth**:
+When you travel, you can carry a heavy personal safe from home. It's yours, it works in every hotel, and you drag it through every airport. That is MetaMask.
+
+Or you can use the small safe that is already in the room. You set the code and the hotel can't simply open it, but you never had to buy a safe, carry it, or learn how safes work. It was there when you opened the cupboard.
+
+The second one is an **embedded wallet**: a real wallet that is built into the app, and created for the user when they sign in.
+
+**Privy** is a company that provides embedded wallets to developers. It's what I used in Socio3 V2. Dynamic, Turnkey, Web3Auth and others do a similar job, so learn the idea first and the product second.
+
+---
+
+### 2. What Happens When Tejas Signs In
 
 ```
-TRADITIONAL DAPP AUTHENTICATION:
-[ Mainstream User ] ────> [ Your App ] ── Require Wallet ──> [ Install MetaMask Extension ] 
-                                                                    │
-                                                                    ▼
-                                                            [ 12-Word Seed Phrase ]
-                                                                    │
-                                                                    ▼
-                                                            [ Buy gas on Coinbase ]
+BEFORE: bring your own wallet
+open app → install extension → save 12 words → switch network → find gas → use the app
 
-MODERN EMBEDDED AUTHENTICATION:
-[ Mainstream User ] ────> [ Your App ] ── OAuth ──> [ Google Sign-In ] ──> [ Ready to Use ]
-                                                                                │
-                                                                                ▼
-                                                                     (Silent sharded keypair)
+AFTER: embedded wallet
+open app → type the code from your email → use the app
+                        │
+                        └─ a wallet is created here, quietly
 ```
 
-When Tejas clicks "Continue with Google":
-1. Privy runs standard OAuth / email verification.
-2. In the background, Privy generates a real secp256k1 **EOA (Externally Owned Account)**.
-3. That EOA can sign messages, EIP-712 payloads, and ERC-4337 `UserOperation`s immediately.
-4. Tejas just sees *"Signed in as tejas@gmail.com"*—no seed phrase modal, no extension prompt.
+Tejas types an email address and enters a six-digit code. Behind that one step:
+
+1. Privy checks the code, so it knows this really is Tejas.
+2. Privy creates a key pair for him. This is an ordinary account, the kind you met in Track 1 as an [EOA](/learn/track-1/module-2/what-onlyowner-actually-does).
+3. Your app receives the address and can ask that wallet for signatures.
+
+Tejas sees *"Signed in as tejas@example.com"*. No seed phrase, no extension, no new app.
+
+And the part I find most useful: it is a **real** Ethereum address. Any block explorer can show it, any contract can send to it, and your Solidity code cannot tell it apart from a MetaMask address.
+
+---
+
+### 3. "Wait, Isn't That Just a Company Holding My Keys?"
+
+You should be asking this. If an email login is enough to get a wallet, then somebody's server must be involved. So who can spend the money?
+
+There are three possible designs:
+
+| Design | Who can sign | What a leak means |
+| :--- | :--- | :--- |
+| **Your database holds every key** | Your company, any time | Every user is robbed at once |
+| **Seed phrase wallet** | Only the user | One careless user loses one wallet |
+| **Embedded wallet, Privy's kind** | Only a request that carries the user's valid login | It depends on how the key is protected |
+
+The first one is called **custodial**: the company holds the money for you, like a bank. Privy is built so that neither Privy nor you, the developer, holds a complete key.
+
+How can that be, when a signature needs a key? That deserves a lesson of its own, and it's [the next one](/learn/track-4/module-1/what-privy-does).
 
 <RealityCheck>
-  **Power Users Still Matter:** Embedded wallets don't have to ban MetaMask or Rabby. In Socio3 V2, we supported both: mainstream users got a silent Privy wallet via Google, while crypto-native builders could still link their existing external wallet if they wanted.
+  Embedded wallets don't remove trust. They move it. With MetaMask, the user trusts themselves not to lose 12 words. With an embedded wallet, the user trusts the provider's security, and the safety of their own email or Google account. For a social app that is usually a good trade. For life savings it may not be.
 </RealityCheck>
 
 ---
 
-### 3. Why It Isn't Just a Web2 Database
+### 4. Don't Throw Out the MetaMask Users
 
-If your server generated keys in Postgres, you'd be running a custodial bank—one breach and everything is gone. Privy keeps the non-custodial boundary intact with **key sharding + HSMs**, meaning neither your backend nor Privy alone can reconstruct a user's key or drain their account.
+Socio3 V2 kept both doors. People who signed in with Google or email got a quiet Privy wallet. People who already lived in crypto could still connect MetaMask.
+
+One setting decides whether this feels right. Privy can create a wallet for `"all-users"`, for `"users-without-wallets"`, or `"off"`, which is the default. Pick `"all-users"`, and someone who signs in with MetaMask suddenly owns a second, empty wallet, and wonders where their tokens went. You want the middle one, and it's the one Socio3 V2 used.
+
+<LessonChallenge id="why-privy-exists-which-wallet">
+  You are advising two teams. One builds a quiz game where players win badges. The other builds a tool for managing a company's treasury. Which kind of wallet would you recommend to each as the default, and what would you tell each team about the risk they are accepting?
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Design a Dual-Path Auth Modal (Social First, Wallet Optional)"
-  prompt="Configure a Next.js `PrivyProvider` and login button that prioritizes Google and Email login (`loginMethods: ['google', 'email', 'wallet']`, `showWalletLoginFirst: false`) while automatically provisioning embedded wallets for new users (`createOnLogin: 'users-without-wallets'`)."
+  title="Plan a Sign-In Screen With Two Doors"
+  prompt="I have a Next.js app where users must connect MetaMask. Plan a sign-in screen with two doors: email or Google for most people, and 'I already have a wallet' as a smaller second choice. Before any code, write the list of what each person sees, step by step, and what happens when the same person uses both doors on different days. Then list which Privy React SDK settings you would use, with a link to the current documentation page for each one."
   watchFor={[
-    "Make sure Cursor, Claude Code, Antigravity, or Kiro sets `createOnLogin: 'users-without-wallets'` instead of `'all-users'` if you don't want MetaMask users forced into duplicate wallets.",
-    "Check that `NEXT_PUBLIC_PRIVY_APP_ID` is read from env vars and never hardcoded."
+    "Privy's settings changed between versions. In version 3 the option is embeddedWallets.ethereum.createOnLogin. Older examples put createOnLogin one level higher.",
+    "Make the AI answer the 'same person, two doors' question. It is the case people forget, and it ends with one person owning two wallets."
   ]}
   deployChecks={[
-    "Verify both flows locally: (1) Google/email user gets an embedded wallet automatically, (2) MetaMask user can still connect without duplicate friction.",
-    "Check Privy Dashboard login method toggles match the array passed to `loginMethods`."
+    "Open the documentation links yourself and check that each setting exists in the version you install.",
+    "Ask someone outside crypto to read the plan. Any word they don't know should not be on the screen."
   ]}
 />
 
@@ -95,37 +117,37 @@ If your server generated keys in Postgres, you'd be running a custodial bank—o
   lessonSlug="why-privy-exists"
   questions={[
     {
-      question: "What core product conflict drove the shift from external wallets to embedded wallets like Privy?",
+      question: "What is an embedded wallet?",
       options: [
-        "External wallets cannot generate ECDSA signatures",
-        "External wallets optimize for high-friction vault security outside your app, whereas consumer apps need instant, native Web2 onboarding",
-        "MetaMask stopped supporting Polygon"
+        "A picture of MetaMask inside your website",
+        "A real wallet that is built into the app and created when the user signs in",
+        "A table of balances in your database"
       ],
       correctIndex: 1,
-      explanation: "Standalone wallets act as separate destinations with heavy confirmation friction, which breaks consumer app conversion.",
-      topic: "Embedded Wallet Shift"
+      explanation: "It has a real key and a real address on the chain. The user just never had to set it up.",
+      topic: "Embedded Wallets"
     },
     {
-      question: "In Privy config, what is the difference between `createOnLogin: 'users-without-wallets'` and `'all-users'`?",
+      question: "Why should most apps choose 'users-without-wallets' instead of 'all-users'?",
       options: [
-        "`users-without-wallets` only creates an embedded wallet for social/email users who don't already have one, avoiding redundant wallets for MetaMask users",
-        "`users-without-wallets` disables Google login",
-        "`all-users` deploys an ERC-4337 Paymaster automatically"
+        "So that people who connect MetaMask don't also get a second, empty wallet",
+        "Because 'all-users' turns off email login",
+        "Because it makes gas free"
       ],
       correctIndex: 0,
-      explanation: "Setting `users-without-wallets` gives social-login users an embedded signer while letting MetaMask power users use their existing wallet cleanly.",
-      topic: "Prompting & AI Setup"
+      explanation: "Two wallets for one person is confusing. Create one only for people who have none.",
+      topic: "Privy Setup"
     },
     {
-      question: "Why doesn't Privy turn your app into a custodial bank?",
+      question: "Manas says: 'Embedded wallets mean I no longer trust anyone.' What is the most accurate answer?",
       options: [
-        "Because keys are stored in plaintext cookies",
-        "Because embedded wallets cannot hold tokens",
-        "Because the private key is sharded so neither the app developer nor Privy can unilaterally reconstruct it or sign alone"
+        "Correct, there is no trust at all",
+        "Wrong, the app developer always holds the key",
+        "Not quite. You now trust the provider's security, and your own email or Google account"
       ],
       correctIndex: 2,
-      explanation: "Threshold key sharding keeps your backend at zero key shares and prevents Privy from signing without user authorization.",
-      topic: "Non-Custodial Architecture"
+      explanation: "The trust moved to a new place. That can be a good trade, but you should know you made it.",
+      topic: "Trust Models"
     }
   ]}
 />

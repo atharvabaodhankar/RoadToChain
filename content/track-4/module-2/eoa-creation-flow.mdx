@@ -1,12 +1,12 @@
 ---
 title: "EOA creation mechanics"
-description: "How Privy silently generates cryptographically secure local keys and stores them securely inside browser storage."
+description: "What happens between a Google login and a brand-new Ethereum account, and why the address has no transactions yet."
 track: 4
 trackName: "The Death of Traditional Web3 UX"
 trackColor: "#f59e0b"
 module: 2
 moduleName: "Embedded Wallets"
-lesson: 2
+lesson: 3
 difficulty: "advanced"
 estimatedMinutes: 11
 tags: ["wallets", "eoa", "cryptography"]
@@ -17,67 +17,107 @@ hasProject: false
 
 # EOA Creation Mechanics
 
-When Manas finishes a Google OAuth login in Socio3 V2, there is no spinning "mining your wallet" blockchain wait screen—his embedded **EOA (Externally Owned Account)** is ready in seconds without touching the chain at all.
+Manas signs in to Socio3 V2, and a moment later his profile shows an Ethereum address. There was no "creating your wallet on the blockchain" screen and no fee.
 
-Because Ethereum addresses are pure math, generating an EOA happens completely client-side. Let's trace what Privy actually executes under the hood.
+So here's a puzzle. If nothing was sent to the blockchain, **where did the account come from? And does the blockchain know it exists?**
 
----
-
-### 1. Local Entropy to `0x` Address
-
-Inside Privy's isolated iframe (`auth.privy.io`), the SDK derives a real secp256k1 keypair using standard Web Cryptography:
-
-1. **Entropy Generation:** It pulls 256 bits of cryptographic randomness from the browser's CSPRNG:
-   ```javascript
-   // Browser-native Web Crypto CSPRNG (never Math.random!)
-   const entropy = window.crypto.getRandomValues(new Uint8Array(32));
-   ```
-2. **Private Key & Sharding:** That 256-bit secret is split into shares (Device, Auth, Recovery) so the full key isn't left sitting in plaintext.
-3. **Public Key Derivation:** Multiplying the private scalar $d$ by the secp256k1 generator point $G$ produces the public key $Q = d \cdot G$.
-4. **Address Derivation:** Taking the last 20 bytes of `Keccak256` over the 64-byte uncompressed `(x, y)` public key (without the `0x04` prefix) gives the standard Ethereum address:
-   ```
-   Address = 0x + Keccak256(pubKeyXY).slice(-40)
-   ```
-
-Zero RPC calls. Zero gas spent. Manas now has a valid Ethereum address.
+The answer to the second question is no. Once you see why, a lot of wallet behaviour stops being mysterious.
 
 ---
 
-### 2. Why IndexedDB + Same-Origin Policy Protect the Device Share
+### 1. An Address Is Calculated, Not Registered
 
-Privy persists the **Device Share** in **IndexedDB** inside its own `auth.privy.io` iframe origin rather than dumping it into your app's `localStorage`:
+You learned in Track 0 that [an address is worked out from a key](/learn/track-0/module-4/keys-and-addresses). Nobody hands them out. These are the steps Privy runs inside its sealed computer when Manas signs in for the first time:
 
-* **IndexedDB durability:** Unlike session cookies or volatile memory, IndexedDB survives page reloads and holds structured cryptographic blobs cleanly.
-* **Cross-Origin Isolation:** Because the IndexedDB database belongs to Privy's iframe origin, even if a third-party analytics script or npm package on `app.socio3.com` tries to scrape `window.localStorage` or your domain's IndexedDB, the browser's **Same-Origin Policy (SOP)** blocks it cold.
+```
+random number            made by a secure random generator
+  └─ 12 words            yes, there is a seed phrase, Manas just never sees it
+       └─ private key
+            └─ public key
+                 └─ address      the last 20 bytes of the public key's hash
+```
 
-<RealityCheck>
-  **Don't Build Your Own `localStorage` Key Generator:** Every few weeks I see an AI-generated prototype that runs `ethers.Wallet.createRandom()` and saves `privateKey` directly in `localStorage`. Any XSS snippet or rogue browser extension can read `localStorage` in one line. Let Privy's isolated iframe + HSM handle key custody.
-</RealityCheck>
+Then the secret is split into the two shares from the last lesson, and the full version is thrown away.
+
+You can do the same calculation with viem. This is practice code, so never send real money to a key made this way:
+
+```ts
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+
+const key = generatePrivateKey();          // a new random secret
+const account = privateKeyToAccount(key);  // maths only, no network
+
+console.log(account.address);              // 0x...
+```
+
+Turn off your Wi-Fi and run it. It still works. That's the whole point: there is nobody to ask.
 
 ---
 
-### 3. What Happens When Manas Clicks "Like"
+### 2. What the Blockchain Sees
 
-When your React app sends a transaction or signs a `UserOperation`:
-1. Your frontend passes `{ to, value, data }` (or an EIP-712 typed message) to Privy's embedded provider.
-2. Privy's iframe reads the **Device Share** from its origin-isolated IndexedDB.
-3. It authenticates Manas's active session JWT against Privy's **HSM** to retrieve the **Auth Share** contribution.
-4. Both shares compute the ECDSA signature inside the sandboxed iframe and hand back only the signed payload to your frontend.
+Paste Manas's new address into a block explorer. You'll find a page with a balance of 0 and no transactions.
+
+Now change one character in the address and search again. You get the same kind of page. The explorer isn't showing you an account. It's telling you that *nothing has ever happened here*.
+
+An account leaves its first mark on the chain when someone sends it something, or when it sends its first transaction. This is good news for your costs. A thousand people can sign up, and you pay no gas for any of them.
+
+---
+
+### 3. When Exactly Is the Wallet Created?
+
+This is where real projects go wrong, because "on login" has conditions. You switch it on like this:
+
+```tsx
+embeddedWallets: {
+  ethereum: { createOnLogin: "users-without-wallets" },
+},
+```
+
+Two things to know:
+
+- The default is `"off"`. Forget this setting, and users sign in perfectly and have no wallet.
+- It only runs when the user signs in through **Privy's own login window**. If you build your own login form with hooks such as `useLoginWithEmail`, you must create the wallet yourself with `createWallet()` from `useCreateWallet()`.
+
+There is also a short gap. Right after login, the user exists but the wallet may still be loading. Code that assumes otherwise crashes once in a while, which is the worst kind of bug. So look for the wallet, and accept that it might not be there yet:
+
+```tsx
+const { ready, wallets } = useWallets();
+const wallet = wallets.find((w) => w.connectorType === "embedded");
+
+if (!ready || !wallet) return <p>Setting up your profile...</p>;
+```
+
+Why not just take `wallets[0]`? Because if Manas also connected MetaMask, the first wallet in the list may be MetaMask. Your app would work for months, then ask the wrong wallet to sign.
+
+---
+
+### 4. One Person, Two Wallets
 
 <MistakeCallout>
-  **The Private-Mode Wipe Surprise:** If a user signs up inside an ephemeral Safari Private / Incognito tab and closes the window without setting a recovery factor (or using passkey/auto-recovery), that browser's temporary Device Share vanishes on tab close. Always test recovery flows before going to production.
+  Manas signs up with Google on a laptop. A week later, on a phone, he types his email address instead. To Privy these can be two different users, so the app greets him with a new, empty wallet. He thinks everything was deleted. Nothing was: it belongs to the other login. Let people **link** a second login method from their settings, and on the sign-in screen remind them which one they used last time.
 </MistakeCallout>
 
+The address belongs to the login, and the login belongs to the person only if you help them keep it that way.
+
+<RealityCheck>
+  Ask an AI tool for "a wallet inside my app", and you may get a prototype that creates a random key and saves it in `localStorage`. It looks like an embedded wallet and it demos well. But any script that runs on that page, including one hidden in a package you installed, can read `localStorage` in a single line. That isn't a wallet. It's a key under the doormat.
+</RealityCheck>
+
+<LessonChallenge id="eoa-creation-flow-empty-explorer">
+  A teammate says: "User creation is broken. I searched the new user's address on the block explorer and there are no transactions." Explain why this is normal. When will the first one appear?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Verify Safe EOA Signer Handling With Your AI Agent"
-  prompt="Inspect our frontend wallet utilities and confirm we use Privy's `getEthereumProvider()` / Viem `custom(provider)` adapter for embedded EOA signing. Flag and remove any `localStorage.setItem` calls storing keys, mnemonics, or raw entropy, and add a helper that extracts the embedded wallet address safely via `useWallets()`."
+  title="Check How Your App Finds the User's Wallet"
+  prompt="Review every place in this React app that uses useWallets() from @privy-io/react-auth. Replace wallets[0] with a small helper, getEmbeddedWallet(wallets), that returns the wallet whose connectorType is 'embedded', or undefined. Make every caller handle undefined with a loading state. Then search the whole project for private keys or seed phrases saved in localStorage, sessionStorage, cookies or logs, and list every result."
   watchFor={[
-    "Make sure Cursor, Claude Code, Antigravity, or Kiro never falls back to `Math.random()` or `ethers.Wallet.createRandom()` stored in `localStorage`.",
-    "Check that `wallet.getEthereumProvider()` is awaited only after `ready && authenticated` are true."
+    "The AI may use an exclamation mark (wallet!.address) to silence TypeScript. That hides the loading gap and brings the crash back.",
+    "If your app has its own login form, check that something calls createWallet(). Automatic creation only works with Privy's login window."
   ]}
   deployChecks={[
-    "Open DevTools Application -> Local Storage on your app domain and confirm zero private keys or key shares exist on your origin.",
-    "Test signing a personal message or UserOp hash after a full browser page refresh to confirm IndexedDB persistence works."
+    "Sign up as a new user in a private window, with the network slowed down in your browser's developer tools. There should be a loading state and no crash.",
+    "Sign in with email while MetaMask is also connected, and check which address the app uses."
   ]}
 />
 
@@ -90,37 +130,37 @@ When your React app sends a transaction or signs a `UserOperation`:
   lessonSlug="eoa-creation-flow"
   questions={[
     {
-      question: "Why does generating a new Privy embedded EOA address cost $0 and take zero blockchain confirmations?",
+      question: "Why does creating an embedded wallet cost no gas?",
       options: [
-        "Privy subsidizes a secret Ethereum deployment transaction on signup",
-        "An EOA address is derived locally via pure math (`Keccak256(PublicKey)` last 20 bytes) without touching the blockchain",
-        "IndexedDB mines a zero-gas block in the browser"
+        "Privy pays a hidden fee to Ethereum",
+        "The address is calculated from a key, and nothing is sent to the blockchain",
+        "The first transaction on every account is free"
       ],
       correctIndex: 1,
-      explanation: "EOAs are mathematical coordinates derived from a secp256k1 keypair. No on-chain transaction is needed to create an EOA address.",
-      topic: "EOA Derivation Math"
+      explanation: "It is only maths. The chain knows nothing about the address until something happens there.",
+      topic: "EOA Creation"
     },
     {
-      question: "Why is storing a key share in Privy's iframe IndexedDB far safer than saving `ethers.Wallet.createRandom().privateKey` in your app's `localStorage`?",
+      question: "Users sign in through a login form you built yourself, and no wallet appears. What is the likely cause?",
       options: [
-        "Browser Same-Origin Policy isolates Privy's iframe storage from scripts running on your app's domain, blocking XSS scraping of the Device Share",
-        "`localStorage` is limited to 10 characters",
-        "IndexedDB automatically encrypts transactions on-chain"
-      ],
-      correctIndex: 0,
-      explanation: "Anything in your host domain's `localStorage` is readable by any JS/XSS on that origin. Privy's cross-origin iframe isolates the Device Share.",
-      topic: "Origin Isolation & Security"
-    },
-    {
-      question: "If Claude Code generates a helper that caches `privateKey` in `localStorage` for 'faster signing', what should you do?",
-      options: [
-        "Ship it—`localStorage` is faster than IndexedDB",
-        "Base64-encode the private key in `localStorage`",
-        "Reject it and use `wallet.getEthereumProvider()` from Privy's embedded wallet so keys never touch host JS memory"
+        "The blockchain is too busy",
+        "Email users cannot have wallets",
+        "Automatic creation only runs with Privy's own login window, so you must call createWallet()"
       ],
       correctIndex: 2,
-      explanation: "Base64 is not encryption, and `localStorage` keys are trivial XSS targets. Always route signing through Privy's provider.",
-      topic: "Prompting & AI Setup"
+      explanation: "With a custom form, creating the wallet is your job.",
+      topic: "Privy Setup"
+    },
+    {
+      question: "An AI assistant writes 'const wallet = wallets[0]'. Why is that risky?",
+      options: [
+        "The first wallet may be the user's MetaMask, not the embedded one",
+        "Arrays in JavaScript start at 1",
+        "It makes the app slower"
+      ],
+      correctIndex: 0,
+      explanation: "Pick the wallet by its type, and handle the moment when it is not ready yet.",
+      topic: "Reviewing AI Code"
     }
   ]}
 />

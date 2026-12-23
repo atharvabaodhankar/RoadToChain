@@ -6,7 +6,7 @@ trackName: "The Death of Traditional Web3 UX"
 trackColor: "#f59e0b"
 module: 2
 moduleName: "Embedded Wallets"
-lesson: 3
+lesson: 4
 difficulty: "advanced"
 estimatedMinutes: 13
 tags: ["auth", "react", "oauth", "project"]
@@ -14,44 +14,39 @@ hasDiagram: false
 hasMistake: false
 hasProject: true
 realProjectSource: "Socio3 V2"
-heroProjectContribution: "Teaches the basic login routing setup code that replaced standard connect-wallet buttons in Socio3 V2."
+heroProjectContribution: "Teaches the three pieces behind a social login, and what Socio3 V2 did after somebody signed in."
 ---
 
 # Social Login OAuth Integration
 
-When I ripped out the MetaMask wall in Socio3 V2, this was the exact integration pattern that replaced it: a single `PrivyProvider` at the app root, a clean `usePrivy` login button on the client, and strict **server-side JWT verification** before our backend touches IPFS or our Paymaster budget.
+A social login that replaces the MetaMask wall is three small pieces of code: a provider, a button, and a check on the server.
 
-Let's walk through all three layers—plus the live production code from Socio3 V2.
+The first two make the login *look* finished. The third one makes it *real*, and it's the one people skip, because the app works perfectly without it. Until someone opens a terminal.
+
+Let's build all three.
 
 ---
 
-### 1. Root Provider Setup
-
-Wrap your Next.js app inside a dedicated `"use client"` `Providers` wrapper so `app/layout.tsx` stays a Server Component. Notice `createOnLogin: "users-without-wallets"` and `showWalletLoginFirst: false`—that keeps Google/Apple/email front and center while silently creating an embedded EOA in the background.
+### 1. The Provider: Switch It On
 
 ```tsx
 // components/Providers.tsx
 "use client";
 
 import { PrivyProvider } from "@privy-io/react-auth";
+import { baseSepolia } from "viem/chains";
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   return (
     <PrivyProvider
-      appId={process.env.NEXT_PUBLIC_PRIVY_APP_ID || ""}
+      appId={process.env.NEXT_PUBLIC_PRIVY_APP_ID!}
       config={{
-        // Configure authentication options
-        loginMethods: ["google", "apple", "email", "sms"],
-        // Automatically generate an embedded EOA wallet upon successful login
+        loginMethods: ["email", "google", "apple"],
         embeddedWallets: {
-          createOnLogin: "users-without-wallets",
-          requireUserPasswordOnCreate: false, // Set to true for higher value assets
+          ethereum: { createOnLogin: "users-without-wallets" },
         },
-        appearance: {
-          theme: "dark",
-          accentColor: "#f59e0b", // Match your track/accent theme color
-          showWalletLoginFirst: false,
-        },
+        defaultChain: baseSepolia,
+        supportedChains: [baseSepolia],
       }}
     >
       {children}
@@ -60,32 +55,17 @@ export default function Providers({ children }: { children: React.ReactNode }) {
 }
 ```
 
-Then mount `Providers` inside your Server Component `app/layout.tsx`:
+Read the `config` from top to bottom:
 
-```tsx
-// app/layout.tsx
-import Providers from "@/components/Providers";
+- `loginMethods` is the list of doors. Email comes first here, because a code sent by email also works inside in-app browsers, where Google refuses to open.
+- `createOnLogin` gives a wallet to people who arrive without one.
+- `defaultChain` and `supportedChains` fix the network once. No popup, and no repeat of the bug from Module 1.
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en">
-      <body>
-        <Providers>{children}</Providers>
-      </body>
-    </html>
-  );
-}
-```
-
-<RealityCheck>
-  **Next.js App Router Gotcha:** `PrivyProvider` uses React Context and browser APIs, so it **must** live inside a `"use client"` wrapper component if you keep `app/layout.tsx` as a Server Component. Putting `"use client"` directly on `app/layout.tsx` breaks Next.js metadata exports.
-</RealityCheck>
+Then wrap your app with `<Providers>` inside `app/layout.tsx`. Keep this file separate. If you put `"use client"` at the top of the layout itself, Next.js stops you from exporting page `metadata` there.
 
 ---
 
-### 2. The Client Auth Button
-
-Inside your UI, `usePrivy()` gives you `ready`, `authenticated`, `user`, `login`, and `logout`. Always guard on `if (!ready)` first—otherwise you get hydration flicker or premature redirects before Privy finishes reading the local session.
+### 2. The Button: Three States, Not Two
 
 ```tsx
 // components/AuthButton.tsx
@@ -94,164 +74,208 @@ Inside your UI, `usePrivy()` gives you `ready`, `authenticated`, `user`, `login`
 import { usePrivy } from "@privy-io/react-auth";
 
 export default function AuthButton() {
-  const { login, logout, ready, authenticated, user } = usePrivy();
+  const { ready, authenticated, user, login, logout } = usePrivy();
 
-  if (!ready) {
-    return (
-      <button className="animate-pulse bg-bg3 text-muted rounded-md px-4 py-2 font-mono text-xs border border-border">
-        Initializing Auth...
-      </button>
-    );
-  }
-
-  if (authenticated && user) {
-    // Get the address of the generated embedded EOA wallet
-    const embeddedWallet = user.linkedAccounts.find(
-      (account) => account.type === "wallet" && account.connectorType === "embedded"
-    );
-
-    return (
-      <div className="flex items-center gap-3">
-        <div className="text-right">
-          <p className="text-xs font-semibold text-text">{user.google?.email || user.email?.address}</p>
-          <p className="font-mono text-[10px] text-muted">
-            EOA: {embeddedWallet ? `${embeddedWallet.address.slice(0, 6)}...${embeddedWallet.address.slice(-4)}` : "None"}
-          </p>
-        </div>
-        <button
-          onClick={logout}
-          className="bg-[#ef4444]/10 hover:bg-[#ef4444]/20 text-[#ef4444] border border-[#ef4444]/20 rounded-md px-4 py-2 font-mono text-xs transition-colors cursor-pointer"
-        >
-          Sign Out
-        </button>
-      </div>
-    );
-  }
+  if (!ready) return <button disabled>Loading...</button>;
+  if (!authenticated) return <button onClick={login}>Sign in</button>;
 
   return (
-    <button
-      onClick={login}
-      className="bg-accent hover:bg-accent2 text-text rounded-[7px] px-6 py-2.5 font-mono text-xs font-semibold transition-all hover:scale-[1.02] cursor-pointer"
-    >
-      Sign In with Google
+    <button onClick={logout}>
+      Sign out {user?.email?.address ?? user?.google?.email}
     </button>
   );
 }
 ```
 
+Why is there a `ready` check? When the page opens, Privy needs a moment to find out whether you're already signed in. During that moment `authenticated` is `false`, even for a signed-in user. Skip the check, and returning users see "Sign in" flash on every visit. Worse, a page that sends visitors away may kick out someone who belongs there.
+
 ---
 
-### 3. Server-Side JWT Verification (Do Not Skip This!)
+### 3. The Server Check: Who Is Really Asking?
 
-Here is where many devs slip up: they trust a `userId` or `walletAddress` sent in a JSON POST body from the browser. Anyone with `curl` can spoof a JSON body and abuse your IPFS pinning or Paymaster sponsorship endpoint.
+Your app now saves posts through your backend, so the browser sends this:
 
-Instead, call `getAccessToken()` on the frontend, send it as `Authorization: Bearer <token>`, and verify the RS256 JWT on your server with `@privy-io/server-auth`:
+```json
+{ "userId": "did:privy:tejas", "text": "Hello!" }
+```
 
-```typescript
-// server/middleware/auth.ts
-import { PrivyClient } from "@privy-io/server-auth";
-import { Request, Response, NextFunction } from "express";
+How does your server know that Tejas sent it?
 
-const privy = new PrivyClient(
-  process.env.PRIVY_APP_ID || "",
-  process.env.PRIVY_APP_SECRET || ""
-);
+It doesn't. Anyone can open a terminal and send the same JSON with any `userId` they like. The login button proved who Tejas is **to the browser**. Your server saw none of that.
 
-export async function verifyPrivySession(req: Request, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ error: "Missing authentication credentials" });
-  }
+So the browser must bring proof. When Tejas signs in, Privy gives the browser an **access token**: a short-lived JWT, signed by Privy, that says who he is. The browser sends it with each request:
 
-  const token = authHeader.split(" ")[1];
+```ts
+import { getAccessToken } from "@privy-io/react-auth";
 
+const token = await getAccessToken();
+await fetch("/api/posts", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+  },
+  body: JSON.stringify({ text }),
+});
+```
+
+And the server checks the signature before it believes anything:
+
+```ts
+// lib/auth.ts  (server only)
+import { PrivyClient } from "@privy-io/node";
+
+const privy = new PrivyClient({
+  appId: process.env.PRIVY_APP_ID!,
+  appSecret: process.env.PRIVY_APP_SECRET!,
+});
+
+export async function getUserId(req: Request): Promise<string | null> {
+  const token = req.headers.get("authorization")?.replace("Bearer ", "");
+  if (!token) return null;
   try {
-    // Validate the JWT. If expired or forged, throws an exception.
-    const claims = await privy.verifyAuthToken(token);
-    
-    // Attach verified user claims to request context
-    req.user = {
-      id: claims.userId,
-      appId: claims.appId
-    };
-    
-    next();
-  } catch (error) {
-    console.error("Token verification failed:", error);
-    return res.status(401).json({ error: "Invalid session credentials" });
+    const claims = await privy.utils().auth().verifyAccessToken(token);
+    return claims.user_id;
+  } catch {
+    return null; // expired, fake, or made for another app
   }
 }
 ```
 
+Notice that the user ID now comes **out of the token**. The request body no longer has a say in it. In your route, a `null` means you answer `401` and stop.
+
 <MistakeCallout>
-  **Never Trust Client-Supplied `userId`:** Before adding `privy.verifyAuthToken(token)` in Socio3 V2, a plain POST body with `{ walletAddress: "0x..." }` could hit our backend proxy. Verifying the signed Privy JWT on every protected API route ensures only real, authenticated sessions can pin media or request gas sponsorship.
+  **The login screen that protects nothing.** Socio3 V2 got its Google login in May 2026. The token check on its server came months later. The login screen looked finished the whole time, and that's exactly why this is easy to miss. A login button is decoration until the server checks the token.
 </MistakeCallout>
 
 ---
 
-### 4. Live From Production: Socio3's Full Authentication Flow
+### 4. Which Values Are Secret?
 
-The code above is simplified for learning. Here is how the complete authentication flow actually works in Socio3 V2—including the embedded wallet creation, Smart Account initialization, and the 10-step onboarding sequence:
+| Variable | Where it's used | Secret? |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_PRIVY_APP_ID` | Browser | No. It only names your app |
+| `PRIVY_APP_SECRET` | Server | **Yes** |
 
-<LiveProjectExample repo="Socio3" section="Authentication Flow" showMetadata={false} />
+The prefix `NEXT_PUBLIC_` is an instruction: copy this value into the code that every visitor downloads. Put it in front of the secret, and you have published the secret.
 
-And here is how social interactions (posts, likes, follows, tips) are routed—all gasless for Privy users:
+---
 
-<LiveProjectExample repo="Socio3" section="Social Interactions" showMetadata={false} />
+### 5. After the Login: Socio3 V2
+
+Signing in was only the start. This is what happened when somebody new arrived. You'll meet the [smart account](/learn/track-4/module-3/smart-accounts-explained) properly in the next module. For now, read it as "a wallet that is itself a contract".
+
+```text
+1. Sakshi picks Google or email
+2. Privy creates a wallet behind the login       → the KEY: it only signs
+3. The app works out a second address from it    → the SMART ACCOUNT: it acts
+4. Does the smart account have a profile?
+      yes → open the feed
+      no  → ask for a name and a photo, then save the profile
+```
+
+Someone who connected MetaMask skipped step 3. Their own wallet was both the key and the account. So every action in the app had two paths (shortened here):
+
+```js
+if (smartAccountClient) {
+  // signed in with Google or email: the app sponsors the gas
+  await smartAccountClient.writeContract({ address, abi, functionName: "likePost", args: [postId] });
+} else {
+  // connected MetaMask: the user pays the gas
+  await contract.likePost(postId);
+}
+```
+
+| Action | Signed in with Google or email | Connected MetaMask |
+| :--- | :--- | :--- |
+| Post, like, follow, edit the profile | Free | The user pays the gas |
+| Tip somebody | The user pays the tip. The gas is sponsored | The user pays the tip and the gas |
+
+Look at step 3 again. For a few seconds the user is signed in, but the smart account isn't ready yet. If your app saves something in that gap, it saves it under the wrong address. Wait until the account is ready, in the same way the button waits for `ready`.
+
+<RealityCheck>
+  Much of the code you find online uses the package `@privy-io/server-auth` with `verifyAuthToken`. That package is deprecated, and its replacement is `@privy-io/node`. Your AI assistant learned from the old examples, so expect it to suggest the old package.
+</RealityCheck>
+
+<LessonChallenge id="social-login-integration-fake-user">
+  Your route reads userId from the request body. Describe, step by step, how someone with only a terminal could post as Tejas. Then say which single line of the server code above stops them, and why.
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Scaffold Full-Stack Privy Auth + Server JWT Guard With AI"
-  prompt="In a Next.js App Router project, create a `'use client'` `Providers.tsx` wrapping `PrivyProvider` (Google + Email login, `createOnLogin: 'users-without-wallets'`), an `AuthButton` that guards on `ready`, and a `/api/sponsor` Route Handler that verifies the `Authorization: Bearer <token>` header using `@privy-io/server-auth`'s `verifyAuthToken` before processing any request."
+  title="Add Sign-In That the Server Really Checks"
+  prompt="In this Next.js App Router project, add Privy sign-in. Create components/Providers.tsx as a client component with PrivyProvider, using email and Google, embeddedWallets.ethereum.createOnLogin set to 'users-without-wallets', and Base Sepolia as the only chain. Create an AuthButton that handles ready, signed out and signed in. Create lib/auth.ts with getUserId(request), which verifies the Bearer token using @privy-io/node. Use it in a POST /api/posts route that returns 401 without a valid token, and takes the user ID only from the token."
   watchFor={[
-    "Check that Cursor, Claude Code, Antigravity, or Kiro places `PrivyProvider` in a separate `'use client'` `Providers.tsx` file instead of turning `app/layout.tsx` into a client component.",
-    "Make sure `PRIVY_APP_SECRET` is NEVER prefixed with `NEXT_PUBLIC_`—it belongs strictly on the server."
+    "The old package @privy-io/server-auth, or createOnLogin placed directly under embeddedWallets. Both come from older versions.",
+    "PRIVY_APP_SECRET must never have the NEXT_PUBLIC_ prefix, and must never be imported in a client component."
   ]}
   deployChecks={[
-    "Test calling `/api/sponsor` without a Bearer token (or with a forged token) and confirm it returns HTTP `401`.",
-    "Verify `NEXT_PUBLIC_PRIVY_APP_ID`, `PRIVY_APP_ID`, and `PRIVY_APP_SECRET` are all configured in `.env.local` and your hosting dashboard."
+    "Call the route with curl and no token. You must get 401.",
+    "Call it with a valid token, and put another person's userId in the body. The post must still be saved under the token's user."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-4/module-2/social-login-integration"
-  title="Module 2 Mastery Check: Embedded Wallets & Privy OAuth"
+  quizId="track-4/module-2"
+  title="Module Mastery Check: Embedded Wallets"
   scope="module"
   trackSlug="track-4"
   moduleSlug="module-2"
   lessonSlug="social-login-integration"
   questions={[
     {
-      question: "Why should your Next.js App Router `PrivyProvider` live in a dedicated `'use client'` `Providers.tsx` wrapper rather than marking `app/layout.tsx` as `'use client'`?",
+      question: "A route reads userId from the request body and trusts it. What can go wrong?",
       options: [
-        "Marking `app/layout.tsx` as `'use client'` breaks Next.js server `metadata` exports and forces the whole layout client-side",
-        "Privy only works inside `pages/` directory",
-        "Server Components automatically strip `appId` props"
-      ],
-      correctIndex: 0,
-      explanation: "Keeping `app/layout.tsx` as a Server Component preserves SEO metadata and SSR while wrapping `{children}` in a client `<Providers>` component.",
-      topic: "Next.js & Privy Setup"
-    },
-    {
-      question: "Atharva's backend route `/api/pin-post` reads `req.body.userId` directly without checking `Authorization: Bearer <token>`. What is the security risk?",
-      options: [
-        "Google OAuth tokens expire after 1 second",
-        "Any unauthenticated caller can spoof `userId` in a curl request and burn your backend IPFS/Paymaster credits",
-        "Viem refuses to serialize `userId`"
+        "The route becomes slow",
+        "Anyone can send another person's userId and act as that person",
+        "Google cancels the login"
       ],
       correctIndex: 1,
-      explanation: "Never trust client-supplied user IDs. Verify the RS256 Privy JWT server-side using `@privy-io/server-auth` (`verifyAuthToken` / `verifyClaims`).",
-      topic: "Server JWT Verification"
+      explanation: "The body is just text the caller wrote. Take the user ID from a verified token instead.",
+      topic: "Server Verification"
     },
     {
-      question: "Which env var must NEVER carry the `NEXT_PUBLIC_` prefix when prompting Antigravity or Cursor to build Privy backend verification?",
+      question: "Which value must never start with NEXT_PUBLIC_?",
       options: [
-        "`NEXT_PUBLIC_PRIVY_APP_ID`",
-        "`NEXT_PUBLIC_CHAIN_ID`",
-        "`PRIVY_APP_SECRET`"
+        "The Privy app ID",
+        "The chain ID",
+        "The Privy app secret"
       ],
       correctIndex: 2,
-      explanation: "`PRIVY_APP_SECRET` is a server secret; exposing it via `NEXT_PUBLIC_` leaks it in the client JS bundle.",
-      topic: "Prompting & AI Setup"
+      explanation: "That prefix copies the value into the code every visitor downloads.",
+      topic: "Secrets"
+    },
+    {
+      question: "In Privy's default design, where does the full private key exist while a signature is made?",
+      options: [
+        "For a moment, in the memory of a sealed computer (TEE)",
+        "In your app's database",
+        "In the page's localStorage"
+      ],
+      correctIndex: 0,
+      explanation: "The two shares are joined there, the signature is made, and the full key is thrown away.",
+      topic: "Key Splitting"
+    },
+    {
+      question: "Sakshi signed up last month with Google and signs in today with an email code. The wallet is empty. What probably happened?",
+      options: [
+        "The tokens expired",
+        "The second login created a separate user with its own wallet",
+        "The blockchain deleted the old address"
+      ],
+      correctIndex: 1,
+      explanation: "The first wallet still exists behind the Google login. Let users link both methods to one account.",
+      topic: "Account Linking"
+    },
+    {
+      question: "Returning users see the 'Sign in' button flash for a moment on every visit. What is missing?",
+      options: [
+        "A faster RPC URL",
+        "A second login method",
+        "A check for 'ready' before reading 'authenticated'"
+      ],
+      correctIndex: 2,
+      explanation: "Until Privy is ready, 'authenticated' is false for everyone. Show a loading state first.",
+      topic: "React Integration"
     }
   ]}
 />
