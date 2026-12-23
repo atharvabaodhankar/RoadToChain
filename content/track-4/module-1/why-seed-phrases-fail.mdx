@@ -17,63 +17,94 @@ hasProject: false
 
 # Why Seed Phrases Fail Real Users
 
-When I built my first social prototype before Socio3 V2, I thought forcing users to back up a 12-word BIP-39 seed phrase was "real Web3." After all, self-custody is mathematically clean—twelve random words derive your entire cryptographic identity.
+Suppose Esha builds a small social app and makes every new user back up a 12-word seed phrase. That's "real Web3", she thinks: no company, no password reset, just you and your key.
 
-For an engineer, it feels pure. For a normal person trying to sign up for your app, it is **instant conversion suicide**.
+Then she sends the link to other students. Would you finish signing up?
 
----
-
-### 1. The 4-Step Drop-Off Wall
-
-Look at what traditional EOA onboarding throws at a brand-new user before they even see your product:
-
-1. *"Write these 12 random words down on paper."*
-2. *"Never save them in Notes or take a screenshot, or you'll get hacked."*
-3. *"If you lose this paper, your money is gone forever."*
-4. *"Now click all 12 words back in the exact order to prove you wrote them down."*
-
-In consumer apps, that screen triggers a **90%+ abandonment rate**. Normal users do not want the physical security anxiety of being their own bank just to try a social feed or mint a ticket.
+You already know [how a seed phrase works](/learn/track-0/module-4/seed-phrases-ux) and how to keep one safe. This lesson asks a different question, a product question: **why do people who want to try your app close the tab on that one screen?**
 
 ---
 
-### 2. The Security Paradox in Real Life
+### 1. Look at the Screen as a Product Decision
 
-The seed phrase flow assumes everyone behaves like a paranoid security auditor. In practice, human behavior breaks the model completely:
+This is what Esha's app shows to someone who has only just met it:
 
-* Manas takes a screenshot of his 12 words and leaves it syncing in iCloud Photos.
-* Esha pastes them into a `passwords.txt` file on her desktop.
-* Tejas scribbles them on a sticky note and throws it out by accident a week later.
+1. *"Write these 12 words on paper."*
+2. *"Never take a screenshot, or you could be robbed."*
+3. *"If you lose the paper, everything is gone forever."*
+4. *"Now type the words back in the right order, to prove you did it."*
 
-You end up with the worst outcome possible: brutal signup friction up front, followed by sloppy storage habits that compromise the key anyway.
+Read it again as a visitor. What have they received so far? Nothing. What have they been asked for? Paper, a hiding place, and responsibility for a permanent loss.
+
+That is the real fault. The seed phrase is not too hard. **It comes at the wrong time.** We ask for the biggest commitment in the whole product before we have shown a single reason to make it.
 
 <MistakeCallout>
-  I once built a prototype social network where users had to sign up with a traditional seed-phrase-backed EOA wallet. Out of 100 students we invited to test the platform, only 4 finished onboarding. The other 96 closed the tab at the "Verify your 12-word seed phrase" screen. We optimized for cryptographic purity instead of how humans actually behave.
+  **Designing for purity instead of people.** "Verify your 12-word seed phrase" is correct, safe, and a wall. Nothing on that screen is wrong, so it's easy to defend in a meeting. Watch one real person meet it before you decide to keep it.
 </MistakeCallout>
 
+---
+
+### 2. The Warning Does Not Match the Value
+
+Why does a bank get away with strict security? Because you arrive with money to protect. The effort matches what is at stake.
+
+Now think about what a new user has in your social app: zero followers, zero posts, zero tokens. You are asking for bank-vault behaviour around an empty box.
+
+| | Opening a bank account | Trying your app |
+| :--- | :--- | :--- |
+| What is at stake on day one | Their salary | Nothing yet |
+| Effort they accept | A visit and some paperwork | A few taps |
+| Where the seed phrase screen fits | Reasonable | Absurd |
+
+The stakes may grow later. A user who earns something valuable in your app has a reason to care about backups. **Day one is simply too early to ask.**
+
+---
+
+### 3. What People Really Do With the 12 Words
+
+"Fine," you might say, "but at least the people who finish are secure." Are they?
+
+- Manas takes a screenshot, and it syncs to the cloud with the holiday photos.
+- Esha pastes the words into `passwords.txt` on the desktop.
+- Tejas writes them on a sticky note and throws it away while cleaning.
+
+None of them is careless. They did what people do with an annoying task that blocks something they want: the fastest thing that makes the screen go away. So you paid for security with the people who left, and the ones who stayed may not have it either.
+
+Then there is support. When Tejas asks for help next month, what do you answer? There is no "forgot password" for a seed phrase. Your only honest reply is "we can't help you", and that ends the relationship with your product.
+
 <RealityCheck>
-  If a user clears their browser storage or buys a new phone without their seed phrase, a standard EOA has no "Forgot Password" flow. Their identity, history, and assets are locked out permanently—and they will never come back to your app.
+  This does not make seed phrases a bad invention. If you hold serious money and want nobody else involved, they do their job very well. The question is whether every visitor to a social app should be forced to become their own bank in minute one.
 </RealityCheck>
 
 ---
 
-### 3. Why Recovery Must Match Web2 Expectations
+### 4. What a Better Design Has to Do
 
-In every modern product, losing a phone doesn't mean losing your account forever. When we moved Socio3 V2 to **Privy embedded wallets + Smart Accounts**, we killed the 12-word wall completely:
+Before you meet any tool, write the requirements. A sign-up that respects people would:
 
-* **Zero seed phrase at signup:** Users log in with Google, Apple, or email in seconds.
-* **Sharded recovery:** Keys are split across device, auth, and recovery shares so there is no single plaintext secret to screenshot.
-* **Key rotation via Smart Accounts:** Even if a device is lost, a Smart Account lets the user rotate their authorized signer without losing their on-chain address or social graph.
+1. **Let them in with something they already have**, such as an email address.
+2. **Never show a secret** that can be screenshotted by accident.
+3. **Survive a lost phone**, the way every other app does.
+4. **Still leave the user in control**, so your company can't spend their money.
+
+The first three are easy if you break the fourth: keep everyone's keys in your own database. Please don't. One leak, and every user is robbed on the same day.
+
+Doing all four together is the hard part. It is exactly what [embedded wallets](/learn/track-4/module-2/why-privy-exists) try to do, and in Module 2 you will judge for yourself how well they manage it.
+
+<LessonChallenge id="why-seed-phrases-fail-right-moment">
+  Pick an app you use every week and imagine it gave you a seed phrase. At what moment would you honestly care enough to write the words down? Describe that moment, and what the app should have shown you before it.
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Replace Seed-Phrase Onboarding With Recovery-Ready Embedded Wallets"
-  prompt="Configure a PrivyProvider setup for a Next.js consumer app where users sign in with email or Google and receive an embedded wallet silently (`createOnLogin: 'users-without-wallets'`). Avoid showing any seed phrase modal during signup, and add an optional 'Export / Backup Recovery' settings drawer for advanced users."
+  title="Find the Moment Your Sign-Up Asks for Too Much"
+  prompt="Review the onboarding flow in this codebase. List every screen a brand-new user passes before they can do the first useful thing. For each screen, write what we ask from the user and what the user has received so far. Then suggest which requests can move to after the first useful action. Do not change any code yet. Give me the table first."
   watchFor={[
-    "Check that Cursor, Claude Code, Antigravity, or Kiro does NOT force `requireUserPasswordOnCreate: true` on the very first signup screen unless your app immediately moves high-value funds.",
-    "Never log, persist, or transmit raw mnemonics or exported private keys to your own backend or analytics tools."
+    "AI may suggest storing seed phrases or private keys on your server to make recovery easy. Reject that completely.",
+    "AI may invent a percentage for how many users each screen loses. Ask where the number comes from. Only your own measurements count."
   ]}
   deployChecks={[
-    "Walk through first-time login on a fresh incognito session and verify zero seed-phrase prompts block onboarding.",
-    "Test logging out, clearing site data, and recovering the same embedded wallet address via Privy's recovery flow."
+    "Give your app to someone who has never used it, say nothing, and count the screens before they do something useful.",
+    "Search your logs and analytics for seed phrases and private keys. There must be none."
   ]}
 />
 
@@ -86,37 +117,37 @@ In every modern product, losing a phone doesn't mean losing your account forever
   lessonSlug="why-seed-phrases-fail"
   questions={[
     {
-      question: "Why did 96 out of 100 students drop off during Atharva's early seed-phrase onboarding test?",
+      question: "Visitors open Esha's app and leave at the seed phrase screen. What is the main design mistake?",
       options: [
-        "BIP-39 wallets do not work on laptops",
-        "Forcing non-crypto users to write down, secure, and re-verify 12 words before seeing value creates overwhelming friction and anxiety",
-        "Polygon charges $10 to generate a seed phrase"
+        "The words are too long",
+        "The app asks for a huge commitment before showing any value",
+        "The visitors need faster laptops"
       ],
       correctIndex: 1,
-      explanation: "Asking new users to take on irreversible custody responsibilities before they even experience the product destroys conversion.",
+      explanation: "They have received nothing yet, and are asked to take on a permanent responsibility. The timing is wrong.",
       topic: "Onboarding Friction"
     },
     {
-      question: "What happens if Radhika loses her phone and has no backup of her traditional EOA seed phrase?",
+      question: "A teammate says: 'Let's keep every user's private key in our database. Then we can offer password reset.' What is wrong with that?",
       options: [
-        "The app developer can reset her password via email",
-        "Ethereum validators automatically issue a new key after 7 days",
-        "Her EOA identity and assets are permanently inaccessible because no central recovery server exists"
+        "Nothing, it meets every requirement",
+        "Databases cannot store text that long",
+        "Your company could spend users' funds, and one leak would rob everyone at once"
       ],
       correctIndex: 2,
-      explanation: "Traditional EOAs have no password reset or key rotation. Losing the seed phrase means permanent lockout.",
-      topic: "Account Recovery"
+      explanation: "It makes sign-up easy by taking control away from users and putting all the risk in one place.",
+      topic: "Custody"
     },
     {
-      question: "When prompting Antigravity or Kiro to configure Privy embedded wallets for a consumer social app, what option keeps first-run onboarding frictionless?",
+      question: "When does it make the most sense to talk to a user about backups?",
       options: [
-        "`embeddedWallets: { createOnLogin: 'users-without-wallets', requireUserPasswordOnCreate: false }`",
-        "Show a mandatory 24-word mnemonic quiz before login",
-        "Store the user's plaintext seed phrase in a Postgres column"
+        "When they have something in the account they would hate to lose",
+        "Before they see the first page",
+        "Never, because users should not know that backups exist"
       ],
       correctIndex: 0,
-      explanation: "Silent creation on login (`users-without-wallets`) gets users inside the app immediately, while recovery/export can be offered progressively later.",
-      topic: "Prompting & AI Setup"
+      explanation: "People protect what they value. Ask when the effort matches what is at stake.",
+      topic: "Onboarding Timing"
     }
   ]}
 />

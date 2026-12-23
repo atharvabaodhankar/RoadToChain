@@ -1,12 +1,12 @@
 ---
 title: "What Privy actually does"
-description: "Securing sharded private keys using Hardware Security Modules (HSMs) without web app custody."
+description: "How Privy splits a key so that no single place holds it, signs inside a sealed computer, and who could still steal it."
 track: 4
 trackName: "The Death of Traditional Web3 UX"
 trackColor: "#f59e0b"
-module: 1
-moduleName: "Why Web3 UX Failed"
-lesson: 5
+module: 2
+moduleName: "Embedded Wallets"
+lesson: 2
 difficulty: "advanced"
 estimatedMinutes: 12
 tags: ["privy", "security", "mpc"]
@@ -17,122 +17,140 @@ hasProject: false
 
 # What Privy Actually Does
 
-The first skeptical question every engineer asks when I demoed Socio3 V2 was: *"Wait—if users log in with Google and never save a seed phrase, isn't this just a custodial Web2 database holding everyone's private keys?"*
+Socio3 V2 lets people sign in with Google, and they never see a seed phrase. Show that to another engineer, and you can guess the first question: *"Wait. If users sign in with Google and never save a seed phrase, isn't this just a database full of everyone's private keys?"*
 
-Fair question. If your app stored raw private keys in `localStorage` or on your Express server, a single XSS bug or database leak would wipe out every user. **Privy avoids custody using key sharding and Hardware Security Modules (HSMs).**
-
----
-
-### 1. Key Sharding: 2-of-3 Threshold Security
-
-Instead of letting one server or one browser hold a complete private key, Privy splits the key into **three cryptographic shares** using Shamir's Secret Sharing:
-
-1. **Device Share:** Stored on the user's device inside origin-sandboxed browser storage (IndexedDB).
-2. **Auth Share:** Held inside Privy's **HSM (Hardware Security Module)** and unlocked only when the user presents a valid OAuth/email JWT.
-3. **Recovery Share:** Encrypted with user-controlled recovery credentials (or passkey/cloud backup) so a lost phone doesn't mean a lost account.
-
-```
-                  +-----------------------------------+
-                  |        ORIGINAL PRIVATE KEY       |
-                  |     (Never stored whole on        |
-                  |       Privy servers or yours)     |
-                  +-----------------------------------+
-                                    │
-               ┌────────────────────┼────────────────────┐
-               ▼                    ▼                    ▼
-     +-------------------+ +------------------+ +-------------------+
-     |   DEVICE SHARE    | |    AUTH SHARE    | |  RECOVERY SHARE   |
-     | (IndexedDB / iOS) | |  (Privy HSM)     | | (User Recovery)   |
-     +-------------------+ +------------------+ +-------------------+
-               │                    │
-               └─────────┬──────────┘
-                         ▼
-             [ 2-of-3 Share Reconstruction ] ──> Isolated Iframe Signer
-```
-
-To sign a UserOperation for Tejas, **two shares** (Device Share + Auth Share) collaborate inside Privy's isolated cross-origin iframe (`auth.privy.io`)—so your app's own JavaScript bundle can never read the reconstructed key directly.
-
-<LessonImage
-  src="/images/chapters/smart-account-aa.jpg"
-  alt="Non-custodial embedded wallet and smart account signing architecture"
-  caption="Privy splits custody across Device, Auth (HSM), and Recovery shares so neither you nor Privy can unilaterally move user funds."
-/>
+It's a fair question, and "no, it's secure" is not an answer. So let's follow one key from birth to signature. By the end, you'll be able to say exactly who could steal it, and what they would need.
 
 ---
 
-### 2. Why Hardware Security Modules (HSMs) Matter
+### 1. The Treasure Map Torn in Two
 
-Privy's Auth Share isn't sitting in a plain Postgres table:
-* It lives inside hardened **HSMs** designed to resist physical and memory extraction.
-* The HSM releases its share only after validating a fresh **JWT** from the user's login provider (Google, Apple, email OTP).
-* Your own backend never receives any of the three shares—your app only gets an authenticated `userId`, wallet address, and signed payloads from the iframe.
+You have a treasure map and two friends you only half trust. Tear it down the middle and each friend could guess something from their half. That isn't good enough.
+
+Now use a smarter cut, made with maths, where **one half alone tells you nothing at all**. Not a smaller map. Just noise. Only when both pieces are together does the map appear.
+
+That is **key splitting**, and each piece is called a **share**. The maths behind it is Shamir's Secret Sharing, and you'll work through it in [Track 6](/learn/track-6/module-1/shamir-secret-sharing). Here you only need the result: one share is useless.
+
+---
+
+### 2. Where the Two Shares Live
+
+By default, Privy splits each wallet into two shares, and **both** are needed.
+
+| Share | Where it is | What unlocks it |
+| :--- | :--- | :--- |
+| **Enclave share** | Locked so that only a sealed computer can read it | Nothing outside that computer |
+| **Auth share** | Encrypted and stored by Privy | The user's valid login |
+
+What is that "sealed computer"? Its real name is a **trusted execution environment (TEE)**, or secure enclave. Think of a locked room with a small slot in the door. You pass a request in, and a result comes out. Nobody can look inside while it works, not even the people who own the building.
+
+The room can also prove which program it is running. So Privy can't quietly swap in a program that copies keys, not without that proof changing.
+
+---
+
+### 3. One Signature, Step by Step
+
+Tejas presses **Post**. Here is the life of his key:
+
+```
+Your app            Privy                     Sealed computer (TEE)
+────────            ─────                     ─────────────────────
+"please sign"  ──>  is this login valid?
+                    yes → auth share    ──>   + enclave share
+                                              = full key, in memory
+                                              sign
+                                              forget the key
+signature      <──────────────────────────────┘
+```
+
+The full key exists in one place, for a moment, inside the sealed room. Then it's gone. Your app never receives the key or a share. It gets a signature.
+
+Compare that with the database from the question. There, every key sits complete and at rest, day and night, waiting for one mistake.
 
 <RealityCheck>
-  **Non-Custodial Boundary:** Privy holds 1 share (Auth). The user's device holds 1 share (Device). You, the app developer, hold **0 shares**. That means neither Privy nor your company can move funds behind the user's back—yet the user still gets Google-login UX.
+  You will find articles, and older code, that describe **three** shares: one on the user's device, one at Privy, and one for recovery, with the key rebuilt inside the browser. That is Privy's on-device mode. It still exists as an option, but the sealed-computer design is the default now. If an AI assistant explains "2 of 3 shares in IndexedDB", it is describing the other mode.
 </RealityCheck>
 
 ---
 
-### 3. The Recovery Loop Without Support Tickets
+### 4. So Who Could Steal It?
 
-If Radhika drops her laptop in water:
-1. She logs in with Google on a new phone (gets the **Auth Share**).
-2. She enters her recovery factor or passkey (unlocks the **Recovery Share**).
-3. Those 2 shares re-provision a new **Device Share** on her new phone—same address, zero seed-phrase panic.
+Now the honest part. Go through the suspects:
+
+- **A thief who copies Privy's database** gets encrypted auth shares. They are useless without the enclave.
+- **You, the developer**, hold no shares. But your app can *ask* for signatures while the user is signed in. If a hacker gets code into your page, that code can ask too. Splitting the key doesn't protect people from a bad app.
+- **Someone who takes over Tejas's Gmail** can sign in as Tejas, and to Privy that person is Tejas. The email account is now part of the wallet's security.
+- **Privy itself** would have to break its own sealed design. You are trusting that this is as hard as it claims.
+
+Look at which of those is the weakest. It isn't the cryptography. It's the email password Tejas reuses on four websites. So offer a second login step, such as an authenticator app or a passkey, once an account is worth something.
+
+---
+
+### 5. The Exit Door
+
+What if Privy disappears next year? Or Tejas just wants to leave?
+
+The user can **export** the private key and import it into MetaMask. It's a standard key, so it works anywhere. Privy shows it on a page from a different web address than yours, so your app still can't read it.
+
+Use this as your test for any wallet provider: *can my users leave, with their key, without asking anyone's permission?* If the answer is no, the wallet isn't really theirs.
+
+<LessonChallenge id="what-privy-does-who-can-steal">
+  Esha asks: "If your app gets hacked, is my money safe?" Answer honestly in three or four sentences. Say what key splitting protects Esha from, and what it doesn't.
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Wire Privy Embedded Wallet Signing Without Leaking Auth Boundaries"
-  prompt="Write a React hook `useEmbeddedSigner()` using `@privy-io/react-auth` (`usePrivy`, `useWallets`) that locates the user's `connectorType === 'embedded'` wallet, switches it to Base Sepolia, and exposes a Viem `WalletClient` or `signMessage` wrapper without storing any keys in React state or localStorage."
+  title="Build a Small Demo of Split Keys"
+  prompt="Write a Node.js script that uses only node:crypto to show two-share splitting. Create 32 random bytes as a pretend key. Make share A from 32 new random bytes, and share B by XOR of the key and share A. Show that A and B together rebuild the key, and that changing one byte of either share gives a wrong key. Print a note that this is a teaching demo, that it is simpler than Shamir's Secret Sharing, and that real wallets must use an audited provider."
   watchFor={[
-    "Ensure Cursor, Claude Code, Antigravity, or Kiro filters `wallets` specifically for `wallet.connectorType === 'embedded'` instead of blindly grabbing `wallets[0]` (which might be MetaMask).",
-    "Verify the agent never tries to export or cache raw private keys in `localStorage` or send them to your backend."
+    "Share A must come from crypto.randomBytes. If it is made from the key in any way, it leaks information about the key.",
+    "The script must use a made-up key. Never paste a real one into a demo or an AI chat."
   ]}
   deployChecks={[
-    "Confirm Privy's Allowed Origins in the Privy Dashboard match your local (`http://localhost:3000`) and production domain so the iframe sandbox loads.",
-    "Verify signing works inside an incognito tab after fresh Google/email login."
+    "Run it twice. Both shares should look completely different each time.",
+    "Explain in your own words why share A alone tells a thief nothing."
   ]}
 />
 
 <LessonQuiz
   quizId="track-4/module-1/what-privy-does"
-  title="Module 1 Mastery Check: Why Web3 UX Failed & How Privy Fixes It"
-  scope="module"
+  title="Chapter Check: What Privy Actually Does"
+  scope="chapter"
   trackSlug="track-4"
   moduleSlug="module-1"
   lessonSlug="what-privy-does"
   questions={[
     {
-      question: "How many of Privy's 3 key shares does your application backend hold?",
+      question: "How many shares of the user's key does your app's backend hold?",
       options: [
-        "All 3 shares in your Postgres database",
-        "Zero shares—shares are split across the user's Device (IndexedDB), Privy's HSM (Auth), and encrypted Recovery",
-        "2 shares so your backend can sign without the user"
+        "All of them, in the users table",
+        "None. Your app sends a request and receives a signature",
+        "One, so that it can sign without the user"
       ],
       correctIndex: 1,
-      explanation: "Your app holds zero shares. Requiring 2-of-3 shares prevents both you and Privy from unilaterally controlling the wallet.",
-      topic: "MPC & Key Sharding"
+      explanation: "One share is locked to the sealed computer and the other is unlocked by the user's login. Your app has neither.",
+      topic: "Key Splitting"
     },
     {
-      question: "Why does Privy run signing inside an isolated cross-origin iframe (`auth.privy.io`)?",
+      question: "A thief copies every auth share from Privy's database. What can the thief do with them alone?",
       options: [
-        "To make CSS styling easier",
-        "Because Ethereum RPCs only accept iframe requests",
-        "So your app's JavaScript bundle and third-party npm packages cannot directly read the user's reconstructed key in memory"
-      ],
-      correctIndex: 2,
-      explanation: "Cross-origin iframe isolation protects key material from XSS vulnerabilities in the host application's scripts.",
-      topic: "HSM & Iframe Security"
-    },
-    {
-      question: "When asking Claude Code or Cursor to grab a user's embedded signer from `useWallets()`, what common bug must you catch?",
-      options: [
-        "Taking `wallets[0]` blindly instead of filtering for `connectorType === 'embedded'`",
-        "Using TypeScript instead of JavaScript",
-        "Calling `usePrivy()` inside a client component"
+        "Nothing useful. A signature also needs the enclave share",
+        "Spend half of every balance",
+        "Rebuild every key"
       ],
       correctIndex: 0,
-      explanation: "If a user also has MetaMask connected, `wallets[0]` may be the external wallet. Always filter by `connectorType === 'embedded'` when you specifically want the embedded signer.",
-      topic: "Prompting & AI Setup"
+      explanation: "Both shares are needed, and one share alone gives no information about the key.",
+      topic: "Key Splitting"
+    },
+    {
+      question: "An attacker takes over Tejas's email account, and Tejas has no second login step. What is the risk?",
+      options: [
+        "None, because the key is split",
+        "The attacker can read the key from the blockchain",
+        "The attacker may be able to sign in as Tejas and use the wallet"
+      ],
+      correctIndex: 2,
+      explanation: "The login unlocks the wallet, so the login is part of its security. A second step helps a lot.",
+      topic: "Login Security"
     }
   ]}
 />

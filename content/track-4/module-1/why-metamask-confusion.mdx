@@ -17,74 +17,99 @@ hasProject: false
 
 # Why MetaMask Confused Everyone
 
-Before I shipped Privy and Pimlico in Socio3 V2, I watched dozens of smart people bounce off my early dApps in under 30 seconds. The culprit was almost always the same: **the MetaMask browser extension**.
+**Socio3**, my social app, had one door in its first version: MetaMask. No wallet, no posting. It didn't matter how good the features were, because a new person had to get past one button before they could use any of them: **Connect Wallet**.
 
-MetaMask was a breakthrough for early builders, but for normal users it created a massive mental trap. People didn't just find it clunky—they had a completely wrong model of what it even did.
-
----
-
-### 1. The Key Conceptual Error
-
-When Radhika tests a Web3 app for the first time, here is the mental trap she immediately falls into:
-
-* **The Myth:** *"My tokens live inside MetaMask like cash in a leather wallet or files on my hard drive."*
-* **The Reality:** MetaMask holds **zero coins**. Every token balance lives in the public blockchain's state storage. MetaMask is just a **local key manager** and **signing client** that signs payloads with your private key and forwards them to an RPC node.
-
-When someone pings you saying, *"Is MetaMask down? My tokens disappeared,"* they are confusing their local keychain UI with the blockchain ledger itself.
-
-<Diagram type="metamask-keys" caption="MetaMask stores your encrypted private key locally in the browser and relays signatures; your coins and balances live entirely on the public blockchain ledger." />
-
-```
-+-------------------------------------------------------------+
-|                     THE CONCEPTUAL ERROR                    |
-|                                                             |
-| WRONG MENTAL MODEL (Mainstream User):                       |
-| [ User ] ── Check Wallet ──> [ MetaMask App (Stores coins) ]|
-|                                                             |
-| CORRECT MENTAL MODEL (Engineer):                            |
-| [ User ] ── Signs UserOp ──> [ Private Key (MetaMask) ]     |
-|                                     │                       |
-|                                     ▼                       |
-|                       [ Blockchain Ledger state ]           |
-|                          - balance[0xabc] = 10 ETH          |
-+-------------------------------------------------------------+
-```
+You have clicked that button so often by now that you no longer see it. So for this lesson, forget what you know. You are Radhika. A friend sent you a link, and you want to know what this app does.
 
 ---
 
-### 2. Why Browser Sandboxes Break Consumer Apps
+### 1. What Radhika Thinks a Wallet Is
 
-Browser extensions run in isolated sandboxes and inject a `window.ethereum` object into every desktop tab you open.
+She clicks **Connect Wallet**. Nothing is installed, so the app sends her to a page about a fox. She installs it, because her friend said the app was good. Then she makes a very reasonable guess:
 
-* Your React app uses Viem or Ethers to look for `window.ethereum` so it can read addresses and request signatures.
-* **Where It Blows Up:** Open that exact same link inside iOS Safari, Android Chrome, or an in-app browser like X, WhatsApp, or Discord. There is no extension sandbox. `window.ethereum` is `undefined`, and your "Connect Wallet" button is dead on arrival.
+> "It's called a wallet. So my money is inside it."
 
-<RealityCheck>
-  Asking a non-crypto user to install a Chrome extension just to try your app is like asking someone to install a local Postgres client before they can read a tweet. You lose the majority of your funnel before your landing page even finishes loading.
-</RealityCheck>
+You know from Track 0 why that is wrong. Her balance is a number on the blockchain. MetaMask holds the key that can spend it.
+
+But look at what the wrong guess does to her next hour:
+
+| What happens | What Radhika thinks | What is really true |
+| :--- | :--- | :--- |
+| MetaMask shows 0 tokens | "My tokens were deleted" | The wallet is looking at a different network |
+| She gets a new laptop | "My money is on the old one" | Her key is on the old one. The balance never moved |
+| Your app's server is down | "Is MetaMask down?" | MetaMask is fine. Your app is not |
+
+She has one word for three separate things: the app, the key manager and the blockchain. So when something breaks, she cannot even tell you which part broke.
+
+<Diagram type="metamask-keys" caption="MetaMask keeps the key on your device. The balance is on the blockchain. The word 'wallet' hides that difference." />
+
+---
+
+### 2. Why the Button Does Nothing for Some People
+
+Now the technical half. How does your app find MetaMask at all?
+
+The extension adds an object called `window.ethereum` to every page you open. Your app looks for it, and uses it to ask for an address or a signature. You used this in Track 2, through wagmi.
+
+So what happens in a browser that has no extension?
+
+```ts
+const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+// TypeError: Cannot read properties of undefined (reading 'request')
+```
+
+`window.ethereum` was never created, so it is `undefined`, and the line crashes. The user sees a button that does nothing. And this is not a rare case:
+
+- Safari and Chrome on a phone do not run the MetaMask extension.
+- The small browser that opens inside Instagram, X or Discord does not run any extension.
+- Most laptops on earth do not have it installed.
+
+That last one can cost you a whole demo.
 
 <MistakeCallout>
-  During a live hackathon demo, the judges tried to test our project on their laptops and hit a dead screen because none of them had MetaMask installed. We burned our entire demo slot installing Chrome extensions, writing down 12-word seed phrases, and explaining networks. We ran out of time before they saw a single feature.
+  **The demo on somebody else's laptop.** Picture Tejas at a hackathon. The judges open the project on their own laptops and hit a dead screen, because none of them has MetaMask. The whole slot goes into installing an extension, writing down 12 words and explaining networks. Time runs out before they see a single feature. Before you demo anything, open it in a clean browser with no extensions.
 </MistakeCallout>
+
+Notice why this is so easy to miss. **You** have MetaMask, so the app always works for you. The bug only appears on somebody else's machine, usually while you are standing next to them.
 
 ---
 
-### 3. The Network Mismatch Loop
+### 3. Three Questions Before the First Click
 
-Say your contract is deployed on Base or Polygon, while Tejas has MetaMask pointed at Ethereum Mainnet. Your app calls `wallet_switchEthereumChain` or `wallet_addEthereumChain`.
+Suppose Radhika does install it. Before she can like a single post, she has been asked:
 
-Suddenly Tejas gets hit with a popup filled with hex chain IDs, raw RPC URLs, and block explorer links. Most normal users have no clue what a Chain ID is—they think they are getting phished, hit Cancel, and close the tab.
+1. **"Create a password, then save these 12 words."** For an app she has not seen yet.
+2. **"Connect to this site?"** Connect what? Can the site take her money now?
+3. **"Switch network?"** To what? Why was she on the wrong one?
+
+Each question is fair if you know what a key is. Radhika doesn't, so she is guessing, with a warning on the screen that says mistakes are permanent. Leaving is the sensible choice.
+
+<RealityCheck>
+  MetaMask is not a badly made product. It is a good tool for people who hold crypto and want to check every action themselves. The mistake is the app builder's: putting a tool for experts in front of people who only wanted to look at an app.
+</RealityCheck>
+
+---
+
+### 4. So What Do We Do About It?
+
+This module stays with the problems, because a fix only makes sense once you have felt them. Next come seed phrases, then phones, then network popups. After that, Module 2 shows how an app can give people a wallet when they sign in with an email address. Those are called [embedded wallets](/learn/track-4/module-2/why-privy-exists).
+
+But you can repair one thing today. An app should never crash, and never show a dead button, because an extension is missing.
+
+<LessonChallenge id="why-metamask-confusion-support-ticket">
+  Sakshi writes to you: "Your app deleted my tokens, MetaMask shows zero." Write your reply in three sentences, without the words key, node, chain or RPC. What would you ask Sakshi to check first?
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Audit & Replace MetaMask-Only Walls With Your AI Agent"
-  prompt="Audit this React/Next.js onboarding component for MetaMask-only assumptions. Flag any raw `window.ethereum` calls that crash when undefined on mobile Safari/in-app browsers, and refactor the auth entrypoint to support Privy embedded wallets (`@privy-io/react-auth`) with external wallets as an optional fallback."
+  title="Find Every Place Your App Assumes MetaMask"
+  prompt="Audit this React or Next.js app for places that assume a browser wallet is installed. List every direct use of window.ethereum, and say what the user sees on a phone where it is undefined. Then change the Connect button so that, when no wallet is found, it explains in one plain sentence what is needed and still lets the visitor look around the app. Do not add any new login library yet."
   watchFor={[
-    "Make sure Cursor, Claude Code, Antigravity, or Kiro wraps `window.ethereum` checks safely so mobile browsers never throw `Cannot read properties of undefined`.",
-    "Verify `showWalletLoginFirst: false` is set in Privy config if your target audience is mainstream consumers, not DeFi power users."
+    "A check like if (!window.ethereum) return; stops the crash but leaves a dead button. The user still needs a message.",
+    "In Next.js, window does not exist on the server. The check must run in the browser, for example inside a click handler or an effect."
   ]}
   deployChecks={[
-    "Test your onboarding flow in a mobile viewport or incognito browser with zero extensions installed.",
-    "Confirm `NEXT_PUBLIC_PRIVY_APP_ID` is loaded from `.env.local` and never hardcode server secrets."
+    "Open the app in a browser profile with no extensions and click every button.",
+    "Open the same link on a real phone, not only in a small desktop window. Your desktop browser still has the extension."
   ]}
 />
 
@@ -97,37 +122,37 @@ Suddenly Tejas gets hit with a popup filled with hex chain IDs, raw RPC URLs, an
   lessonSlug="why-metamask-confusion"
   questions={[
     {
-      question: "Sakshi uninstalls MetaMask from Chrome and panics that her tokens were deleted. What actually happened to her balance?",
+      question: "Sakshi uninstalls MetaMask and panics that the tokens were deleted. What happened to the balance?",
       options: [
-        "Her tokens were erased with Chrome's extension storage",
-        "Nothing happened to her balance—it lives on-chain, and MetaMask only held the encrypted private key locally",
-        "MetaMask moved her funds to a temporary holding server"
+        "It was erased with the browser's extension storage",
+        "Nothing. The balance is on the blockchain, and MetaMask only held the key",
+        "MetaMask moved it to a temporary server"
       ],
       correctIndex: 1,
-      explanation: "Wallets do not store coins. Balances sit on the public blockchain ledger, while MetaMask only stores keys locally and relays signed payloads to an RPC.",
+      explanation: "The balance is safe on the chain. What Sakshi needs now is the seed phrase, to get the key back.",
       topic: "Wallet Mental Model"
     },
     {
-      question: "Why does `window.ethereum` fail when a user opens your dApp link inside WhatsApp or iOS Safari?",
+      question: "Your Connect button works on your laptop and does nothing on a friend's phone. What is the most likely reason?",
       options: [
-        "Mobile browsers do not support JavaScript promises",
-        "Ethereum blocks mobile IP addresses",
-        "Browser extension sandboxes do not exist in mobile Safari or in-app WebViews, so `window.ethereum` is `undefined`"
+        "Phones cannot run JavaScript promises",
+        "The blockchain blocks mobile connections",
+        "The phone's browser has no wallet extension, so window.ethereum is undefined"
       ],
       correctIndex: 2,
-      explanation: "Desktop extensions inject `window.ethereum` into the DOM. Standard mobile browsers and in-app WebViews cannot run desktop extensions.",
-      topic: "Browser Extension Sandbox"
+      explanation: "The extension creates that object. Without the extension there is nothing for your code to talk to.",
+      topic: "Browser Extensions"
     },
     {
-      question: "When asking Cursor or Claude Code to modernize a dApp's login flow for consumers, what setup should you specify?",
+      question: "An AI assistant fixes the crash by adding 'if (!window.ethereum) return;' to the click handler. Is the problem solved?",
       options: [
-        "Use an embedded wallet provider like Privy (`showWalletLoginFirst: false`) while safely guarding optional `window.ethereum` checks",
-        "Require users to install MetaMask before rendering the page",
-        "Ask users to paste their private key into a React form on mobile"
+        "No. The error is gone, but the user still clicks a button that does nothing",
+        "Yes. No error means the bug is fixed",
+        "Yes, because the user will install MetaMask"
       ],
       correctIndex: 0,
-      explanation: "Embedded wallets remove the extension wall for mobile and non-crypto users while still allowing power users to connect external wallets optionally.",
-      topic: "Prompting & AI Setup"
+      explanation: "Hiding an error is not the same as helping the user. Tell them what is missing, and let them keep exploring.",
+      topic: "Reviewing AI Code"
     }
   ]}
 />
