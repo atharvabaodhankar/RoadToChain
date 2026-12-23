@@ -34,7 +34,7 @@ export function getSocio3Metadata(): RepoMetadata {
   return {
     name: "Socio3",
     description:
-      "Production-grade Web3 social media platform with ERC-4337 Account Abstraction, gasless interactions via Pimlico paymaster, and The Graph indexing. Built on Polygon Amoy.",
+      "Web3 social media app on a test network with ERC-4337 Account Abstraction, gasless interactions via Pimlico paymaster, and The Graph indexing. Built on Polygon Amoy.",
     stars: 0, // private repo
     forks: 0,
     lastPush: "2026-05-30T00:00:00Z",

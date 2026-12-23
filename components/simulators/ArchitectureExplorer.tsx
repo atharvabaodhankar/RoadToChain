@@ -29,63 +29,63 @@ export default function ArchitectureExplorer() {
   const items: ExplorerComponent[] = [
     {
       id: "auth",
-      label: "Privy SDK Auth",
+      label: "Privy Sign-In",
       sub: "Google / Email / MetaMask",
       icon: <Cpu className="h-5 w-5" />,
       color: "#7c3aed",
-      problem: "Traditional Web3 onboarding requires seed phrases, custom network setups, and installing extension wallets. 95% of normal users drop off before ever making a single transaction.",
-      mistake: "Assuming your users are 'crypto-native' and expecting them to download MetaMask, add custom RPC settings, and safely store 12-word seed phrases on their first visit.",
-      solution: "Privy SDK provisions an embedded EOA signer in the background using an HSM (Hardware Security Module) right after a standard Google or email social login. Mainstream UX with zero security compromise."
+      problem: "A new user has to install a wallet, save a seed phrase and set up a network before doing anything. Many people give up there.",
+      mistake: "Expecting everyone to arrive with MetaMask, the right network and a safely stored seed phrase on their first visit.",
+      solution: "Privy creates a wallet in the background after a Google or email login. Its trade-off: the user now trusts Privy's security, and their own Google or email account. MetaMask stays as a second door."
     },
     {
       id: "paymaster",
       label: "Pimlico Paymaster",
-      sub: "ERC-4337 Gas Sponsorship",
+      sub: "Pays the gas for users",
       icon: <ShieldCheck className="h-5 w-5" />,
       color: "#22c55e",
-      problem: "Every social action (like, follow, post) costs gas on-chain. Users do not want to fund a wallet with testnet native tokens just to try a decentralized social app.",
-      mistake: "Forcing users to request native faucet tokens immediately. Standard faucets also fail (revert) when sent directly to a deployed Smart Account contract because their gas limits are set to standard EOA values (~25k).",
-      solution: "Pimlico ERC-4337 Verifying Paymaster completely sponsors gas fees for all social transactions. User operations are bundled gaslessly, while testnet native token faucets are routed only to their Privy EOA address to allow tipping."
+      problem: "Every like, follow and post costs gas. Nobody wants to find coins just to try a social app.",
+      mistake: "Giving coins to every new address. Anyone can make thousands of addresses. And in Socio3 V2, a plain faucet transfer with about 25,000 gas reverted when it was sent to a smart account.",
+      solution: "Pimlico pays the gas for posts, likes and follows, and charges the app. Tips still come from the user's own balance. The key works like a payment card, so keep it on the server and set limits before launch."
     },
     {
       id: "index",
-      label: "The Graph Protocol",
-      sub: "GraphQL Indexed Event Cache",
+      label: "The Graph",
+      sub: "Index of contract events",
       icon: <Database className="h-5 w-5" />,
       color: "#14b8a6",
-      problem: "Direct RPC calls (like ethers.js contracts.getAllPosts()) hit network rate limits instantly and are extremely slow (O(n) latency), freezing feeds as the dataset grows.",
-      mistake: "Querying blockchain RPC nodes directly to fetch and map dynamic social feeds, follower counts, or liked posts on every single page load.",
-      solution: "The Graph indices all contract events (PostCreated, UserFollowed) in real time. The React client queries a GraphQL node instantly, achieving sub-second load times."
+      problem: "getAllPosts() returns every post ever made, so the feed gets slower with each new one. Searching old events through the RPC runs into rate limits.",
+      mistake: "Asking an RPC node for feeds, follower counts and liked posts on every page load.",
+      solution: "The Graph reads events such as PostCreated and UserFollowed and keeps them in a database the app can query. It runs a little behind the chain, and it could hide a row or show an old list, so check the contract when it matters."
     },
     {
       id: "storage",
       label: "IPFS + Pinata",
-      sub: "Immutability Vault",
+      sub: "Photos and captions",
       icon: <Cpu className="h-5 w-5" />,
       color: "#ec4899",
-      problem: "Storing high-resolution image uploads or large text posts directly in Solidity contract storage is prohibitively expensive (hundreds of dollars per megabyte in gas).",
-      mistake: "Trying to store raw social media uploads directly on-chain or relying on centralized storage servers (like AWS S3) which breaks decentralized ownership.",
-      solution: "Compress files client-side, upload them permanently to IPFS via Pinata gateways, and store only the resulting 32-byte cryptographic CID hash reference on-chain."
+      problem: "A photo is far too big for contract storage. Even a small one would cost an enormous amount of gas.",
+      mistake: "Putting the file on-chain, or uploading from the browser with a Pinata key that every visitor can copy.",
+      solution: "Put the file on IPFS and only its CID on-chain. The file stays available only while somebody pins it, and once others have pinned it, you can't make them delete it."
     },
     {
       id: "database",
       label: "Firebase Firestore",
-      sub: "Real-Time Metadata Engine",
+      sub: "Comments, chat, notifications",
       icon: <AlertTriangle className="h-5 w-5" />,
       color: "#f59e0b",
-      problem: "Certain interactions (like real-time chat messages, notifications, or typing indicators) do not require blockchain consensus, and putting them on-chain is unscalably slow.",
-      mistake: "Thinking a dApp must be 100% on-chain. Real decentralized social systems require hybrid storage to balance immutability with instant interactions.",
-      solution: "Use Firebase Firestore to power real-time comments, direct chats, user search terms, and instant notifications, while keeping core state (posts, follows, profile identities) anchored to the blockchain."
+      problem: "Chat messages, comments and notifications must arrive at once, and nobody needs to prove them later. A blockchain is the wrong place for them.",
+      mistake: "Thinking a dApp must be 100% on-chain. The opposite mistake is just as common: Socio3 V2 saved likes here and in the contract, with no rule for which copy was right.",
+      solution: "Let Firebase own comments, chat and notifications, and let the contract own posts and follows. One owner for each piece of data. If Firebase lies about a comment, the user can't tell, so don't promise more than that."
     },
     {
       id: "blockchain",
       label: "Polygon Amoy",
-      sub: "Smart Contracts Layer",
+      sub: "The contracts, on a testnet",
       icon: <ShieldCheck className="h-5 w-5" />,
       color: "#3b82f6",
-      problem: "A centralized backend can easily censor posts, alter usernames, delete account histories, or steal creator monetization revenues.",
-      mistake: "Creating database schemas for user identities, post catalogs, or followers that can be manipulated by single platform administrators.",
-      solution: "Anchor all identities (ProfileContract), social relations (SocialContract), and content catalogs (PostContract) on Polygon Amoy. Communities own their graphs forever; tips flow 100% peer-to-peer with zero platform cuts."
+      problem: "The company behind a normal app can quietly change who posted what, or who follows whom.",
+      mistake: "Going on-chain before settling the rules. In Socio3 V2, nobody could delete their own post, and three reports removed any post.",
+      solution: "Keep in contracts only what strangers must be able to check: who posted, who follows, who tipped. Decide who can delete and who can remove before you deploy, because a contract like this can't be edited."
     }
   ];
 
@@ -95,11 +95,11 @@ export default function ArchitectureExplorer() {
     <div className="my-10 w-full rounded-2xl border border-border bg-bg2 p-6 font-sans shadow-xl overflow-hidden relative">
       <div className="mb-6 flex flex-col gap-1 border-b border-border/60 pb-4">
         <span className="font-mono text-[9px] font-bold uppercase tracking-widest text-[#a78bfa]">
-          {"// DECENTRALIZED SYSTEMS PLAYGROUND"}
+          {"// ONE APP, MANY PARTS"}
         </span>
-        <h3 className="font-sans text-lg font-bold text-text">Socio3 V2 Distributed Architecture</h3>
+        <h3 className="font-sans text-lg font-bold text-text">The Parts of Socio3 V2</h3>
         <p className="text-xs text-muted max-w-lg">
-          Click any component node in the hybrid stack blueprint below to dissect its system design, failures, and production solutions.
+          Click a part to see the problem it was added for, the mistake to avoid, and what it really does. This is a real testnet app that is being retired, so read it as a case study, not as a template.
         </p>
       </div>
 
@@ -198,7 +198,7 @@ export default function ArchitectureExplorer() {
                   </div>
                   <div>
                     <h5 className="font-mono text-[9px] font-bold uppercase tracking-widest text-dim mb-1">
-                      The Problem (Scaling Barrier)
+                      The Problem
                     </h5>
                     <p className="text-muted leading-relaxed">{currentItem.problem}</p>
                   </div>
@@ -224,7 +224,7 @@ export default function ArchitectureExplorer() {
                   </div>
                   <div>
                     <h5 className="font-mono text-[9px] font-bold uppercase tracking-widest text-dim mb-1">
-                      The Production Solution
+                      What It Does, and the Catch
                     </h5>
                     <p className="text-muted leading-relaxed">{currentItem.solution}</p>
                   </div>
