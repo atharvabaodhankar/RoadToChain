@@ -6,7 +6,7 @@ trackName: "The Death of Traditional Web3 UX"
 trackColor: "#f59e0b"
 module: 5
 moduleName: "Production UX"
-lesson: 1
+lesson: 3
 difficulty: "advanced"
 estimatedMinutes: 12
 tags: ["session-keys", "ux", "security"]
@@ -17,102 +17,176 @@ hasProject: false
 
 # Session Keys: Clickless Interaction
 
-Even after we shipped Privy embedded wallets + Pimlico Paymasters in Socio3 V2, one subtle UX annoyance remained: if a user wanted to like 10 posts in a row—or make rapid moves in an on-chain game—triggering a fresh user-approval prompt on every single click still felt clunky.
+You have embedded wallets and free gas. Radhika likes ten posts in a row, and unless you change a setting, ten likes can mean ten confirmation windows.
 
-That is what **Session Keys** solve: **one explicit approval at the start of a session, followed by clickless, instant actions.**
+Nobody reads ten confirmation windows. By the third, you press **Yes** without looking. So the popup annoys people *and* stops protecting them.
 
----
+"Then turn the popups off," you might say. With an embedded wallet you can, with a single setting. Socio3 V2 did that: in Privy it's `showWalletUIs: false`. It feels much better. But think about what that does: now any code on your page can ask the user's **main key** to sign **anything**, silently. One bad npm package, and the account is empty.
 
-### 1. How Scoped Session Keys Work
-
-A **Session Key** is a temporary, tightly restricted key pair created in browser memory (or session storage) that gets limited permission on Manas's Smart Account contract:
-
-1. The client generates an ephemeral ECDSA keypair in memory (`generatePrivateKey()`).
-2. Manas signs **one** setup approval authorizing that session key's public address on his Smart Account (e.g., via an ERC-7579 / ZeroDev / Biconomy / Safe session module).
-3. That on-chain permission enforces strict guardrails:
-   * **Expiry Window:** Valid only until `now + 1 hour` (or 24 hours).
-   * **Target Contract:** Allowed ONLY to call `Socio3` (`0xSocio3Address`).
-   * **Function Selector:** Allowed ONLY to call `upvotePost(uint256)` and `createComment(...)`—never `transfer`, `approve`, or `withdraw`.
-   * **Native Value Limit:** `value == 0` (cannot spend ETH/POL).
-4. For the rest of the session, every time Manas clicks "Like," the browser signs the `UserOperation` silently in memory using that scoped session key and fires it to Pimlico—zero popups.
+We need something between "ask every time" and "never ask". That's a session key.
 
 ---
 
-### 2. The Clickless Flow
+### 1. The Valet Key
+
+Some cars come with a second key for parking attendants. It opens the door and starts the engine, but not the glovebox or the boot. If the attendant keeps it, you've lost very little.
+
+A **session key** is the valet key of a smart account: a second, temporary key that can only do what its rules allow, for a limited time.
+
+| | Main key | Session key |
+| :--- | :--- | :--- |
+| Can do | Everything | Only what's on its list |
+| Lives | As long as the account | An hour, or a day |
+| Kept in | The provider's sealed computer | The browser |
+| If stolen | Disaster | A few unwanted likes |
+
+This only works with a smart account. An ordinary account has one rule, "this key or nothing", so there's no place to write a second one.
+
+---
+
+### 2. One Yes, Then Silence
 
 ```
-INITIAL SESSION SETUP:
-[ User ] ── Approve Session (1 popup) ──> [ Session Key Authorized on Smart Account ]
+START OF THE SESSION
+  1. the browser creates a new random key
+  2. Manas sees: "Let Socio3 like posts for you, for 1 hour?"
+  3. he says yes, and his MAIN key signs that permission
 
-SUBSEQUENT ACTIONS (Within 1 hour):
-[ User clicks Upvote ] ──> [ App signs UserOp with Session Key in memory ] 
-                                                   │
-                                                   ▼
-                                         [ Submits to Bundler ]
-                                         (No popups! Clickless UX!)
+EVERY LIKE AFTER THAT
+  4. the browser signs the request with the SESSION key, no window
+  5. his smart account checks: right contract? right function? still in time?
+  6. yes → the like happens.   no → refused
 ```
 
-<RealityCheck>
-  **Scope Is Everything:** A session key sitting in browser memory is exposed if your site ever suffers an XSS injection. Because the Smart Account contract enforces **target address + function selector + expiry + spend cap** on-chain, even a stolen session key can only upvote posts for an hour—it physically cannot drain Manas's USDC or NFTs.
-</RealityCheck>
+Step 5 is the important one. **The smart account does the checking, on the chain.** Your JavaScript doesn't. If the limits were only in your website's code, a thief would simply not use your website.
+
+---
+
+### 3. What the Rules Look Like
+
+Session keys aren't part of ERC-4337 itself. They come from the smart account you choose. Here is an example with Kernel accounts and ZeroDev's library:
+
+```ts
+const sessionKey = await toECDSASigner({
+  signer: privateKeyToAccount(generatePrivateKey()), // the temporary key
+});
+const now = Math.floor(Date.now() / 1000);
+
+const likeOnly = await toPermissionValidator(publicClient, {
+  entryPoint,
+  kernelVersion,
+  signer: sessionKey,
+  policies: [
+    toCallPolicy({
+      policyVersion: CallPolicyVersion.V0_0_4,
+      permissions: [{
+        target: SOCIO3_ADDRESS,       // which contract?
+        abi: socio3Abi,
+        functionName: "likePost",     // which function?
+        valueLimit: 0n,               // how much ETH? none
+      }],
+    }),
+    toTimestampPolicy({ validAfter: now, validUntil: now + 3600 }), // how long?
+  ],
+});
+```
+
+Don't learn the function names. They differ in every library, and they change. Learn the **four questions** in the comments: which contract, which function, how much, how long. A session key that can't answer all four isn't finished.
+
+There's a useful fifth: *how often?* A stolen key that may like posts can still like ten thousand of them, and **you** are paying the gas.
+
+---
+
+### 4. Find the Mistake in the AI's Version
+
+You ask for a session key "for our in-app shop, so users can buy without popups". You get this list of permissions:
+
+```ts
+permissions: [
+  { target: SHOP_ADDRESS, abi: shopAbi, functionName: "buyItem", valueLimit: 0n },
+  { target: USDC_ADDRESS, abi: erc20Abi, functionName: "approve", valueLimit: 0n },
+]
+```
+
+It has real targets, real functions, and no ETH. It looks strict. What's wrong?
+
+The second line. `approve` is allowed for **any spender and any amount**. A thief with this key calls `approve(thief, everything)`, and then takes the USDC from their own account later, even after the session has ended. `valueLimit: 0n` doesn't help, because it only counts ETH.
+
+So never let a session key call `approve` or `transfer` freely. If you must, fix the arguments too: only this spender, only up to this amount.
 
 <MistakeCallout>
-  **The Unbounded Session Trap:** Never ask your AI agent to generate a "session key" with `allowAllTargets: true` or a 10-year expiry just to avoid writing permission filters. An unrestricted session key is identical to leaving a hot private key in plaintext browser memory. Always lock down `target`, `selector`, `valueLimit: 0n`, and `validUntil`.
+  **"Just make it last a year."** When the expiry gets in the way, an AI assistant will happily suggest a longer one, or a permission that allows everything. At that point it isn't a session key any more. It's a second main key, sitting in the browser.
 </MistakeCallout>
 
+---
+
+### 5. When the Hour Is Over
+
+After an hour, the likes stop working. What does Manas see? If you did nothing, it's an error like `AA22 expired or not due`, or worse, a heart that keeps turning itself off.
+
+Plan this moment. Check the end time **before** you send, and ask in a friendly way: *"Keep liking without popups for another hour?"* Give him a button that ends the session early too, and make it remove the permission from the account. Deleting the key from the browser isn't enough if a thief already has a copy.
+
+<RealityCheck>
+  If someone gets code into your page, they can use the session key while it's valid. The rules don't prevent the theft. They decide how bad it is. So write them by asking, "if this key were on a public website for the next hour, what would happen?" You should be able to live with the answer.
+</RealityCheck>
+
+<LessonChallenge id="session-keys-ux-design-a-chess-session">
+  You're building an on-chain chess game where players also bet ETH on a match. Design the session key: which contract, which functions, how much, how long, how often. Which action must still ask the player every time, and why?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Configure Scoped Smart Account Session Keys With AI"
-  prompt="Using `permissionless` / ERC-7579 session key modules on Base Sepolia, generate a scoped session key setup where a user signs once to grant a temporary browser session key permission ONLY to call `upvotePost(uint256)` on `SOCIO3_ADDRESS` with `valueLimit: 0n` and a `1 hour` `validUntil` timestamp."
+  title="Write the Tests Before the Session Key"
+  prompt="We use Kernel smart accounts with @zerodev/permissions on Base Sepolia. Plan a session key that may only call likePost(uint256) on our contract, with no ETH, for one hour, at most 60 times. First write the tests that must fail: calling another function, calling another contract, sending ETH, calling after the expiry, calling more than 60 times, and calling after the user has ended the session. Then implement it using the current ZeroDev documentation, and link the page you used for each policy."
   watchFor={[
-    "Verify Cursor, Claude Code, Antigravity, or Kiro explicitly restricts `target`, `selector` (4-byte function signature), `valueLimit`, and `validUntil`—reject wildcard permissions.",
-    "Check that expired session keys trigger a clean 'Renew session' flow rather than failing silently with `AA23`."
+    "Permissions without a functionName, a very long validUntil, or a sudo policy. Each one turns the session key into a main key.",
+    "Any permission for approve or transfer that doesn't also limit the arguments."
   ]}
   deployChecks={[
-    "Write a negative test proving the session key REVERTS if it tries to call `transfer()` or send native ETH.",
-    "Verify clicking 'Upvote' twice after the single setup approval fires UserOps with zero confirmation modals."
+    "Run the tests that must fail on a testnet. A session key is only proven by what it refuses.",
+    "End the session in your app, then try to use the old key again from a script. It must be refused."
   ]}
 />
 
 <LessonQuiz
   quizId="track-4/module-5/session-keys-ux"
-  title="Chapter Check: Session Keys & Clickless UX"
+  title="Chapter Check: Session Keys"
   scope="chapter"
   trackSlug="track-4"
   moduleSlug="module-5"
   lessonSlug="session-keys-ux"
   questions={[
     {
-      question: "Why can't an attacker who steals an active Socio3 session key via XSS drain the user's ETH or ERC-20 tokens?",
+      question: "Where must the limits of a session key be checked?",
       options: [
-        "Session keys are stored on Ethereum Mainnet",
-        "The Smart Account enforces on-chain policies restricting the session key to specific contract addresses, function selectors, zero native value, and a short expiry",
-        "Privy blocks all transfers over $1"
+        "In your React components",
+        "By the smart account, on the chain",
+        "In the user's email"
       ],
       correctIndex: 1,
-      explanation: "Because permissions are verified by the Smart Account contract itself during `validateUserOp`, calls outside the allowed target/selector/value revert on-chain.",
-      topic: "Scoped Security"
+      explanation: "A thief doesn't use your website. Only the account itself can refuse every bad request.",
+      topic: "Session Key Safety"
     },
     {
-      question: "How many times does Esha need to approve a session key during an hour-long social feed session?",
+      question: "A session key may call approve on USDC, with valueLimit set to 0. Is that safe?",
       options: [
-        "Once at session start—subsequent likes/upvotes are signed silently by the ephemeral session key in memory",
-        "Before every single click",
-        "Zero times—any website can create session keys without user authorization"
-      ],
-      correctIndex: 0,
-      explanation: "The root signer authorizes the session key once; after that, the ephemeral key signs UserOps in memory until expiry.",
-      topic: "Clickless UX Flow"
-    },
-    {
-      question: "When reviewing session-key code written by Claude Code or Antigravity, what configuration should you immediately reject?",
-      options: [
-        "A 1-hour expiry and selector allowlist for `upvotePost(uint256)`",
-        "Storing the ephemeral session key in React memory rather than committing it to git",
-        "Wildcard permissions (`allowAllTargets` / `valueLimit` unset) with a multi-year expiry"
+        "Yes, a value of 0 means no money can move",
+        "Yes, if the session lasts only one hour",
+        "No. It can approve a thief for any amount, and the approval stays after the session ends"
       ],
       correctIndex: 2,
-      explanation: "Unbounded session keys negate the entire security model of Account Abstraction. Always lock down targets, selectors, value, and expiry.",
-      topic: "Prompting & AI Setup"
+      explanation: "valueLimit only counts ETH. Token permissions need limits on the spender and the amount.",
+      topic: "Reviewing AI Code"
+    },
+    {
+      question: "Why not simply turn off the confirmation windows of the embedded wallet?",
+      options: [
+        "Because then any code on the page could get the main key to sign anything, silently",
+        "Because the windows make gas cheaper",
+        "Because email login would stop working"
+      ],
+      correctIndex: 0,
+      explanation: "A session key is also silent, but it is limited. The main key has no limits.",
+      topic: "Why Session Keys"
     }
   ]}
 />

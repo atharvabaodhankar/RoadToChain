@@ -6,7 +6,7 @@ trackName: "The Death of Traditional Web3 UX"
 trackColor: "#f59e0b"
 module: 5
 moduleName: "Production UX"
-lesson: 3
+lesson: 2
 difficulty: "advanced"
 estimatedMinutes: 10
 tags: ["ux", "design", "copywriting"]
@@ -17,100 +17,150 @@ hasProject: false
 
 # Invisible Wallets & Term Hiding
 
-Here is a gut check I used on every single screen of Socio3 V2: **Would a non-crypto friend understand this button without asking me what it means?**
+Here is one test for every screen of your app: **would a friend outside crypto understand this button without asking me?**
 
-Web2 apps never show buttons labeled `INSERT INTO POSTGRES_POSTS` or `ROTATE_JWT_SESSION`. They say **Post**, **Like**, and **Save**. Early Web3 apps failed this test completely by printing backend implementation jargon onto every button.
+Try it on these two:
+
+> `Sign UserOperation` — `Like`
+
+They do the same thing. One describes what the *computer* is doing. The other describes what the *person* wants.
+
+No website has ever shown you a button called `INSERT INTO posts`. Somewhere a database really does that, and nobody feels lied to because the button says **Post**. Web3 simply forgot this rule for a few years.
 
 ---
 
-### 1. The Copywriting Translation Table
+### 1. Translate the Action, Not the Technology
 
-Making wallets "invisible" is half infrastructure (Privy + Pimlico) and half **product copywriting**:
-
-| Underlying Action | Jargon-Heavy Web3 Copy | Consumer-Ready Copy |
+| What happens underneath | What we used to write | What a person understands |
 | :--- | :--- | :--- |
-| Deploy Smart Account | `Initialize Smart Wallet` | `Setting up your profile...` |
-| ERC-20 Token Transfer | `Send 10 USDC` | `Pay $10` |
-| ERC-721 Token Mint | `Mint NFT` | `Save Collectible` / `Claim Pass` |
-| Contract Write Call | `Sign Hex UserOp` | `Like` / `Publish` / `Follow` |
-| Bundler / RPC Failure | `RPC Error -32000 (AA25)` | `Could not save right now—tap to retry` |
+| The account is deployed with the first action | Initialize Smart Wallet | Setting up your profile... |
+| A contract call | Sign Transaction | Like, Publish, Follow |
+| An NFT is minted | Mint NFT | Save this badge |
+| The session has expired | Session key invalid | Please confirm it's you |
+| The request was refused | AA25 invalid nonce | That didn't go through. Try again |
+
+To find the right word, forget the code and ask what the person would tell a friend. Nobody says "I minted an ERC-721". They say "I got the badge."
+
+---
+
+### 2. Make It Feel Instant, and Stay Honest
+
+A block takes time, even a fast one. Esha taps a heart and nothing happens for two seconds, so she taps again. And again.
+
+The answer is an **optimistic update**. You show the result right away, and do the real work behind it:
+
+```
+tap ──> heart turns amber at once
+          └─ request is sent in the background
+               ├─ confirmed ──> do nothing, it's already right
+               └─ failed ─────> turn the heart back, and say so
+```
+
+The last line is the one people leave out. Without it, Esha sees a like that doesn't exist. She'll find out tomorrow, when it's gone, and she'll trust your app a little less without knowing why.
+
+One warning: be optimistic about a *like*, never about *money*. "Payment sent" must wait until it's true.
+
+<MistakeCallout>
+  **Showing the raw error.** The bundler refuses a request because you're over a rate limit, and your app prints the whole error, code and all, in front of the user. Every detail in it is useful to **you** and frightening to **them**. Send the hash and the error code to your logs, and give the user one sentence and a button.
+</MistakeCallout>
+
+---
+
+### 3. Hide the Words, Never the Consequences
+
+This is where term hiding can go wrong, so let me be exact.
+
+It's fine to hide *how* something works. It's not fine to hide *what it does to the user*. Ask yourself: if this person understood everything, would they be angry that I didn't tell them?
+
+| Fine to hide | Must always be clear |
+| :--- | :--- |
+| Which network you use | That a payment can't be reversed |
+| Gas, nonces, hashes | The amount, and who receives it |
+| That a smart account exists | That a post is **public, and may be permanent** |
+| Who bundled the request | That an item can be sold or lost |
+
+Look at the third row. In a normal app, "Delete" means delete. On a blockchain, the history stays. If your button says **Delete** and you only hide the post, say "Hide from my profile" instead. A friendly word that isn't true is worse than an ugly one that is.
+
+---
+
+### 4. Leave a Door Open
+
+Some people *want* to see behind the curtain, and the wallet does belong to them. So put a quiet page under **Settings → Security**:
+
+- their account address, with a link to a block explorer
+- a way to export their key, through the provider's own safe window
+- the sign-in methods linked to their account
+- a list of permissions they have given, such as [session keys](/learn/track-4/module-5/session-keys-ux), which you'll meet in the next lesson
+
+Most users will never open it. But if it doesn't exist, you haven't built an invisible wallet. You've built a wallet they don't control.
 
 <LessonImage
   src="/images/chapters/smart-account-aa.jpg"
-  alt="Invisible Smart Account UX hiding cryptographic jargon behind familiar consumer buttons"
-  caption="Great consumer Web3 UX keeps the cryptographic guarantees underneath while presenting clean, familiar product language on the surface."
+  alt="A phone, a locked vault and a fuel pump joined by cables"
+  caption="All of this still runs on every tap. The user only ever sees the phone."
 />
 
----
-
-### 2. Optimistic UI + Invisible Error Recovery
-
-In Socio3 V2, when Esha taps the heart icon to like a post:
-1. **Instant UI feedback:** The heart turns amber immediately (optimistic update)—no 3-second spinner blocking her thumb.
-2. **Background UserOp:** Her session key signs the `UserOperation`, routes it through our JWT-gated Paymaster proxy, and sends it to Pimlico's bundler.
-3. **Graceful rollback:** Only if the UserOp actually reverts or times out do we roll back the heart state and show a plain-English retry toast (never dumping raw `0x` revert bytes in a user modal).
-
 <RealityCheck>
-  **Keep "Web3 Escape Hatches" Tucked Inside Settings:** Hiding jargon on the main feed does NOT mean hiding custody from users who want it. Put "View On-Chain Address", "Export Recovery Key", and explorer links cleanly inside **Account Settings -> Security**, out of the main consumer path.
+  Who is in front of your screen? In a trading app, people expect to see the network, the fee and the hash, and hiding them looks suspicious. Simple words are not the goal. The goal is the words *your* user would choose.
 </RealityCheck>
 
-<MistakeCallout>
-  **Don't Leak Raw `AAxx` or Hex Reverts to Users:** In an early build, a Pimlico rate-limit error rendered raw JSON-RPC stack traces directly inside a toast notification. Log the full `userOpHash`, `AAxx` code, and revert trace to your server telemetry/Sentry—and show Manas a clean `"Something went wrong—please try again"` button.
-</MistakeCallout>
+<LessonChallenge id="invisible-wallets-rewrite-three">
+  Rewrite these for someone who has never used crypto: "Approve token spend", "Transaction reverted", "Bridge assets to L2". For each one, also write down the one consequence that you must not hide.
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Audit UI Copy & Add Optimistic UserOp Rollback With AI"
-  prompt="Scan our React UI components for raw Web3 jargon ('Sign Transaction', 'UserOperation', 'Gas Sponsor', 'RPC Error', raw `0x` errors in user-facing toasts) and rewrite them into clean consumer copy. Wrap our Like button mutation in an optimistic state pattern that updates immediately, submits the UserOperation in the background, logs technical AA errors to console/monitoring, and rolls back cleanly on failure."
+  title="Audit the Words in Your App"
+  prompt="Read every button, label, message and error in this React app. Make a table with: the current text, where it is, whether someone outside crypto would understand it, a better version, and the consequence the user must still be told about. Don't change any code until I approve the table. After that, add an optimistic Like that turns itself back on failure, and send technical error details only to our logging."
   watchFor={[
-    "Make sure Cursor, Claude Code, Antigravity, or Kiro keeps a dedicated 'Wallet & Explorer Details' section inside Settings so transparency and self-custody remain accessible.",
-    "Verify optimistic UI rollback handles rapid re-toggles or failed Paymaster calls without leaving the UI out of sync with on-chain state."
+    "Friendly text that is no longer true, such as 'Delete' for something that stays on the chain, or 'Free' for something the user pays for.",
+    "Optimistic updates on payments. Those must wait for confirmation."
   ]}
   deployChecks={[
-    "Walk through every user screen as a non-crypto tester and verify zero raw `AAxx` codes, gas unit strings, or hex calldata appear in normal flows.",
-    "Simulate a failing `/api/paymaster` response (`500`) and confirm the UI rolls back smoothly with a friendly retry message."
+    "Make the sponsorship route return an error. The heart must turn back, with one clear sentence and no codes.",
+    "Show three screens to a friend outside crypto and ask what each button does. Don't help them."
   ]}
 />
 
 <LessonQuiz
   quizId="track-4/module-5/invisible-wallets"
-  title="Chapter Check: Invisible Wallets & Consumer Copy"
+  title="Chapter Check: Invisible Wallets"
   scope="chapter"
   trackSlug="track-4"
   moduleSlug="module-5"
   lessonSlug="invisible-wallets"
   questions={[
     {
-      question: "When a Pimlico UserOperation fails with `AA25 invalid account nonce`, what should the consumer UI show?",
+      question: "Your 'Delete' button only hides a post that stays on the blockchain. What should you do?",
       options: [
-        "The raw JSON-RPC stack trace and hex `callData`",
-        "A clean human-readable retry prompt, while logging the `AA25` code and `userOpHash` to developer telemetry",
-        "A prompt asking the user to manually increment their nonce in MetaMask"
+        "Keep it, because users like simple words",
+        "Change the text to say what really happens, such as 'Hide from my profile'",
+        "Show the transaction hash on the button"
       ],
       correctIndex: 1,
-      explanation: "Keep technical AA error codes in developer logs/monitoring and show clear, actionable recovery copy to end users.",
-      topic: "Error UX & Telemetry"
+      explanation: "Hide the technology, not the consequence. The user must know that the post still exists.",
+      topic: "Honest Copy"
     },
     {
-      question: "How does Optimistic UI make a Smart Account 'Like' action feel as fast as Instagram?",
+      question: "Which action should NOT get an optimistic update?",
       options: [
-        "It skips putting the like on-chain completely",
-        "It reduces Ethereum block time to 1 millisecond",
-        "It updates the UI immediately while signing and bundling the UserOperation in the background, rolling back only if execution fails"
+        "Following a profile",
+        "Liking a post",
+        "Sending 50 USDC"
       ],
       correctIndex: 2,
-      explanation: "Optimistic updates hide the 1–3 second L2 confirmation window while keeping on-chain state truthful via rollback on failure.",
-      topic: "Optimistic UI Pattern"
+      explanation: "Saying that money was sent before it's true can make someone act on false information.",
+      topic: "Optimistic UI"
     },
     {
-      question: "If you ask Antigravity or Cursor to 'hide all wallet details everywhere', what important principle should you still preserve in Settings?",
+      question: "A request fails with a technical error code. What belongs on the user's screen?",
       options: [
-        "Keep an optional Settings panel where users can view their address, explorer link, or backup/export recovery options",
-        "Put a mandatory 12-word seed quiz on login",
-        "Display raw `paymasterAndData` bytes on every post"
+        "One clear sentence and a way to try again, with the code in your logs",
+        "The full error, so that they can search for it",
+        "Nothing, so that they don't worry"
       ],
       correctIndex: 0,
-      explanation: "Consumer flows should stay jargon-free, while advanced users should still be able to inspect their address, verify on-chain receipts, or manage recovery in Settings.",
-      topic: "Prompting & AI Setup"
+      explanation: "Silence is also a mistake. Tell them it didn't work, and what they can do.",
+      topic: "Error Messages"
     }
   ]}
 />

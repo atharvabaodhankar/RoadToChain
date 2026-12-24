@@ -1,6 +1,6 @@
 ---
 title: "Consumer Web3 realities"
-description: "How Socio3 V2, ZKredential, and other production apps scaled to mainstream audiences."
+description: "What sponsoring gas really costs, how it gets abused, and what to keep off the blockchain."
 track: 4
 trackName: "The Death of Traditional Web3 UX"
 trackColor: "#f59e0b"
@@ -14,119 +14,190 @@ hasDiagram: false
 hasMistake: true
 hasProject: true
 realProjectSource: "Socio3 V2"
-heroProjectContribution: "The final summary lesson concluding the Track 4 curriculum with concrete production engineering guidelines."
+heroProjectContribution: "The last lesson of Track 4: a real bill for sponsored gas, and how to set limits before you launch."
 ---
 
 # Consumer Web3 Realities
 
-Shipping Privy + Pimlico + Smart Accounts gets your conversion rate up—and then production reality hits you on day two.
+Socio3 V2 had what you've built up in this track. You signed in with Google, you posted, you liked, and you never needed to own any crypto. Pimlico sponsored the gas.
 
-When I took **Socio3 V2** and **ZKredential** from local testnets to real users, the hardest problems weren't Solidity syntax anymore. They were **unit economics, bot defense, and browser security.**
+Then I got a bill from Pimlico, for around **$512**.
 
----
-
-### 1. The Economics of Gas Sponsorship
-
-When you wire up a Verifying Paymaster, **you are paying the gas bill for every user action.**
-
-* On Base or Polygon, one sponsored UserOp might only cost `$0.001` to `$0.01`.
-* Now do the math at scale: `10,000 daily active users × 50 actions/day × $0.005 = $2,500/day` (`$75,000/month`).
-
-Without strict guardrails, viral growth can bankrupt your Paymaster deposit overnight. Here is how production teams keep it sustainable:
-1. **Tiered sponsorship:** Sponsor high-leverage onboarding actions (creating a profile, first post, claiming a credential), and batch or shift low-value spam actions.
-2. **Sybil gates:** Pair sponsorship eligibility with verified human signals (e.g., ZKredential proof, passkeys, or account age) so one script can't mint 10,000 free accounts.
-3. **Hybrid off-chain state:** Put high-frequency reads, drafts, and ephemeral reactions in Redis/Postgres; reserve on-chain UserOps for actions that truly require verifiable ownership.
-
----
-
-### 2. XSS & Session Key Blast Radius
-
-Session keys in browser memory are convenient—and any compromised third-party npm script or XSS bug can read browser memory on your origin.
-
-* **Never grant blank checks:** Every Smart Account session key MUST restrict target contract, function selector, expiry window, and `valueLimit: 0n`.
-* **Content Security Policy (CSP):** Lock down script origins in Next.js headers so injected scripts can't exfiltrate tokens or trigger unauthorized UserOps.
+My key had leaked. I don't know how. I was really frightened, and I wrote to the Pimlico team.
 
 <MistakeCallout>
-  During the initial deploy of Socio3 V2, we sponsored all gas calls unconditionally. Within 48 hours, a bot script discovered our paymaster endpoint and triggered over 150,000 spam post creations, draining our entire Pimlico gas deposit in two days. We had to quickly lock down our backend API proxy gateway with Privy JWT verification, IP/user rate limits, and contract/selector allowlists.
+  **Treating a sponsor key like any other setting.** If a web page uses a key, any visitor can copy it. Nobody has to break in. A variable that starts with `NEXT_PUBLIC_`, or with `VITE_` in a Vite project, is copied into the JavaScript that every visitor downloads. I don't know how mine leaked, so I can't point at one line and say "don't do that". What I can do is show you how to close every door you know about.
 </MistakeCallout>
 
+Here's what I'd like you to take from it: **a sponsor key is a payment card.** You wouldn't print your card number on your website. You wouldn't lend the card to a stranger without a limit, either.
+
+So do these four things *before* you launch:
+
+1. **Keep the key on your server where you can.** The browser talks to your server, and your server adds the key. No `VITE_` or `NEXT_PUBLIC_` in its name, and never in Git.
+2. **Set the limits first.** One for each request, one for each user, and one for everyone together. Choose a total you could lose without changing your plans.
+3. **Sponsor only your own app.** Your contracts, your list of functions, and a **no** to everything else. You wrote that check in [the sponsorship lesson](/learn/track-4/module-4/gas-sponsorship-mechanics).
+4. **Look at the usage.** Put a reminder in your calendar. A bill at the end of the month is a very slow alarm.
+
+**And if a key leaks anyway?** You'll be scared, and it's hard to think clearly when you're scared. So here is an order for the first ten minutes, written down while we're calm:
+
+1. **Replace the key.** Create a new one, put it on your server, and delete the old one. This comes first because the old key keeps working while you think.
+2. **Check the usage.** Which networks, which contracts, since when? Save screenshots.
+3. **Contact support quickly.** Say what you saw, when you saw it, and that the old key is gone.
+
+Only then go looking for the leak: your built JavaScript, your Git history, your logs. You may never find it. That's one more reason to have limits.
+
+A leaked key is the loud kind of problem. A consumer app has three quieter ones.
+
+---
+
+### 1. Success Costs Money
+
+In a normal app, one more click costs you almost nothing. In a sponsored app, every click has a price, and you pay it. So do this sum before you launch. Suppose one sponsored action costs you $0.005:
+
+```
+10,000 people a day × 50 actions each × $0.005 = $2,500 a day
+```
+
+That's about $75,000 a month, from a fee that looked like nothing. The real price depends on the network and the day, so put in your own numbers. What matters is the shape: the bill grows with **actions**, not with users.
+
+How do you keep it under control? Ask of each action, "does this need to be on the chain at all?"
+
+| Action | On the chain? | Who pays? |
+| :--- | :--- | :--- |
+| Create a profile, first posts | Yes | You. This is your welcome gift |
+| Claim a credential or badge | Yes | You, once per person |
+| Likes, views, typing indicators | Often not | Nobody. A database is fine |
+| The 500th post this month | Yes | The user, perhaps in USDC |
+
+I know, after this whole track, "put the likes in a database" sounds like giving up. It isn't. You learned it in Track 0: a blockchain is for things that need to be owned or proven. Does a like?
+
+---
+
+### 2. A New Account Is Free, and So Is Another Thousand
+
+"We limit each user to 20 free actions a day." Good. How many users can one person create?
+
+With email sign-up, as many as they like. This is called a **Sybil attack**: one person pretending to be a crowd. You can't stop it completely. You can make it cost more than it earns:
+
+1. **Start small.** A new account gets a few free actions. An older, active one gets more.
+2. **Make each extra account harder.** Ask for a stronger proof than a throwaway email before you give bigger gifts.
+3. **Limit the total, not only each user.** When a thousand fake users each stay under their own limit, only the global limit notices.
+
+And keep the counters in a shared store such as Redis. An in-memory `Map` looks fine on your laptop, but on serverless hosting each copy of your function has its own memory. Every copy starts counting from zero.
+
 <RealityCheck>
-  **The Production Rule of Thumb:** Treat your `/api/paymaster` sponsorship endpoint exactly like a Stripe payout endpoint. Require verified JWT auth, enforce per-user quotas, check target calldata, and set hard daily spend caps in Pimlico's dashboard.
+  Treat your sponsorship route like a route that pays out cash, because it is one. Nobody would put a "send money" endpoint online with no login, no limits and no alarm. But it's easy to do by accident, because the file is called `paymaster`, not `give-away-money`.
 </RealityCheck>
 
 ---
 
-### 3. The Complete Track 4 UX Stack
+### 3. Your Page Is Now Part of the Wallet
 
-Everything you learned across Track 4 fits together into one five-layer stack:
+In the MetaMask days, a bug in your page was mostly your problem. MetaMask still stood between the page and the money. Now the wallet lives in your page. If someone gets a script into it, through a bad package or an unsafe comment field, that script can ask for signatures just as your own code does.
+
+So the boring web security advice has become wallet security:
+
+- Keep session keys narrow and short, as in the last lesson.
+- Add a **Content Security Policy**, a header that tells the browser which scripts may run.
+- Show a real confirmation for anything that moves money, even when you could skip it.
+- Install fewer packages. Each one runs with the same power as your code.
+
+---
+
+### 4. The Whole Track on One Page
 
 ```
-+---------------------------------------------------------------+
-|                       THE UX STACK                            |
-|                                                               |
-| 1. Interface: Consumer UI, Progressive Onboarding, Optimistic |
-| 2. Identity: Privy Embedded Wallet (HSM + MPC, OAuth Login)   |
-| 3. Wallet Contract: ERC-4337 Smart Account (CREATE2 + Session)|
-| 4. Sponsorship: Pimlico Verifying Paymaster (JWT-Gated Proxy) |
-| 5. Execution: Pimlico Bundlers (Alt-Mempool -> EntryPoint)    |
-+---------------------------------------------------------------+
+1. WORDS AND FLOW    show first, ask later, plain language
+2. KEY               embedded wallet: created at sign-in, split in two
+3. ACCOUNT           smart account: rules, recovery, session keys
+4. PAYMENT           paymaster: your server decides, the contract checks
+5. DELIVERY          bundler → EntryPoint → your contract
 ```
 
-When all five layers work together, Sakshi opens a link on her phone, signs in with Google, posts or claims a credential with `$0` gas, and experiences a Web2-speed product backed by real on-chain ownership.
+Go back to Radhika in the very first lesson, staring at a page about a fox. Today she taps a link, reads, writes, types a code from her email, and it's done. She owns the account, and she can leave with it. She never learned a single word from this track.
+
+**You** did. That was the deal. The difficulty never went away. It moved from her screen to your server.
+
+<LessonChallenge id="consumer-web3-realities-first-48-hours">
+  You launch tomorrow, and you can afford $200 for gas. Write your plan for the first 48 hours: the limits you set, the number that wakes you up at night, and what users see when a limit is reached. Then add one more line: if the key leaks at 2 a.m., what are your first three steps?
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Run a Production Gas-Budget & Abuse-Defense Audit With AI"
-  prompt="Audit our full Privy + Pimlico + Smart Account codebase for production readiness: (1) confirm `/api/paymaster` verifies Privy JWTs, validates `callData` target/selectors, and enforces per-user Redis rate limits; (2) check that `PIMLICO_API_KEY` and `PRIVY_APP_SECRET` never leak to client bundles; (3) verify session keys enforce strict target/selector/expiry limits; and (4) add a Pimlico sponsorship budget alert threshold."
+  title="Attack Your Own Launch Before Someone Else Does"
+  prompt="Act as an attacker who wants free gas from this app. You are given the codebase and one normal user account, and you may only test against our own local or testnet setup. List every way to make our paymaster pay for something we did not intend: routes without a login check, checks that trust the request body, batches, missing global limits, in-memory counters, and actions that always fail but still cost gas. For each one, show the file and line, how much it could cost us, and the smallest fix. Then write one automated test per finding."
   watchFor={[
-    "Check that Cursor, Claude Code, Antigravity, or Kiro does NOT trust client-passed `userId` or IP headers without verifying the signed Privy JWT first.",
-    "Confirm rate limiting uses a shared store (like Upstash Redis) in serverless deployments—an in-memory JS `Map` resets on every Vercel cold start!"
+    "A report that says everything is fine. Ask which routes it checked, and look for one it missed.",
+    "Rate limits kept in a JavaScript Map, or based only on an IP address that comes from a header the caller can write."
   ]}
   deployChecks={[
-    "Set hard daily/monthly USD spend caps inside the Pimlico dashboard before launching publicly.",
-    "Run a simulated bot burst (e.g., 20 rapid requests to `/api/paymaster`) and confirm rate limiting returns `429` cleanly."
+    "Set per-user and global limits in your sponsorship policy before you launch, and look at the usage page every day in the first week.",
+    "Search the built JavaScript of your site for your sponsor key. It must not be there.",
+    "Run a script that sends 50 quick requests to your own testnet setup. You should see 429 responses, and the number of sponsored actions should stop rising."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-4/module-5/consumer-web3-realities"
-  title="Module 5 Mastery Check: Production Web3 UX & Scaling"
+  quizId="track-4/module-5"
+  title="Module Mastery Check: Production UX"
   scope="module"
   trackSlug="track-4"
   moduleSlug="module-5"
   lessonSlug="consumer-web3-realities"
   questions={[
     {
-      question: "How did a bot drain Atharva's Pimlico gas deposit within 48 hours of Socio3 V2's first deploy, and what stopped it?",
+      question: "You find your sponsor key in your website's public JavaScript. What do you do first?",
       options: [
-        "The bot guessed Atharva's MetaMask seed phrase; adding 2FA stopped it",
-        "Gas sponsorship was unconditional; gating `/api/paymaster` behind Privy JWT auth, per-user/IP rate limits, and calldata allowlists stopped the drain",
-        "Polygon raised base gas fees to $50 per post"
+        "Find out who used it",
+        "Replace the key and delete the old one",
+        "Wait for the bill, to see if anything happened"
       ],
       correctIndex: 1,
-      explanation: "Unconditional paymasters are free money for spammers. Always gate sponsorship with verified auth, rate limits, calldata checks, and dashboard spend caps.",
-      topic: "Paymaster Abuse Defense"
+      explanation: "The old key keeps working while you think. Replace it first, then check the usage, then contact support.",
+      topic: "Sponsorship Abuse"
     },
     {
-      question: "Why does an in-memory JavaScript `Map` fail as a rate limiter for `/api/paymaster` on serverless platforms like Vercel?",
+      question: "Each user is limited to 20 free actions a day, and the bill still explodes. What is the most likely reason?",
       options: [
-        "Each serverless function instance/cold start gets its own isolated memory, so attackers bypass the limit across instances—use Redis (e.g. Upstash) instead",
-        "JavaScript `Map` cannot store numbers",
-        "Vercel blocks `Map` inside API routes"
-      ],
-      correctIndex: 0,
-      explanation: "Serverless functions scale horizontally and recycle frequently; distributed rate limiting requires shared state like Redis.",
-      topic: "Prompting & AI Setup"
-    },
-    {
-      question: "Which 5-layer stack powers modern consumer Web3 apps like Socio3 V2?",
-      options: [
-        "MetaMask extension -> 12-word seed phrase -> raw EOA -> manual MATIC drip -> Etherscan",
-        "Postgres -> FTP -> LocalStorage private key -> Infura",
-        "Consumer Progressive UI -> Privy Embedded Signer -> ERC-4337 Smart Account -> JWT-gated Verifying Paymaster -> Bundler (`EntryPoint`)"
+        "The bundler is charging twice",
+        "Users found a way to get 21 actions",
+        "Someone created thousands of accounts, and there is no global limit"
       ],
       correctIndex: 2,
-      explanation: "Decoupling UI, embedded auth, Smart Account validation, gated gas sponsorship, and bundler execution gives Web2 UX with Web3 ownership.",
-      topic: "Full Track 4 Architecture"
+      explanation: "One person can pretend to be a crowd. A total limit catches what per-user limits can't.",
+      topic: "Sybil Attacks"
+    },
+    {
+      question: "Your rate limiter uses a JavaScript Map on serverless hosting. Why does it fail?",
+      options: [
+        "Each copy of the function has its own memory, so the counts are never shared",
+        "A Map can't hold numbers",
+        "Serverless functions can't read user IDs"
+      ],
+      correctIndex: 0,
+      explanation: "Use a shared store such as Redis, so every copy sees the same count.",
+      topic: "Rate Limiting"
+    },
+    {
+      question: "Which session key would you accept in a review?",
+      options: [
+        "Any function on our contract, for one year",
+        "likePost on our contract, no ETH, one hour, 60 times at most",
+        "approve on USDC, no ETH, one hour"
+      ],
+      correctIndex: 1,
+      explanation: "It answers every question: which contract, which function, how much, how long, how often.",
+      topic: "Session Keys"
+    },
+    {
+      question: "When does progressive onboarding ask the user to sign in?",
+      options: [
+        "When the user does something that needs an account",
+        "On the first page, to be safe",
+        "Never, because accounts are invisible"
+      ],
+      correctIndex: 0,
+      explanation: "Show the product first. Ask at the moment it matters.",
+      topic: "Progressive Onboarding"
     }
   ]}
 />

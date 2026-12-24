@@ -6,7 +6,7 @@ trackName: "The Death of Traditional Web3 UX"
 trackColor: "#f59e0b"
 module: 5
 moduleName: "Production UX"
-lesson: 2
+lesson: 1
 difficulty: "advanced"
 estimatedMinutes: 11
 tags: ["ux", "onboarding", "conversion"]
@@ -17,99 +17,162 @@ hasProject: false
 
 # Progressive Onboarding in dApps
 
-The single biggest conversion killer I see in Web3 portfolios isn't even MetaMask—it is the **Wallet Wall**: slapping a blocking `"Connect Wallet to Enter"` modal over the entire screen before the user has seen a single pixel of your product.
+You now have every technical piece. Email login, a hidden wallet, a smart account, gas you pay for. You could still ruin all of it with one line of code:
 
-Think about Web2 apps you actually use. You can browse YouTube, read Reddit threads, or scroll X feeds before anyone asks you to sign in. You only hit an auth prompt when you try to *write* (like, post, save, or buy).
+```tsx
+if (!authenticated) return <LoginPage />;
+```
 
-In Socio3 V2, we adopted **Progressive Onboarding** so users feel the product before they ever trigger Privy or a Smart Account.
+I keep seeing this line, or its older cousin "Connect Wallet to Enter", in Web3 portfolios. I call it the **wallet wall**. It asks a stranger to sign in before they've seen one pixel of the product.
+
+Think about the last time you watched a video someone sent you. Did the site ask who you were first? It let you watch. It asked for your name later, when you wanted to comment.
+
+That order is the whole lesson: **show first, ask when it matters.** Its name is **progressive onboarding**.
 
 ---
 
-### 1. The 3-Stage Progressive Funnel
+### 1. Three Stages
 
-Instead of gating the front door, split your app into three stages:
+Here's how it could look in a social app, through Sakshi's eyes:
 
-1. **Browse Mode (Zero Wallet, Zero Auth):** Sakshi opens the site and immediately reads the feed, checks profiles, and explores the UI. Your Next.js Server Components / Redis cache serve public indexed data instantly.
-2. **Draft Mode (Local State):** If Sakshi clicks "Write Post" or customizes filters, let her type her whole post or draft items right away—saving drafts in React state or `sessionStorage`.
-3. **Commit Mode (Just-In-Time Auth + Lazy Deploy):** Only when she hits **"Publish"** do you pop Privy's Google/email sign-in. Once she logs in, Privy creates her embedded signer, we compute her counterfactual Smart Account, sponsor gas via Pimlico, and publish her saved draft automatically.
+| Stage | What Sakshi does | What she needs |
+| :--- | :--- | :--- |
+| **Browse** | Reads the feed, opens profiles | Nothing at all |
+| **Draft** | Writes a post, picks a photo | Nothing. The draft stays in her browser |
+| **Commit** | Presses **Publish** | Now she signs in |
 
-```
-TRADITIONAL BLOCKCHAIN FUNNEL:
-[ Landing Page ] ── Connect Wallet ──> [ MetaMask Install ] ──> [ View Content ] (95% drop-off)
-
-PROGRESSIVE ONBOARDING FUNNEL:
-[ Landing Page ] ──> [ View Content ] ──> [ Draft Post ] ──> [ Google Login ] ──> [ Published ]
-```
+"But how can she read the feed without a wallet?" Because reading never needed one. The data on a blockchain is public, and your server already collects it. You built that in Track 2 with an indexer and a cache. You can send the feed to anyone.
 
 ---
 
-### 2. Why Deferring Wallet Creation Multiplies Conversion
+### 2. What Happens in the Two Seconds After "Publish"
 
-* **Sunk-cost motivation:** Once Radhika has spent 90 seconds writing a thoughtful post, logging in with Google to publish it feels effortless.
-* **No empty-state bounce:** People don't sign up for a blank box. Showing live community content first proves your app is real.
-* **Zero wasted gas on lurkers:** Remember counterfactual `CREATE2` Smart Accounts? Users who only browse never deploy a contract, keeping your infrastructure bill near zero.
+A lot, and Sakshi sees almost none of it:
 
-<RealityCheck>
-  **Read Publicly, Write Authenticated:** Never gate read-only feeds behind `if (!authenticated) return <LoginWall />`! Public blockchain data is already public—index it on your backend/Redis and render it immediately on first paint.
-</RealityCheck>
+```
+Sakshi presses Publish
+  1. save the draft in the browser
+  2. open the sign-in window ──> she enters the code from her email
+  3. her embedded wallet is created
+  4. her smart account address is calculated (nothing deployed yet)
+  5. our server agrees to pay for the gas
+  6. one UserOperation deploys the account AND publishes the post
+Sakshi sees: "Posted"
+```
+
+Step 6 is why this is cheap for you too. A thousand visitors who only read cost you no gas at all. You pay when someone does something worth paying for.
+
+And look at what changed for *her*. On the wall, signing in was the price of looking. Here, it's the last step of something she already wants to finish. Same form, completely different feeling.
+
+---
+
+### 3. The Bug That Breaks the Promise
 
 <MistakeCallout>
-  **Losing the User's Draft on Login:** In an early prototype, clicking "Publish" while logged out opened the login modal, and after OAuth redirected back, the textarea wiped clean! Persist pending drafts in `sessionStorage` (keyed by action type) and auto-resume the publish flow once `ready && authenticated` becomes true.
+  **The empty text box.** Sakshi presses **Publish** while signed out, and the login opens. Google sends her away to its own page and then back again, and the text box is empty. Everything she wrote is gone. Your app asked for trust and, in the same second, deleted her work.
 </MistakeCallout>
 
+Why does that happen? Going to Google and back **reloads your page**, and React state doesn't survive a reload. So save the draft before you open the login:
+
+```ts
+function publish() {
+  sessionStorage.setItem("draft:post", text);
+  if (!authenticated) {
+    sessionStorage.setItem("pending", "post");
+    login();
+    return;
+  }
+  sendPost(text);
+}
+```
+
+When the page comes back and the user is signed in, look for `pending`, put the text back, and continue:
+
+```ts
+useEffect(() => {
+  if (!ready || !authenticated || !wallet) return;
+  if (sessionStorage.getItem("pending") !== "post") return;
+  sessionStorage.removeItem("pending"); // remove first, so it can't run twice
+  sendPost(sessionStorage.getItem("draft:post") ?? "");
+}, [ready, authenticated, wallet]);
+```
+
+Two details carry this code:
+
+- We wait for `wallet`, not only for `authenticated`. You know about that gap from Module 2.
+- We remove the **pending** mark before sending, but delete the **draft** only after the post is confirmed. If sending fails, the words are still there.
+
+---
+
+### 4. Where the Wall Is Correct
+
+Don't push this too far. Some moments need a real stop, not a smooth slide:
+
+- **Anything that moves the user's own money.** Show the amount and who receives it, and wait for a clear yes.
+- **Anything private.** A personal inbox shouldn't load for a guest.
+- **Anything you pay for.** Your sponsorship route always needs a login.
+
+<RealityCheck>
+  Continuing automatically after login is fine here, because Sakshi already pressed **Publish**. Never do it for something she didn't ask for. "You signed in, so we also minted your welcome NFT" is not smooth. It's surprising, and people remember surprises that involve their account.
+</RealityCheck>
+
+<LessonChallenge id="progressive-onboarding-first-commit">
+  Choose an app you've built. List everything a visitor could do with no account at all. Then name the first action that truly needs one, and write the one sentence you'd show at that moment.
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Build a Draft-Preserving Progressive Auth Flow With AI"
-  prompt="Refactor this Next.js post composer so unauthenticated visitors can browse the feed and type a full draft post without hitting a login wall. When an unauthenticated user clicks 'Publish', save the draft to `sessionStorage`, call Privy's `login()`, and use a `useEffect` watching `ready && authenticated` to restore the draft and trigger the sponsored Smart Account `createPost` UserOperation automatically."
+  title="Take Down the Wallet Wall"
+  prompt="In this Next.js app, find every page that hides its content from signed-out visitors, and sort them into public, draft and private. Make the public pages work with no login, and make their API routes return public data without a token. In the post composer, let signed-out visitors write. On Publish, save the draft to sessionStorage, open Privy login, and after ready, authenticated and the embedded wallet are all available, restore the draft and publish it once. Clear the draft only after the action is confirmed. Keep every write and sponsorship route protected."
   watchFor={[
-    "Make sure Cursor, Claude Code, Antigravity, or Kiro clears the `sessionStorage` draft ONLY after the UserOperation succeeds (not right when login starts, in case the user cancels).",
-    "Ensure public read routes (`/api/feed`) never require a Privy JWT so guests can load content immediately."
+    "React runs effects twice in development. If the pending mark is removed after sending instead of before, the post may be sent twice.",
+    "While opening up the read routes, the AI may remove the login check from a write route too. Review each route in the diff."
   ]}
   deployChecks={[
-    "Test in an incognito window: browse feed -> type a post -> click Publish -> complete Google/email login -> verify the exact drafted text publishes without retyping.",
-    "Check that refreshing mid-draft still keeps the unsaved text safely in `sessionStorage`."
+    "In a private window: write a post, press Publish, sign in with Google. The exact text must be published once.",
+    "Cancel the login halfway. The draft must still be there, and nothing should be sent."
   ]}
 />
 
 <LessonQuiz
   quizId="track-4/module-5/progressive-onboarding"
-  title="Chapter Check: Progressive Onboarding in dApps"
+  title="Chapter Check: Progressive Onboarding"
   scope="chapter"
   trackSlug="track-4"
   moduleSlug="module-5"
   lessonSlug="progressive-onboarding"
   questions={[
     {
-      question: "What is the core rule of Progressive Onboarding for consumer Web3 apps?",
+      question: "When should Sakshi first be asked to sign in to a social app?",
       options: [
-        "Block the entire homepage with a Connect Wallet modal until the user signs a message",
-        "Let users browse public state and draft actions first, triggering Privy social auth + Smart Account creation only at the moment of an on-chain write",
-        "Deploy a Smart Account contract on page load for every visitor IP"
+        "Before the home page loads",
+        "When Sakshi does something that needs an account, such as publishing",
+        "After a fixed time of 30 seconds"
       ],
       correctIndex: 1,
-      explanation: "Letting visitors experience value first and deferring auth until commit time dramatically improves conversion and avoids paying deployment costs for lurkers.",
-      topic: "Progressive Funnel"
+      explanation: "Reading public data needs no account. Ask at the moment it matters.",
+      topic: "Onboarding Order"
     },
     {
-      question: "Tejas types a 200-word post while logged out, clicks 'Publish', completes Privy login, and finds an empty textarea. How do you fix this?",
+      question: "A user signs in with Google, and the draft is gone. Why?",
       options: [
-        "Require Tejas to log in before visiting the homepage",
-        "Store the draft inside a Solidity `mapping` before login",
-        "Save the pending draft in `sessionStorage` before triggering `login()`, and resume submission once `ready && authenticated`"
-      ],
-      correctIndex: 2,
-      explanation: "Persisting drafts locally across the auth step preserves user intent and makes login-to-publish feel seamless.",
-      topic: "Draft Continuity"
-    },
-    {
-      question: "When asking Cursor or Kiro to implement progressive onboarding, what must remain accessible without a Privy Bearer token?",
-      options: [
-        "Public read feeds and profiles, while state-mutating sponsorship/pinning routes remain JWT-protected",
-        "Your `/api/paymaster` gas sponsorship route",
-        "Your `PRIVY_APP_SECRET` environment variable"
+        "The trip to Google reloaded the page, and React state doesn't survive a reload",
+        "Google deletes form data",
+        "The blockchain rejected the draft"
       ],
       correctIndex: 0,
-      explanation: "Public read endpoints should work for guests so the app loads fast; write/sponsor endpoints stay strictly authenticated.",
-      topic: "Prompting & AI Setup"
+      explanation: "Save the draft in sessionStorage before you open the login, and restore it afterwards.",
+      topic: "Draft Saving"
+    },
+    {
+      question: "An AI assistant opens your routes so that guests can use the app. Which change must you reject?",
+      options: [
+        "The public feed works without a token",
+        "Profiles can be read by anyone",
+        "The gas sponsorship route works without a token"
+      ],
+      correctIndex: 2,
+      explanation: "Reading is free for you. Sponsoring is not, so it always needs a verified user.",
+      topic: "Reviewing AI Code"
     }
   ]}
 />
