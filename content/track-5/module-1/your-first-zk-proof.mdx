@@ -1,0 +1,234 @@
+---
+title: "Your first ZK proof, from start to finish"
+description: "Prove you know two secret numbers that multiply to 33, without showing them. Every step once, before the theory."
+track: 5
+trackName: "Zero Knowledge & Privacy Engineering"
+trackColor: "#ec4899"
+module: 1
+moduleName: "ZK Foundations"
+lesson: 3
+difficulty: "intermediate"
+estimatedMinutes: 14
+tags: ["zk", "beginner", "hands-on"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "The same circuit-to-proof steps that ZKredential uses, on the smallest possible example."
+---
+
+# Your First ZK Proof, From Start to Finish
+
+You know two secret numbers. Multiply them and you get 33. You want Manas to believe you, but you don't want to tell him the numbers.
+
+Yes, Manas can work out 3 and 11 in his head. That's why it makes a good first example: you can check every step yourself. Real proofs hide things nobody could work out, like a student record mixed with a secret salt.
+
+We'll go all the way from an empty folder to a proof that says `OK!`. Don't try to understand everything on the way. Just notice **what goes into each step and what comes out**.
+
+---
+
+### 1. Write the Rule
+
+A computer can't prove "I know two numbers" in English. You write the rule as a **circuit**: a list of equations that must all be true. The language we use for it is **Circom**.
+
+Make an empty folder and save this as `multiplier.circom`:
+
+```circom
+pragma circom 2.1.6;
+
+template Multiplier() {
+    signal input a;
+    signal input b;
+    signal output product;
+
+    product <== a * b;
+}
+
+component main = Multiplier();
+```
+
+- `template` is like a function: a reusable piece with a name.
+- A `signal` is a value in the circuit. `a` and `b` go in. They are private unless you say otherwise.
+- `product` is an output, and outputs of the main circuit are always public. Manas will see it.
+- `product <== a * b` is the rule: `product` must equal `a` times `b`.
+- The last line says which template to run.
+
+Now install the two tools and compile:
+
+```bash
+npm init -y
+npm install circom2 snarkjs
+npx circom2 multiplier.circom --r1cs --wasm
+```
+
+You get two things: `multiplier.r1cs`, which holds the equations, and a small program in `multiplier_js/` that fills in the values.
+
+---
+
+### 2. Make the Two Keys
+
+There are several kinds of ZK proof. We'll use **Groth16**, which is popular on Ethereum because its proofs are tiny and cheap to check. The price is a one-time **setup** before anyone can prove anything:
+
+```bash
+npx snarkjs powersoftau new bn128 8 pot_0.ptau
+npx snarkjs powersoftau contribute pot_0.ptau pot_1.ptau --name="practice"
+npx snarkjs powersoftau prepare phase2 pot_1.ptau pot_final.ptau
+
+npx snarkjs groth16 setup multiplier.r1cs pot_final.ptau mult_0.zkey
+npx snarkjs zkey contribute mult_0.zkey mult_final.zkey --name="practice"
+npx snarkjs zkey export verificationkey mult_final.zkey verification_key.json
+```
+
+The two `contribute` commands ask you to type some random text. Type anything.
+
+That was a lot of commands for two files you care about:
+
+- The **proving key** (`mult_final.zkey`) is used to make proofs.
+- The **verifying key** (`verification_key.json`) is used to check them.
+
+Both are public. They only work for this exact circuit.
+
+Why the random text? It has a security job, and it gets [its own lesson](/learn/track-5/module-2/trusted-setup-explained). For practice, typing nonsense alone is fine.
+
+---
+
+### 3. Make the Proof
+
+Save your secret numbers as `input.json`:
+
+```json
+{ "a": "3", "b": "11" }
+```
+
+```bash
+npx snarkjs wtns calculate multiplier_js/multiplier.wasm input.json witness.wtns
+npx snarkjs groth16 prove mult_final.zkey witness.wtns proof.json public.json
+```
+
+The first command creates the **witness**: every value in the circuit, filled in. Here that is 3, 11 and 33. **The witness contains your secrets, so it never leaves your machine.**
+
+The second command turns the witness into the **proof**. Open `public.json` and you'll see `["33"]`. Open `proof.json` and you'll see some very large numbers. You won't find 3 or 11 labelled anywhere.
+
+---
+
+### 4. Check It
+
+Now be Manas. You received only `proof.json` and `public.json`, and you already have the verifying key:
+
+```bash
+npx snarkjs groth16 verify verification_key.json public.json proof.json
+```
+
+It prints `OK!`. Now change `33` to `34` in `public.json` and run it again: `Invalid proof`. You can't move a proof from one claim to another.
+
+| Name | File | Who has it |
+| :--- | :--- | :--- |
+| Circuit | `multiplier.circom` | Everyone |
+| Proving key | `mult_final.zkey` | Everyone who makes proofs |
+| Verifying key | `verification_key.json` | Everyone who checks proofs |
+| Witness | `witness.wtns` | **Only you** |
+| Proof and public values | `proof.json`, `public.json` | Anyone you send them to |
+
+---
+
+### 5. Now Break It
+
+Put `33` back. Then change your secret numbers to these and repeat steps 3 and 4:
+
+```json
+{ "a": "1", "b": "33" }
+```
+
+`OK!` again. Wait, is that fair?
+
+You wanted to prove that you know the factors of 33. But 1 times 33 is 33 for **any** number, so this "proof" needs no knowledge at all. The tools didn't fail. The circuit says "two numbers whose product is 33", and 1 and 33 are two numbers whose product is 33.
+
+<MistakeCallout>
+  **A circuit proves what you wrote, not what you meant.** "Neither number is 1" was in your head, not in the equations. A rule that should be in the circuit but isn't is called a **missing constraint**. Nothing crashes and every honest test passes, which is what makes it the most dangerous kind of bug in ZK.
+</MistakeCallout>
+
+We'll fix this exact circuit in [breaking under-constrained circuits](/learn/track-5/module-1/under-constrained-circuits), once you can read a little more Circom.
+
+<AIAgentPlaybook
+  title="Make AI Attack Your Circuit"
+  prompt="Here is a Circom circuit: [paste it]. In one sentence, I want it to prove that: [write your claim]. Do not rewrite the circuit. First, write down exactly what the equations prove, using only the code and not the names. Then give me input values that satisfy every equation but break my claim, including 0, 1, equal values and very large values. For each one, name the missing rule."
+  watchFor={[
+    "The description must come from the equations. If AI repeats your claim back to you, it has not checked anything.",
+    "Test every input it suggests with the wtns calculate command. AI can be wrong about which values pass."
+  ]}
+  deployChecks={[
+    "Make sure input.json and witness.wtns are in .gitignore. Both contain your secrets.",
+    "Check that verification fails after you change each value in public.json.",
+    "Never use keys from a solo practice setup for anything real."
+  ]}
+/>
+
+<LessonChallenge id="your-first-zk-proof-own-circuit">
+Change the circuit so it proves you know three secret numbers whose product is 105. Hint: Circom only lets you multiply two signals at a time, so you need a signal in the middle. Which steps must you run again, and why?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-5/module-1"
+  title="Module Mastery Check: ZK Foundations"
+  scope="module"
+  trackSlug="track-5"
+  moduleSlug="module-1"
+  lessonSlug="your-first-zk-proof"
+  questions={[
+    {
+      question: "Which file from this lesson must you never share?",
+      options: [
+        "The verifying key",
+        "The witness",
+        "The proof"
+      ],
+      correctIndex: 1,
+      explanation: "The witness holds every value in the circuit, including your secret numbers. The proof and the verifying key are made to be public.",
+      topic: "Witness & Keys"
+    },
+    {
+      question: "The multiplier circuit accepted 1 and 33. What went wrong?",
+      options: [
+        "The proof system has a bug",
+        "The setup was done by one person",
+        "The circuit never said that 1 is not allowed"
+      ],
+      correctIndex: 2,
+      explanation: "The equations only ask for a product of 33. A rule that isn't in the circuit isn't enforced.",
+      topic: "Missing Constraints"
+    },
+    {
+      question: "You change one equation in your circuit. What must you make again?",
+      options: [
+        "The proving key and the verifying key",
+        "Nothing, because the keys work for every circuit",
+        "Only the input file"
+      ],
+      correctIndex: 0,
+      explanation: "With Groth16, both keys are made for one exact circuit. A changed circuit needs new keys.",
+      topic: "Witness & Keys"
+    },
+    {
+      question: "Someone proves in zero knowledge that their hidden CGPA is at least 7.50. What else must the app check?",
+      options: [
+        "That the hidden record was issued by a real university",
+        "The exact CGPA, to be safe",
+        "Nothing, because the proof is valid"
+      ],
+      correctIndex: 0,
+      explanation: "A proof works on any hidden data, even invented data. Something published by the university must tie it to a real record.",
+      topic: "ZK Properties"
+    },
+    {
+      question: "An AI tool suggests storing a plain hash of each student's phone number on-chain and calls it private. What do you answer?",
+      options: [
+        "It is fine, because hashes only work one way",
+        "It is unsafe, because someone can hash every possible phone number and compare",
+        "It is fine on a testnet and on mainnet"
+      ],
+      correctIndex: 1,
+      explanation: "Phone numbers have few possible values. Without a secret salt, anyone can try them all.",
+      topic: "Credential Privacy Leaks"
+    }
+  ]}
+/>
