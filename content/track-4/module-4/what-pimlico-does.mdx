@@ -6,7 +6,7 @@ trackName: "The Death of Traditional Web3 UX"
 trackColor: "#f59e0b"
 module: 4
 moduleName: "Paymasters & Gasless UX"
-lesson: 1
+lesson: 3
 difficulty: "advanced"
 estimatedMinutes: 11
 tags: ["pimlico", "infrastructure", "bundlers"]
@@ -17,60 +17,114 @@ hasProject: false
 
 # What Pimlico Actually Does
 
-When I switched Socio3 V2 to Smart Accounts, I quickly realized you don't just deploy a Smart Account contract and magically get gasless transactions. Standard RPC providers like Alchemy or Infura speak `eth_sendRawTransaction`—they have no idea what an ERC-4337 `UserOperation` is.
+When I moved Socio3 V2 to smart accounts, I learned that having a smart account gets you nothing on its own. You need a courier who picks up the forms, and a sponsor with money at the front desk.
 
-If you fire a UserOp at a normal RPC node, it throws a JSON-RPC parsing error immediately. That is why you need **Account Abstraction infrastructure**—and in Socio3 V2, that layer was **Pimlico**.
+Could you run both yourself? Yes. The bundler software is open source, and a paymaster is a contract you can deploy. But then you own a server that must never sleep, an account that must never run out of ETH, and a signing key worth stealing. I wanted to build a social app.
 
----
-
-### 1. Pimlico's Two Core Engines
-
-Pimlico runs the off-chain execution plumbing for ERC-4337 so you don't have to operate your own bundler nodes and paymaster signers:
-
-1. **Alto (The Bundler):** Pimlico's high-speed bundler that listens to the alt-mempool, simulates your UserOp against ERC-4337 validation rules, estimates UserOp gas, and packs valid UserOps into standard EVM transactions calling `EntryPoint.handleOps()`.
-2. **Verifying & ERC-20 Paymasters:** Off-chain APIs + on-chain Paymaster contracts that either **sponsor gas for free** (Verifying Paymaster) or let users **pay gas in USDC** instead of ETH/POL (ERC-20 Paymaster).
-
-<LessonImage
-  src="/images/chapters/smart-account-aa.jpg"
-  alt="Pimlico bundler and paymaster routing gasless UserOperations on-chain"
-  caption="Your app sends a UserOperation to Pimlico; Pimlico's Paymaster signs gas coverage and Alto bundles it onto EntryPoint."
-/>
+So I rented both. **Pimlico** is the company I rented them from. Others, such as Alchemy, ZeroDev and Biconomy, offer similar services, and Privy now has gas sponsorship built in too. What you learn here carries over, because the methods are mostly standard.
 
 ---
 
-### 2. Why Normal RPCs Can't Replace Pimlico's Bundler
+### 1. Two Services Behind One URL
 
-Pimlico exposes ERC-4337-specific JSON-RPC methods defined by the spec:
+```
+https://api.pimlico.io/v2/84532/rpc?apikey=...
+                          └─ the chain ID (Base Sepolia)
+```
 
-* `eth_sendUserOperation` — submits a signed UserOp into the alt-mempool.
-* `eth_estimateUserOperationGas` — simulates `validateUserOp` + execution to fill `callGasLimit`, `verificationGasLimit`, and `preVerificationGas`.
-* `eth_getUserOperationReceipt` — polls until the Bundler's `handleOps` transaction confirms on-chain and returns the inner UserOp status.
+| Service | What you ask it | Method |
+| :--- | :--- | :--- |
+| **Bundler** (called Alto) | "How much gas will this need?" | `eth_estimateUserOperationGas` |
+| | "Please send this" | `eth_sendUserOperation` |
+| | "Did it arrive?" | `eth_getUserOperationReceipt` |
+| **Paymaster** | "Will you pay for this?" | `pm_sponsorUserOperation`, `pm_getPaymasterData` |
+| **Extra** | "What gas price should I offer now?" | `pimlico_getUserOperationGasPrice` |
 
-And on top of those, Pimlico exposes Paymaster methods like `pm_sponsorUserOperation` and `pimlico_getUserOperationGasPrice`.
+The prefix tells you who you're talking to. `eth_` methods belong to the shared standard, so another bundler understands them too. Anything starting with `pimlico_` is theirs alone, and you'd have to replace it if you moved.
+
+You still need your normal RPC for reading the chain. Pimlico doesn't replace it.
+
+---
+
+### 2. Where Does the Sponsor's Money Come From?
+
+From you, so don't let the word "sponsor" relax you.
+
+With Pimlico's **verifying paymaster**, their contract on the chain pays for the gas first, and then they charge you. On their pay-as-you-go plan you add a bank card, and the sponsored gas comes as a bill, usually at the end of the month, with a fee on top for mainnets. Sponsoring on testnets is free. (This is their pricing page in December 2026, so check it again before you rely on it.)
+
+Notice what's missing: **a prepaid balance that runs out and stops the spending.** The limits have to come from you.
+
+There's a second kind, an **ERC-20 paymaster**. There, the *user* pays, but in a token such as USDC instead of ETH. Remember Sakshi, with 10,000 USDC and no ETH? This is for her. She doesn't need a gift. She needs to pay with what she has.
+
+| Your user | Best fit |
+| :--- | :--- |
+| Brand new, owns nothing | Sponsor the first few actions |
+| Holds USDC, makes many transactions | Let them pay gas in USDC |
+| Crypto-native, has ETH | Let the account pay for itself |
+
+---
+
+### 3. The Key in the URL
+
+Look at that URL again. The API key is *inside* it.
+
+Now think about where an AI assistant will put this URL if you ask for "a smart account client in React". In the React code, which means in the browser, which means in the hands of anyone who opens the Network tab.
+
+What can they do with it? Ask your paymaster to pay for **their** transactions. Not yours. Theirs. Pimlico's own documentation warns that anyone holding the key can spend your budget.
+
+Don't relax because your app runs on a testnet, either. The same key can be used on every network that your Pimlico plan covers.
+
+So think of it as a payment card. I once got [a bill of around $512](/learn/track-4/module-5/consumer-web3-realities) from Pimlico, and the last lesson of this track tells that story.
+
+So the browser should never talk to Pimlico directly. It talks to your server, and your server adds the key:
+
+```
+browser ──(request + login token)──> your /api/pimlico ──(+ API key)──> Pimlico
+                                          │
+                                          └─ is this person signed in?
+                                             is this something we pay for?
+```
+
+You built a proxy like this in Track 2 for IPFS uploads, and the reason is the same: **a secret in the browser isn't a secret.**
+
+---
+
+### 4. Three Layers of "No"
+
+You don't want to pay for the whole internet. Pimlico gives you **sponsorship policies**, set in its dashboard:
+
+- a limit for each single UserOperation,
+- a limit for each user,
+- a limit for everyone together.
+
+The last two can reset every day, week or month. A policy can also be valid on some networks only.
+
+Those are spending limits. They answer *how much*. They don't answer *for what*. "Only pay for `createPost` on my contract" is a rule **you** check, on your server or in a webhook that Pimlico calls before it sponsors. The next lesson builds that check.
+
+Use both. Your server's rule stops the wrong requests. The policy limits the damage on the day your server's rule has a bug.
+
+There's a catch. A policy is something your request **names**, and in Pimlico's API naming one is optional. So let your server add the policy to every request, next to the key. And if the key itself gets out, don't count on the policy to save you.
+
+You can limit the key as well, in the dashboard: which IP addresses may use it, and which groups of methods it may call. If your server has a fixed IP address, allowing only that address is a strong limit. Allowing only your website's address is a weak one, because a script can simply claim to be your website.
 
 <RealityCheck>
-  **Don't Confuse Receipt Hashes:** `eth_sendUserOperation` returns a **userOpHash**, NOT a standard Ethereum transaction hash! If you paste a `userOpHash` into Etherscan, it says "Not Found." You need Pimlico's `waitForUserOperationReceipt` (or JiffyScan / Blockscout's AA explorer) to resolve the outer `transactionHash`.
+  Set the global limit before you launch, not after your first bad morning. Choose a number you could lose without changing your plans for the month. Users seeing "try again later" for a few hours is a much better problem than a bill you didn't expect.
 </RealityCheck>
 
----
-
-### 3. How Socio3 V2 Uses Pimlico Sponsorship Policies
-
-In Socio3 V2, we did not sponsor the entire internet blindly—we configured rules inside Pimlico:
-* **Contract/Method Whitelist:** Only sponsor calls targeting our `Socio3` contract (`createPost`, `likePost`, `followUser`), never arbitrary external DEX swaps.
-* **Per-User Rate Caps:** Limit sponsored UserOps per Smart Account per day so one bot cannot burn our monthly gas deposit.
-* **Backend Proxy Key:** Keep `PIMLICO_API_KEY` on our server proxy route so nobody can copy-paste our key from Chrome DevTools.
+<LessonChallenge id="what-pimlico-does-leaked-key">
+  You discover that your Pimlico API key has been in your public JavaScript for a week. List what you do in the first ten minutes, in order, and say why the first step comes first. The last lesson of this track has an order you can compare with.
+</LessonChallenge>
 
 <AIAgentPlaybook
-  title="Set Up Pimlico Bundler + Paymaster Client Safely With AI"
-  prompt="Write a TypeScript server/client integration using `permissionless` (`createPimlicoClient`) and `viem` for Base Sepolia. Fetch current Pimlico gas prices via `pimlicoClient.getUserOperationGasPrice()`, proxy `pm_sponsorUserOperation` through a Next.js `/api/pimlico` route handler with rate limiting, and never expose `PIMLICO_API_KEY` to the browser."
+  title="Move the Pimlico Key Out of the Browser"
+  prompt="In this Next.js project, find every place that uses a Pimlico URL or API key. Create a POST /api/pimlico route handler that requires a valid login using our getUserId function, accepts only these JSON-RPC methods: eth_estimateUserOperationGas, eth_sendUserOperation, eth_getUserOperationReceipt, pimlico_getUserOperationGasPrice, pm_getPaymasterStubData and pm_getPaymasterData, rejects batches, and forwards the request to Pimlico with the key from process.env.PIMLICO_API_KEY. Anything else gets 403. Then point the browser code at /api/pimlico."
   watchFor={[
-    "Make sure Cursor, Claude Code, Antigravity, or Kiro does NOT put `?apikey=...` directly inside a `'use client'` React component.",
-    "Check that the agent uses `waitForUserOperationReceipt({ hash: userOpHash })` instead of `publicClient.waitForTransactionReceipt({ hash: userOpHash })`."
+    "A proxy that forwards every method is only a longer road to the same problem. The list of allowed methods matters.",
+    "PIMLICO_API_KEY must not have the NEXT_PUBLIC_ prefix, and must not appear in error messages sent to the browser."
   ]}
   deployChecks={[
-    "Configure a Pimlico Sponsorship Policy in the Pimlico dashboard restricted to your contract address and target testnet before shipping.",
-    "Verify `.env.local` holds `PIMLICO_API_KEY` (no `NEXT_PUBLIC_` prefix) and is in `.gitignore`."
+    "Build the app, then search the files in .next/static for 'pimlico.io' and 'apikey'. There should be no results.",
+    "If the key was ever in browser code or in git, create a new one. Moving a leaked key doesn't make it secret again."
   ]}
 />
 
@@ -83,37 +137,37 @@ In Socio3 V2, we did not sponsor the entire internet blindly—we configured rul
   lessonSlug="what-pimlico-does"
   questions={[
     {
-      question: "Tejas calls `publicClient.waitForTransactionReceipt({ hash: userOpHash })` right after `sendUserOperation` and gets a timeout/not-found error. Why?",
+      question: "Someone copies your Pimlico API key from your website's code. What can they do?",
       options: [
-        "Base Sepolia is paused",
-        "`eth_sendUserOperation` returns a `userOpHash`, not an EVM transaction hash—you must use the bundler's `waitForUserOperationReceipt`",
-        "Privy forgot to sign the transaction"
+        "Read your users' private keys",
+        "Ask your paymaster to pay for their own transactions",
+        "Nothing, because the key only works on your domain"
       ],
       correctIndex: 1,
-      explanation: "A `userOpHash` identifies the intent inside the alt-mempool; the bundler wraps it in an outer `handleOps` transaction with its own `transactionHash`.",
-      topic: "UserOp vs Tx Hash"
+      explanation: "The key gives access to your sponsorship balance. Keep it on your server, behind a login check.",
+      topic: "API Key Safety"
     },
     {
-      question: "Why can't you send an ERC-4337 `UserOperation` directly to a standard Alchemy/Infura `eth_sendRawTransaction` endpoint?",
+      question: "Sakshi has plenty of USDC and no ETH. Which service fits best?",
       options: [
-        "Standard JSON-RPC nodes only accept RLP-encoded EOA transactions, not ERC-4337 UserOp structs",
-        "Pimlico owns the Solidity compiler",
-        "Infura blocks Polygon Amoy"
+        "An ERC-20 paymaster, so gas can be paid in USDC",
+        "A faucet",
+        "A second seed phrase"
       ],
       correctIndex: 0,
-      explanation: "Bundlers implement the ERC-4337 alt-mempool RPCs (`eth_sendUserOperation`, `eth_estimateUserOperationGas`) that standard nodes do not expose.",
-      topic: "Bundler Infrastructure"
+      explanation: "Sakshi can pay, just not in ETH. This paymaster accepts a token instead.",
+      topic: "Paymaster Types"
     },
     {
-      question: "When asking Antigravity or Cursor to integrate Pimlico's Paymaster, what critical security rule should you enforce?",
+      question: "Your dashboard policy limits each user to a small amount per day. Why check the contract and function on your server too?",
       options: [
-        "Put `NEXT_PUBLIC_PIMLICO_API_KEY` in the React button component",
-        "Disable `getUserOperationGasPrice()`",
-        "Proxy Paymaster sponsorship requests through a rate-limited backend route and restrict the Pimlico policy to your contract addresses"
+        "Because Pimlico cannot count",
+        "Because the policy changes the gas price",
+        "Because the policy limits how much is spent, not what it is spent on"
       ],
       correctIndex: 2,
-      explanation: "Keeping the Pimlico API key server-side and scoping sponsorship policies prevents attackers from draining your gas deposit on arbitrary contracts.",
-      topic: "Prompting & AI Setup"
+      explanation: "Without your own check, a user could spend the whole allowance on something unrelated to your app.",
+      topic: "Sponsorship Policies"
     }
   ]}
 />
