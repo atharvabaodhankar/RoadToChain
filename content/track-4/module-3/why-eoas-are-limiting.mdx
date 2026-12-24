@@ -17,61 +17,99 @@ hasProject: false
 
 # Why EOAs Are Limiting
 
-Getting Privy running gave my users a clean Google login—but the first time I tried to make Socio3 V2 *truly* gasless and multi-step, I slammed straight into the hard wall of Ethereum's default account type: the **EOA (Externally Owned Account)**.
+A clean Google login wasn't enough for Socio3 V2. Every post, like and follow was still a transaction, and somebody had to pay for each one.
 
-An EOA is literally just a raw secp256k1 private key and its `0x` address. Great for DeFi whales on mainnet, terrible for consumer products.
+Picture Esha. She signs in, writes a post, presses **Publish**, and gets an error: *insufficient funds for gas*. Of course she does. Her wallet is one minute old and completely empty. You gave her a car with no fuel, and the only fuel station is a crypto exchange.
 
----
-
-### 1. Key = Identity (Zero Key Rotation, Zero Rules)
-
-With an EOA, **your signing key and your wallet address are permanently glued together**:
-
-* Your address is mathematically derived from that single private key.
-* The EVM's hard-coded rule says only an ECDSA signature from *that exact key* can move funds or call contracts from that address.
-
-That creates two brutal limits:
-* **No key rotation:** If Tejas leaks his key, he cannot swap in a new key and keep his address, NFTs, or social profile. That address is burned forever.
-* **All-or-nothing permissions:** You cannot program rules like *"Spend up to $20/day with a game session key"* or *"Require 2-of-3 approvals above $1,000."* An EOA has one switch: sign everything or sign nothing.
+The obvious answer is "then I'll pay for her". Try it, and you find out how little an ordinary account can do.
 
 ---
 
-### 2. The Native Gas Lock-In
+### 1. One Key, One Rule
 
-EVM consensus rules force the initiating EOA to pay gas in the chain's native token (ETH on Ethereum/Base, POL on Polygon).
+Every wallet you've used so far, whether MetaMask or Privy's, is an **EOA**: an account controlled by one private key. The network has a single rule for it:
 
-* **No native gas sponsorship:** A third party cannot pay gas directly for a standard EOA transaction.
-* **The $10,000 USDC trap:** If Sakshi holds $10,000 in USDC inside an EOA with 0 ETH, she cannot even send $1 of that USDC.
+> If the signature comes from this key, do what it says. Otherwise, don't.
+
+That's the whole rulebook, and it's built into Ethereum itself. You can't add a line to it. Let's see what that costs you.
+
+---
+
+### 2. Limit One: The Sender Pays, in the Network's Coin
+
+In a normal transaction, the account that sends it also pays the gas, and only in the network's own coin: ETH on Base, POL on Polygon.
+
+Say Sakshi has 10,000 USDC and 0 ETH. With a normal transaction, she can't send even one dollar of it. She's rich, and stuck.
+
+"Fine, I'll send every new user a little ETH first." It sounds reasonable. Let's see how it can end.
 
 <MistakeCallout>
-  I tried to design a gasless faucet where the application would pay gas for users' EOAs. Because EOAs must sign and pay gas natively, the only way to sponsor them was to drip native ETH to their address *first*. Bots immediately figured it out—they spun up thousands of fresh EOA accounts, drained our faucet wallet's ETH drips, and swept the funds out before making a single real app call.
+  **Paying for gas by giving away coins.** Manas sends a little ETH to every new address, so that new users can pay for their first post. A script can create thousands of new addresses, collect the ETH from each, and move it all to one wallet without ever opening the app. Every payment worked exactly as designed.
 </MistakeCallout>
+
+See the mistake? Manas wanted to pay for **one action**, and gave away **money** instead. Money can go anywhere.
 
 ---
 
-### 3. No Native Transaction Batching
+### 3. Limit Two: One Transaction, One Thing
 
-Say Radhika wants to approve an ERC-20 token and stake/post in one click. With an EOA, she must sign and wait for **two separate transactions**:
+Radhika wants to deposit tokens into a contract. You know this dance from ERC-20:
 
-1. `approve(spender, amount)` -> sign -> wait for block confirmation.
-2. `deposit(amount)` -> sign -> wait again.
+1. `approve(contract, amount)`, then sign and wait.
+2. `deposit(amount)`, then sign and wait again.
 
-Every extra signature popup cuts mobile conversion in half. Smart contracts, by contrast, can execute 5 calls atomically in one transaction—which is exactly why we upgrade users from EOAs to **Smart Accounts**.
+To her, that's **one** decision: "put my tokens in". But an ordinary transaction carries a single call, so she gets two popups, pays gas twice, and can close the tab halfway. Then the approval is done, the deposit isn't, and she has no idea what state she's in.
+
+---
+
+### 4. Limit Three: The Key Is the Account
+
+The address is calculated from the key, so the two can never be separated.
+
+- **The key leaks?** You can't change it. Everything has to move to a new address, and some things can't move, such as a username or a reputation tied to the old one.
+- **You want a smaller permission?** There isn't one. You can't say "this key may like posts, but not move money". The key can do everything, or it isn't the key.
+- **You want two people to approve large payments?** One key, one signature. There's no place to write that rule.
+
+| You want | An ordinary account says |
+| :--- | :--- |
+| Let the app pay the fee | The sender pays |
+| Approve and deposit together | One call at a time |
+| Replace a stolen key | New key, new address |
+| A spending limit | No limits |
+
+Now look at the right-hand column once more. Which technology do you already know that lets you write **any rule you like** about who may do what?
+
+A smart contract. So what if the account itself were one? That is the idea in [the next lesson](/learn/track-4/module-3/smart-accounts-explained).
 
 <RealityCheck>
-  **Don't Confuse "Embedded Wallet" With "Smart Account":** Privy creates an embedded *EOA* by default. That fixes onboarding and key UX, but it still cannot sponsor gas via a Paymaster or batch calls until you pair that Privy EOA as the **signer** of an ERC-4337 Smart Account.
+  Ethereum is loosening these limits. Since the Pectra upgrade in May 2025, a change called **EIP-7702** lets an ordinary account borrow a contract's code, so it can batch calls and have its gas paid. But the limits above still describe what an ordinary account does *by default*, and the original key still controls the account. You'll see where it fits in the next lesson.
 </RealityCheck>
 
+---
+
+### 5. Don't Mix Up Two Good Ideas
+
+People often think an embedded wallet already solves this. It doesn't. It solves a different half:
+
+- An **embedded wallet** answers: *how does the user get a key, and keep it safe?*
+- This module answers: *what is the account able to do?*
+
+Privy gave Esha a key. It didn't give her fuel, or rules.
+
+<LessonChallenge id="why-eoas-are-limiting-pay-for-action">
+  You want to pay for Esha's first three posts without giving Esha any ETH. Nothing you know so far can do it. Write down what the system would have to check before it agreed to pay, so that a bot couldn't use it for something else.
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Upgrade an EOA-Only Flow to Smart Account Batching"
-  prompt="Review this Viem frontend action that currently sends two sequential EOA transactions (`approve` followed by `deposit`). Refactor it to check whether the user's signer is wrapped in an ERC-4337 `smartAccountClient` and batch both `calls` into a single atomic `sendTransaction({ calls: [approveCall, depositCall] })` UserOperation."
+  title="Find Where Ordinary Accounts Hurt Your Users"
+  prompt="Read this codebase and list every user action that sends a transaction from an ordinary wallet. For each one, write: how many signatures it needs, what happens if the user stops halfway, and what happens if the user has tokens but no ETH for gas. Finish with a table sorted by which action hurts new users most. Do not change any code."
   watchFor={[
-    "Make sure Cursor, Claude Code, Antigravity, or Kiro does NOT try to sponsor an EOA directly by sending ETH drips from a hot wallet (instant bot-drain risk).",
-    "Verify the batched calls array preserves order (`approve` before `deposit`) and handles reverts cleanly."
+    "If the AI suggests sending a little ETH to every new user, ask what stops a script from creating ten thousand users.",
+    "If it suggests approving an unlimited amount once to save a popup, stop. That trades a small annoyance for a large risk."
   ]}
   deployChecks={[
-    "Test the batched UserOp on Base Sepolia / Polygon Amoy and confirm only ONE signature and ONE on-chain receipt cover both `approve` and `deposit`.",
-    "Verify a `0 ETH` / `0 POL` Smart Account can execute the batch when paired with a Paymaster."
+    "Try your main action on a testnet with a brand-new wallet that has no ETH, and read the error the way a beginner would.",
+    "Stop halfway through a two-step action and check whether your app explains what state the user is in."
   ]}
 />
 
@@ -84,37 +122,37 @@ Every extra signature popup cuts mobile conversion in half. Smart contracts, by 
   lessonSlug="why-eoas-are-limiting"
   questions={[
     {
-      question: "Why did Atharva's early EOA gas-drip faucet get drained by bots?",
+      question: "Why did bots drain the faucet that sent ETH to new accounts?",
       options: [
-        "ERC-4337 Paymasters always leak funds to bots",
-        "EOAs must hold native gas tokens to transact, so sending raw ETH drips to fresh EOAs let bots sweep the ETH directly without calling the app",
-        "Polygon doesn't charge gas for EOAs"
+        "The contract had a reentrancy bug",
+        "It gave away ETH, which could be moved anywhere, instead of paying for one action",
+        "Polygon charges no gas"
       ],
       correctIndex: 1,
-      explanation: "Drip-funding EOAs puts unrestricted native tokens into user wallets. A Paymaster only pays gas for validated UserOperations, never handing out free ETH.",
-      topic: "EOA Gas Limits"
+      explanation: "Once ETH is in someone's account, you have no say in how it is used. Creating more accounts is free.",
+      topic: "Gas Limits of EOAs"
     },
     {
-      question: "Esha has 500 USDC in a standard MetaMask EOA on Base and 0 ETH. Can she transfer 10 USDC?",
+      question: "Esha has 500 USDC and 0 ETH in an ordinary account on Base. Can Esha send 10 USDC with a normal transaction?",
       options: [
-        "Yes, USDC automatically pays Ethereum gas",
-        "Yes, if she uses `localStorage`",
-        "No—standard EOAs must pay gas in the chain's native token (ETH), unless wrapped in an AA flow with a token Paymaster"
+        "Yes, the gas is taken from the USDC",
+        "Yes, if the amount is small",
+        "No. The sender must pay gas in ETH"
       ],
       correctIndex: 2,
-      explanation: "At the EVM protocol level, EOA transactions require native gas currency. Token gas payment and sponsorship require Smart Accounts + Paymasters.",
-      topic: "EOA Restrictions"
+      explanation: "A normal transaction's gas is paid by the sender, in the network's own coin.",
+      topic: "Gas Limits of EOAs"
     },
     {
-      question: "When asking Kiro or Cursor to replace a 2-step `approve` + `deposit` flow with Account Abstraction, what capability lets you combine them into one click?",
+      question: "Tejas uses an embedded wallet. Does that alone let Tejas approve and deposit with one signature?",
       options: [
-        "Transaction batching inside a Smart Account's `executeBatch` / `calls` UserOperation",
-        "Generating two separate seed phrases",
-        "Setting `gasLimit: 21000`"
+        "No. An embedded wallet is still an ordinary account, which sends one call at a time",
+        "Yes, every embedded wallet can do that",
+        "Yes, if Tejas signs in with Google"
       ],
       correctIndex: 0,
-      explanation: "A Smart Account is programmable contract code, so it can loop through an array of calls atomically inside one UserOperation.",
-      topic: "Prompting & AI Setup"
+      explanation: "The embedded wallet solves how Tejas gets a key. What the account can do is a separate question.",
+      topic: "Wallets vs Accounts"
     }
   ]}
 />

@@ -14,138 +14,203 @@ hasDiagram: true
 hasMistake: false
 hasProject: true
 realProjectSource: "Socio3 V2"
-heroProjectContribution: "Teaches the design logic behind the upgrade from Socio3 V1's MetaMask authentication to Socio3 V2's Smart Account abstraction."
+heroProjectContribution: "Teaches why Socio3 V2 gave users a smart account, and the surprises that came with it."
 ---
 
 # Smart Accounts & Socio3 V2
 
-Once I hit the EOA wall in Socio3 V1, the mental shift that unlocked Socio3 V2 was simple: **your user's wallet does not have to be a raw private key—it can be a smart contract.**
+One sentence unlocked Socio3 V2 for me: **your user's account doesn't have to be a key. It can be a contract.**
 
-We call this a **Smart Account** (or Smart Contract Wallet). Your Privy embedded EOA stops being the wallet that holds your state and instead becomes the *signer* that controls your Smart Account contract.
+Does that sound strange? Check it against what you know. A contract can hold ETH. It can hold tokens and NFTs. It can call other contracts. So what exactly does an ordinary account do that a contract can't?
+
+Only one thing: start a transaction. Park that thought, because the next lesson is about it. First, let's see what we gain.
 
 ---
 
-### 1. Decoupling the Signer From the Account
+### 1. The Key Card and the Room
 
-In a Smart Account, Manas's permanent identity is a contract address (`0xSmartAccount...`), while his Privy key is stored as an updatable `owner` variable inside that contract:
+Think about an old house key. Lose it, and whoever finds it owns your front door.
+
+Now think about a hotel key card. The room doesn't belong to the card. The hotel's system holds a rule: *"this card opens room 214 until Friday."* Lose the card, and the desk cancels it and prints another. Same room, same suitcase inside, new card.
+
+- The **room** is the account: the address, the tokens, the history.
+- The **card** is the key that signs.
+- The **hotel's system** is code that decides which cards work.
+
+An account that works like this is called a **smart account**. The wider idea, letting code decide what counts as permission instead of one fixed rule, is called **account abstraction**.
+
+---
+
+### 2. The Smallest Smart Account
+
+Here it is as Solidity. You can read all of this already:
 
 ```solidity
-// Simplified concept of a Smart Account validation structure
-contract SimpleSmartAccount {
-    address public owner; // The Privy EOA signer
+contract TinySmartAccount {
+    address public owner; // the key that may give orders
 
     constructor(address _owner) {
         owner = _owner;
     }
 
-    // Allows the contract to execute any transaction if signed by the owner
     function execute(address target, uint256 value, bytes calldata data) external {
-        require(msg.sender == owner, "Unauthorized execution");
-        (bool success, ) = target.call{value: value}(data);
-        require(success, "Execution reverted");
+        require(msg.sender == owner, "Not the owner");
+        (bool ok, ) = target.call{value: value}(data);
+        require(ok, "Call failed");
     }
+
+    function changeOwner(address newOwner) external {
+        require(msg.sender == owner, "Not the owner");
+        owner = newOwner;
+    }
+
+    receive() external payable {}
 }
 ```
 
-*(Production ERC-4337 accounts validate ECDSA signatures inside `validateUserOp` called by `EntryPoint` rather than checking `msg.sender == owner`, so bundlers can submit on your behalf—we'll break that down in the next lesson.)*
+- `owner` is the key card. In Socio3 V2, it's the Privy wallet.
+- `execute` means "do this for me". The account calls the target, so the target sees the **account's** address as `msg.sender`.
+- `changeOwner` is the hotel desk. The key changes, and the address doesn't.
 
-Because the key is decoupled from the account address, you immediately gain:
-* **Key Rotation:** If Manas loses his phone, he can rotate `owner` to a new key and keep the exact same Smart Account address, followers, and assets.
-* **Programmable Rules:** You can enforce daily spend limits, multi-sig approvals, or temporary session keys directly in Solidity.
+Compare that with the last lesson. Replacing a key was impossible there. Here it's four lines. A spending limit, a second approver, a list of calls in one go: each is just more code in this contract.
+
+**Please don't ship this one.** Real accounts, such as Safe, Kernel or SimpleAccount, have been audited and handle many cases this one ignores.
 
 <LessonImage
   src="/images/chapters/smart-account-aa.jpg"
-  alt="Smart Account separating key authorization from programmable wallet contract execution"
-  caption="Your Privy EOA (or passkey) acts as the signer; the Smart Account contract holds the permanent identity, assets, and execution rules."
+  alt="A phone with a fingerprint on the left, a glowing vault with a lock in the middle, and a fuel pump on the right, joined by cables"
+  caption="Three separate parts: the key that approves (phone), the account that holds everything (vault), and whoever pays for gas (pump). In an ordinary account, all three are the same thing."
 />
 
 ---
 
-### 2. Case Study: How I Rebuilt Socio3 V1 into Socio3 V2
+### 3. Find the Mistake in the AI's Version
 
-Here is the exact architectural jump we made between Socio3 V1 and Socio3 V2:
+Say you ask an AI for "a smart account whose key can be replaced", and it gives you this. Read it before you scroll on:
 
-```
-SOCIO3 V1 (Traditional EOA):
-[ User EOA (MetaMask) ] ──── Direct RPC call ────> [ Socio3 Contract ]
-  - User MUST hold gas tokens (MATIC)
-  - User MUST sign every upvote manually
-
-SOCIO3 V2 (Smart Account + Privy):
-[ User Google Login ] ──> [ Privy EOA Signer ] ── Sign UserOp ──> [ Smart Account Contract ]
-                                                                           │
-                                                                           ▼
-                                                                  [ Socio3 Contract ]
-  - Gas paid gaslessly by Paymaster
-  - Multiple operations batched in one transaction
+```solidity
+function changeOwner(address newOwner) external {
+    require(newOwner != address(0), "Zero address");
+    owner = newOwner;
+    emit OwnerChanged(newOwner);
+}
 ```
 
-When Esha signs up for Socio3 V2 for the first time, here is what happens silently:
-1. Privy creates an embedded EOA signer behind her Google login.
-2. Our frontend computes her **counterfactual Smart Account address** deterministically using `CREATE2`—meaning she already has an on-chain address before a single byte of contract code is deployed!
-3. The moment she publishes her first post, the Smart Account factory deployment (`initCode`) and her `createPost()` call run together in **one batched UserOperation**, sponsored by our Pimlico Paymaster.
+It checks for the zero address. It emits an event. It looks careful. What's missing?
 
-<RealityCheck>
-  **Counterfactual `CREATE2` Addresses Save Huge Gas:** You never pay deployment gas on signup. If 1,000 users sign up and 300 only browse without posting, you pay `$0` in deployment costs for those 300 lurkers. The Smart Account deploys lazily on their very first real write.
-</RealityCheck>
+**Nobody checks who is calling.** Anyone can make themselves the owner and then use `execute` to take everything. The check that *is* there makes the function look safe, and that's why this kind of mistake gets through.
+
+---
+
+### 4. From Socio3 V1 to V2
+
+```
+V1:  MetaMask key ──────────────────────> Socio3 contract
+     the user needs POL for gas and signs every action
+
+V2:  Privy key ──> smart account ───────> Socio3 contract
+     the key only approves; the account acts
+```
+
+Deploying a contract for every user sounds expensive. Who pays for a thousand people who sign up and never post?
+
+Nobody, thanks to a trick you met in Track 1: [`CREATE2`](/learn/track-1/module-3/what-deployment-actually-means) lets you calculate a contract's address **before** it's deployed. So Socio3 shows Esha her account address right after login, while there's no code there yet. The contract is deployed together with her first post. If she only reads, it never is.
+
+An address that is known but not yet deployed is called **counterfactual**. It's a big word for "reserved".
 
 <MistakeCallout>
-  **The `msg.sender` Contract Bug:** In Socio3 V1, our Solidity contract stored posts under `msg.sender` (the user's EOA). When we added Smart Accounts in V2, `msg.sender` became the **Smart Account address**, not the Privy EOA! If your frontend displays balances or profiles by querying the Privy EOA address while your contract writes to the Smart Account address, users will see an empty profile. Always pass and index by the Smart Account address.
+  **The two-address trap.** In V1, our contract saved posts under `msg.sender`, which was the user's wallet. In V2, `msg.sender` became the **smart account**. A screen that still looks up posts by the Privy address finds nothing, and the user sees an empty profile. Each person now has two addresses: one that signs and one that acts. Show, store and search by the one that acts.
 </MistakeCallout>
 
+This part of V2 worked well. (Other parts didn't, and the [Socio3 autopsy](/learn/track-3/module-5/socio3-autopsy) takes them apart.) But it came with three surprises that are worth knowing on day one.
+
+**Sending coins to a contract can fail.** Our faucet sent test POL with a plain transfer and about 25,000 gas. That is plenty for an ordinary account, which needs 21,000. A deployed smart account runs its `receive()` code, which needed more, and the transfer **reverted**. The receipt said `status: 0x0`. The fix was to send the coins to the Privy address, and give the user one button to move them to the smart account.
+
+**The wrong function can fail silently.** A smart account client has both `sendTransaction` and `writeContract`. The first expects ready-made `data`. We handed it a function name and arguments instead, and it didn't complain. It sent a call with empty data, so the function never ran:
+
+```js
+// ❌ the function name and arguments are ignored, and the call goes out empty
+await smartAccountClient.sendTransaction({ to: POSTS, abi, functionName: "createPost", args: [cid] });
+
+// ✅ packs the function name and arguments into the call
+await smartAccountClient.writeContract({ address: POSTS, abi, functionName: "createPost", args: [cid] });
+```
+
+So after any write, check what the contract did, not only that a hash came back.
+
+**Free gas isn't free money.** Posts, likes and follows cost a Google or email user nothing. A tip still cost the amount of the tip, taken from their smart account. Somebody else can pay for the delivery, but the coins you send are still yours.
+
+---
+
+### 5. Where EIP-7702 Fits
+
+There's now a second road. With **EIP-7702**, live on Ethereum since May 2025, an ordinary account signs a permission that says "run this contract's code at my address". It keeps its old address and gains smart account abilities, such as batching.
+
+| | New smart account | EIP-7702 on an existing account |
+| :--- | :--- | :--- |
+| Address | A new one | The same one |
+| Can you retire the old key? | Yes | No. The original key always keeps full control |
+| Good for | New users who start from zero | People who already have a history at their address |
+
+That signature hands your whole account to the code you name, so never sign one for code you don't trust.
+
+<LessonChallenge id="smart-accounts-explained-lost-phone">
+  Manas loses the phone that held the owner key. The smart account above can only change its owner if the current owner asks. Design one rule that would let Manas recover, and explain how a thief might try to abuse your rule.
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Derive a Counterfactual Smart Account From a Privy Signer"
-  prompt="Using `permissionless` and `viem`, write a TypeScript helper `getSmartAccountClient(privyWallet)` that wraps a Privy embedded wallet (`wallet.getEthereumProvider()`) as the signer for a `SimpleSmartAccount` (or Kernel/Safe) on Base Sepolia, logs the deterministic counterfactual `account.address` before deployment, and connects a Pimlico bundler transport."
+  title="Build and Attack a Tiny Smart Account"
+  prompt="In a Foundry project, create TinySmartAccount.sol with an owner, execute(target, value, data), executeBatch for several calls, and changeOwner. Write tests that show: the owner can call a counter contract and the counter sees the account as msg.sender; a stranger cannot call any of the three functions; after changeOwner the old owner is refused and the address is unchanged; if one call in a batch fails, the whole batch is undone. Add a comment that this is for learning and is not audited."
   watchFor={[
-    "Ensure Cursor, Claude Code, Antigravity, or Kiro binds your UI and contract queries to `smartAccount.address`, NOT the underlying Privy EOA address.",
-    "Check that `entryPoint` version (`entryPoint07Address` vs `entryPoint06Address`) matches the account factory and Pimlico endpoint version."
+    "Every function that can act or change the owner needs a caller check. Look at each one yourself.",
+    "The AI may ignore the result of target.call. Without checking it, a failed call looks like a success."
   ]}
   deployChecks={[
-    "Verify `smartAccount.address` is identical before and after the first UserOperation deploys the contract on-chain.",
-    "Check on Base Sepolia explorer that the first UserOp triggers `AccountDeployed` and your target contract call in the same transaction."
+    "Delete the caller check in changeOwner and run the tests. At least one must fail. If none does, the tests are not testing it.",
+    "Say out loud which address the counter contract sees, and why."
   ]}
 />
 
 <LessonQuiz
   quizId="track-4/module-3/smart-accounts-explained"
-  title="Chapter Check: Smart Accounts & Socio3 V2"
+  title="Chapter Check: Smart Accounts"
   scope="chapter"
   trackSlug="track-4"
   moduleSlug="module-3"
   lessonSlug="smart-accounts-explained"
   questions={[
     {
-      question: "How can Socio3 V2 display Esha's Smart Account `0x` address right after Google login without paying gas to deploy a contract yet?",
+      question: "How can Socio3 V2 show Esha a smart account address before any contract is deployed?",
       options: [
-        "Privy guesses a random address",
-        "Counterfactual `CREATE2` deployment calculates the exact deterministic contract address off-chain before the contract is deployed on the first UserOp",
-        "Polygon deploys all Smart Accounts for free every hour"
+        "Privy invents a random address and changes it later",
+        "CREATE2 makes it possible to calculate the address in advance",
+        "The contract is deployed for free every hour"
       ],
       correctIndex: 1,
-      explanation: "`CREATE2` hashes the factory address, salt, and initCode bytecode to guarantee the exact contract address before deployment.",
-      topic: "Counterfactual Deployment"
+      explanation: "The address depends on the deployer, a salt and the contract's code, and all of them are known in advance.",
+      topic: "Counterfactual Address"
     },
     {
-      question: "In Socio3 V2, when a Smart Account executes `Socio3.createPost()`, what address does `msg.sender` equal inside the `Socio3` contract?",
+      question: "Esha's smart account calls createPost(). What does the Socio3 contract see as msg.sender?",
       options: [
-        "The user's Smart Account contract address",
-        "The user's underlying Privy EOA address",
-        "The Pimlico API server IP address"
+        "The smart account's address",
+        "The address of the Privy key",
+        "The address of the Socio3 server"
       ],
       correctIndex: 0,
-      explanation: "The Smart Account contract calls the target contract, so `msg.sender` is the Smart Account—never mix up the EOA signer address with the Smart Account identity.",
+      explanation: "The account makes the call. The key only approved it. Store and search posts by the account's address.",
       topic: "Smart Account Identity"
     },
     {
-      question: "When prompting Antigravity or Claude Code to wire `permissionless.js` with Privy, what mismatch frequently breaks Smart Account creation?",
+      question: "An AI writes changeOwner with a zero-address check and an event, but nothing else. What is the danger?",
       options: [
-        "Using `useState` in React",
-        "Using TypeScript strict mode",
-        "Mismatched `entryPoint` version (v0.6 vs v0.7) between the Smart Account factory and the Pimlico bundler/paymaster client"
+        "Events cost too much gas",
+        "The zero address can never be an owner",
+        "Anyone can call it and take over the account"
       ],
       correctIndex: 2,
-      explanation: "ERC-4337 v0.6 and v0.7 use different `EntryPoint` addresses and UserOperation packing. Make sure your account factory and Pimlico calls match the same version.",
-      topic: "Prompting & AI Setup"
+      explanation: "There is no check on who is calling. The extra checks only make it look safe.",
+      topic: "Reviewing AI Code"
     }
   ]}
 />

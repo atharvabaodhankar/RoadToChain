@@ -1,6 +1,6 @@
 ---
 title: "ERC-4337 explained"
-description: "Smart accounts, UserOperations, Bundlers, and Paymasters in plain English."
+description: "EntryPoint execution, alternative UserOperations mempools, and the low-level account abstraction standard."
 track: 4
 trackName: "The Death of Traditional Web3 UX"
 trackColor: "#f59e0b"
@@ -17,98 +17,173 @@ hasProject: false
 
 # ERC-4337 Explained
 
-**One-Sentence Truth:** ERC-4337 upgrades wallets from fragile 12-word seed phrases into **programmable smart accounts**—letting users sign in with FaceID or Google and pay zero gas via sponsors, without changing Ethereum's core protocol.
+Last lesson we parked a problem. A smart account can hold money, follow rules and call other contracts, but **it can't start a transaction.** Only an ordinary account with a private key can do that.
 
-When I first read the ERC-4337 spec, it felt like alphabet soup. Then I shipped it in Socio3 V2 and realized it is just a 4-stop pipeline.
+So Sakshi has a wonderful account that sits there, unable to move, until somebody pokes it. Who pokes it? And who pays them?
+
+When I first read the standard that answers this, it felt like alphabet soup: UserOperation, EntryPoint, bundler, paymaster. After I shipped it in Socio3 V2, I saw that it's just four people passing one envelope. Let me introduce them.
+
+---
+
+### 1. The Story: Sakshi Sends a Package
+
+Sakshi wants something delivered. She can't drive, and she has no cash.
+
+1. **She writes an order form.** *"Please deliver this post to Socio3."* She signs it. She hasn't moved, and has paid nothing.
+2. **A courier picks it up.** Couriers collect forms from many people and make one trip for all of them. They pay for the fuel, and expect to be paid back.
+3. **Everything goes through one front desk.** The desk checks the signature on each form, makes sure someone will pay, and only then lets the delivery happen. Then it pays the courier.
+4. **A sponsor covers the bill.** Sakshi has no cash, but the shop has an account at the desk and has agreed: *"orders like this one are on us."*
+
+You now understand ERC-4337. The rest is names.
+
+| In the story | Real name | What it is |
+| :--- | :--- | :--- |
+| The signed form | **UserOperation** | A signed request. It isn't a transaction |
+| The courier | **Bundler** | A server with an ordinary account that sends the real transaction |
+| The front desk | **EntryPoint** | One shared, audited contract that checks, pays and runs |
+| The sponsor | **Paymaster** | A contract that agrees to pay for some requests |
+
+**ERC-4337** is the standard that describes how these four work together. It needed no change to Ethereum itself. It's made of contracts and servers, which is why it could launch without a network upgrade.
+
+---
+
+### 2. The Same Story on the Chain
+
+```
+Sakshi's key signs a UserOperation
+        │
+        ▼
+Bundler puts several of them into ONE normal transaction, and pays its gas
+        │
+        ▼
+EntryPoint.handleOps()
+   CHECK   1. ask the smart account: "is this signature good?"
+           2. ask the paymaster:     "will you pay for this?"
+   RUN     3. tell the smart account to do it ──> Socio3.createPost()
+   SETTLE  4. pay the bundler back from the paymaster's deposit
+```
+
+Look at who does what. The **key** only signs. The **bundler** is the one that starts the transaction, so our parked problem is solved. The **account** does the action, so Socio3 sees Sakshi's smart account as `msg.sender`. And the **paymaster** pays, so Sakshi needs no ETH.
 
 <LessonImage
   src="/images/chapters/smart-account-aa.jpg"
-  alt="Account Abstraction smart wallet unlocked by passkey with paymaster gas sponsorship"
-  caption="Smart Accounts separate 'who approves the action' (passkey/social login) from 'who pays the gas' (Paymaster)."
+  alt="A phone with a fingerprint, a locked vault in the middle, and a fuel pump on the right, joined by cables"
+  caption="The phone signs the request, the vault is the smart account, and the fuel pump is the paymaster. ERC-4337 is the wiring between them."
 />
 
 ---
 
-### 1. How ERC-4337 Works in 4 Clean Steps
+### 3. Why Check Everything First, Then Run?
 
-1. **UserOperation (Intent):** Instead of broadcasting a raw Ethereum transaction, your app builds a signed intent (*"Publish this post for Sakshi"*) signed by her Privy EOA or passkey.
-2. **Bundler:** A specialized relayer (like Pimlico's Alto) collects valid UserOperations from an alternative mempool, packs them into one standard transaction, and submits it on-chain.
-3. **EntryPoint Contract:** Ethereum's shared singleton traffic cop (`EntryPoint`) runs two phases: first **verification** (`validateUserOp` on Sakshi's Smart Account and `validatePaymasterUserOp` on the Paymaster), then **execution** (`execute` on Sakshi's Smart Account).
-4. **Paymaster (Optional):** A sponsor contract steps in during validation and pays the gas bill from its EntryPoint deposit—so Sakshi needs **$0 ETH** to start.
+Put yourself in the bundler's shoes. You are about to pay gas for strangers. What's your fear? Paying, and not getting it back.
 
-```
-[ Sakshi Signs UserOp ] ──> [ Bundler (Alt-Mempool) ] ──> [ EntryPoint.handleOps() ]
-                                                                 │
-                                      ┌──────────────────────────┴──────────────────────────┐
-                                      ▼                                                     ▼
-                       [ Paymaster.validatePaymasterUserOp ]                 [ SmartAccount.validateUserOp ]
-                                      │                                                     │
-                                      └──────────────────────────┬──────────────────────────┘
-                                                                 ▼
-                                                  [ SmartAccount.execute() -> App Contract ]
-```
+So EntryPoint splits the work. In the **check** step, it confirms the signature and makes sure the money is there. Only then does the **run** step start.
+
+Now suppose the post itself fails, because Socio3 rejects empty posts. Does the bundler lose money? No. The checks passed, so the gas is still paid from the deposit. The action failed, and the delivery was still made. It's the same rule you learned in Track 0: [failed transactions cost gas too](/learn/track-0/module-5/failed-transaction-gas).
+
+That has a consequence for you: **if your paymaster sponsors it, you pay for your users' failures as well.**
 
 <RealityCheck>
-  **Why Two Separate Phases?** EntryPoint always validates signatures and gas deposits *first* before running your app's calldata. That guarantees the Bundler gets paid for its gas even if the inner app call (`Socio3.createPost()`) reverts mid-execution!
+  The paymaster is optional. Without one, the smart account pays from its own ETH. And "free for the user" never means free. Somebody's deposit gets smaller with every click, and in your app that somebody is you.
 </RealityCheck>
 
+---
+
+### 4. The Mistake Almost Everyone Makes Once
+
 <MistakeCallout>
-  **Why You Can't Send a UserOp to Infura/Alchemy:** Standard JSON-RPC endpoints only accept signed EOA transactions via `eth_sendRawTransaction`. If you accidentally pass a `UserOperation` to a normal RPC transport instead of a Bundler RPC (`eth_sendUserOperation`), it immediately rejects the payload.
+  **Sending the form to the wrong office.** A UserOperation is not a transaction, so a plain RPC node doesn't know what to do with one. It must go to a bundler, through a method called `eth_sendUserOperation`. If your app says "method not found", check which URL you're calling. You need two: a normal RPC to read the chain, and a bundler to send requests. Some companies offer both, sometimes at the same address.
 </MistakeCallout>
 
+---
+
+### 5. What Changes for the User
+
+<Diagram type="aa-comparison" caption="Left: what we asked of users in Module 1. Right: the same person with an embedded wallet, a smart account and a paymaster." />
+
+Go back to Manas and the iPhone in Module 1. The missing extension and the jump between apps were solved by the embedded wallet. The empty wallet is solved here. That was the last row of our table.
+
+Module 4 opens each of the four parts and looks inside, starting with the form Sakshi signed.
+
+<LessonChallenge id="erc-4337-explained-retell-the-story">
+  Retell Sakshi's story to a friend who codes but knows no crypto. Use your own comparison, not the courier. Then say which of the four parts could refuse the request, and why each of them might.
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Build a Gasless Smart Account Flow with AI"
-  prompt="Using `permissionless` (Pimlico) and `viem` on Base Sepolia, write a script and Next.js `/api/paymaster` proxy route that creates an ERC-4337 Smart Account for a user, sponsors gas using a Pimlico Verifying Paymaster policy, and sends one batched UserOperation."
+  title="Build the Four Roles as a Small Simulation"
+  prompt="Write one TypeScript file with no libraries that simulates ERC-4337. Make a SmartAccount, a Paymaster with a deposit, an EntryPoint with handleOps, and a Bundler that pays gas first and is paid back. Keep all balances as bigint. Print each step in plain English. Show four cases: success, wrong signature, paymaster deposit too low, and the action itself failing after the checks pass. Print every balance before and after each case."
   watchFor={[
-    "Make sure Cursor, Claude Code, Antigravity, or Kiro keeps the Paymaster API key on your Next.js backend/API route—never in client-side React.",
-    "Verify the AI sets a spending/rate limit on your Paymaster policy so bots can't drain your gas sponsorship."
+    "When the checks fail, no action may run. When the action fails after the checks pass, the bundler must still be paid.",
+    "The checks must ask the account first and the paymaster second, as the real EntryPoint does."
   ]}
   deployChecks={[
-    "Test one sponsored UserOperation on Base Sepolia and inspect the EntryPoint `UserOperationEvent` on the block explorer.",
-    "Check that testnet faucet drips go to an EOA if a faucet rejects smart contract wallets."
+    "In the 'action fails' case, find who lost money and explain why that is fair.",
+    "Add up all balances before and after each case. The totals must match, apart from the gas that was used."
   ]}
 />
 
 <LessonQuiz
-  quizId="track-4/module-3/erc-4337-explained"
-  title="Module 3 Mastery Check: Account Abstraction & ERC-4337"
+  quizId="track-4/module-3"
+  title="Module Mastery Check: Account Abstraction"
   scope="module"
   trackSlug="track-4"
   moduleSlug="module-3"
   lessonSlug="erc-4337-explained"
   questions={[
     {
-      question: "In the ERC-4337 pipeline, which component actually pays the L1/L2 validator gas when submitting `handleOps` on-chain?",
+      question: "Who sends the real transaction to the blockchain in ERC-4337?",
       options: [
-        "Privy's OAuth server",
-        "The Bundler pays the network gas up front as an EOA, and EntryPoint reimburses the Bundler from the Smart Account or Paymaster deposit",
-        "The EntryPoint contract prints free ETH"
+        "The user's embedded wallet",
+        "The bundler, using its own ordinary account",
+        "The paymaster contract"
       ],
       correctIndex: 1,
-      explanation: "Bundlers wrap UserOperations into a standard EVM transaction paid by the Bundler's EOA, then EntryPoint refunds them from the Smart Account or Paymaster.",
-      topic: "ERC-4337 Architecture"
+      explanation: "The user only signs a request. The bundler puts it in a normal transaction, pays the gas, and is paid back.",
+      topic: "ERC-4337 Roles"
     },
     {
-      question: "Why does `EntryPoint` run `validateUserOp` and `validatePaymasterUserOp` before executing the target contract call?",
+      question: "The checks pass, but createPost() fails. Who pays for the gas?",
       options: [
-        "To guarantee authorization and gas payment are locked in before arbitrary app execution runs",
-        "Because Solidity cannot run `require` statements inside `execute`",
-        "To slow down block confirmation"
+        "Whoever agreed to pay, such as the paymaster",
+        "Nobody, because the action failed",
+        "The bundler loses the money"
       ],
       correctIndex: 0,
-      explanation: "Separating validation from execution ensures bundlers aren't griefed if the inner execution call reverts.",
-      topic: "EntryPoint Validation Loop"
+      explanation: "The work was done, so the gas is charged to the paymaster's deposit, or to the account if there is no paymaster.",
+      topic: "Gas Settlement"
     },
     {
-      question: "When asking Cursor or Claude Code to wire an ERC-4337 `smartAccountClient`, why do you need TWO transports (a public RPC and a bundler/paymaster RPC)?",
+      question: "Your app sends a UserOperation to a plain RPC node and gets 'method not found'. What is wrong?",
       options: [
-        "One is for CSS and one is for TypeScript",
-        "Base Sepolia bans single RPC connections",
-        "Standard RPCs read chain state (`eth_call`), while Bundler RPCs handle `eth_sendUserOperation` and Paymasters handle `pm_sponsorUserOperation`"
+        "The user has no seed phrase",
+        "The contract was not verified",
+        "It must go to a bundler, because a plain node does not accept UserOperations"
       ],
       correctIndex: 2,
-      explanation: "Standard JSON-RPC nodes do not run an alt-mempool or sponsor gas; you use a regular RPC for reads/receipts and a Pimlico URL for bundling and sponsorship.",
-      topic: "Prompting & AI Setup"
+      explanation: "A UserOperation is a signed request, not a transaction. Bundlers are the servers that understand it.",
+      topic: "Bundlers"
+    },
+    {
+      question: "Why can a smart account replace a stolen key, when an ordinary account can't?",
+      options: [
+        "Smart accounts never use keys",
+        "The address belongs to a contract, and the key is only a value stored inside it",
+        "The bundler keeps a spare key"
+      ],
+      correctIndex: 1,
+      explanation: "Change the stored owner and the address stays the same. An ordinary account's address is calculated from the key.",
+      topic: "Smart Accounts"
+    },
+    {
+      question: "What does EIP-7702 let an ordinary account do?",
+      options: [
+        "Use a contract's code at its own address, while the original key keeps control",
+        "Delete its private key",
+        "Move to another network for free"
+      ],
+      correctIndex: 0,
+      explanation: "It adds abilities such as batching without changing the address. Only sign it for code you trust.",
+      topic: "EIP-7702"
     }
   ]}
 />
