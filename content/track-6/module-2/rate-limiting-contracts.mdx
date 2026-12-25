@@ -1,137 +1,183 @@
 ---
 title: "Rate limiting — protecting on-chain and off-chain resources"
-description: "Token buckets in Solidity, withdrawal caps, and defending faucets and bridges from Sybil and flash drains."
+description: "Token buckets in solidity, front-running shields."
 track: 6
 trackName: "Security & Production Engineering"
 trackColor: "#f97316"
-module: 2
-moduleName: "Application-Level Security"
-lesson: 1
+module: 3
+moduleName: "Secrets & Abuse Protection"
+lesson: 3
 difficulty: "intermediate"
 estimatedMinutes: 12
 tags: ["security", "contracts", "real-code"]
 hasDiagram: false
 hasMistake: true
 hasProject: false
-realProjectSource: "ChainElect faucet & production treasury circuit breakers"
-heroProjectContribution: "Protects gas faucets, relayers, and vaults from automated Sybil drains and bridge exploits."
+realProjectSource: "Socio3 faucet limits & production treasury circuit breakers"
+heroProjectContribution: "Limits how fast faucets, gas sponsors and vaults can be emptied."
 ---
 
 # Rate Limiting: Protecting On-Chain and Off-Chain Resources
 
-The week we opened our Polygon Amoy testnet faucet for **ChainElect** user testing, a single script drained the entire wallet in **11 minutes**. Why? Tejas had only added a per-address cooldown (`lastClaim[msg.sender] + 24 hours`), forgetting that creating 500 fresh Ethereum addresses takes 80 milliseconds in `ethers.Wallet.createRandom()`.
+Picture a testnet faucet that Tejas opens so that friends can try an app. It has a cooldown: one claim per address every 24 hours. By the next morning, a single script has **drained the entire wallet**. The cooldown worked perfectly. The script just used a new address every time, because making an address is free. No form, no email, no fee, not even an internet connection.
 
-Rate limiting in Web3 has two halves: **on-chain economic circuit breakers** (stopping a single bug from draining a vault in one block) and **off-chain Sybil defenses** (stopping bots from draining gas sponsorships or faucets).
+One person pretending to be many is called a **Sybil attack**. [Track 3](/learn/track-3/module-4/rate-limiting-and-abuse) showed how a real one, Socio3's faucet, is protected. Now let's look at the two different questions hiding inside "rate limiting":
+
+- **On-chain: how much can leave per hour?** It doesn't matter who asks. This limits the damage on a bad day.
+- **Off-chain: how often may one person ask?** This needs to know who a person is, and a contract can't know that.
 
 ---
 
-### 1. On-Chain Token Bucket / Epoch Cap in Solidity
+### 1. On-Chain: a Bucket With a Slow Tap
 
-Imagine a treasury or bridge vault holding 500 ETH. Even if your contract is audited, a zero-day exploit can drain 100% of funds in **one transaction** unless you cap how much value can leave per time window:
+A treasury holds 500 ETH. The contract has been audited. Then somebody steals the owner's key. How much is gone by the time you wake up? Without a limit: everything, in one transaction.
+
+Picture a bucket that holds 10 litres, with a tap filling it slowly. You may take what is in the bucket. Take it all, and you wait for the tap. When it's full, extra water runs away. This is called a **token bucket**.
 
 ```solidity
-// contracts/RateLimitedVault.sol
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
 contract RateLimitedVault is Ownable {
-    uint256 public constant EPOCH_DURATION = 1 hours;
-    uint256 public maxWithdrawPerEpoch = 10 ether;
+    uint256 public constant CAPACITY = 10 ether;
+    uint256 public constant REFILL_PER_SECOND = CAPACITY / 1 hours;
 
-    uint256 public currentEpochStart;
-    uint256 public withdrawnThisEpoch;
+    uint256 private level = CAPACITY; // what was in the bucket...
+    uint256 private lastUpdate = block.timestamp; // ...at this moment
 
-    error EpochLimitExceeded(uint256 requested, uint256 remaining);
+    constructor() payable Ownable(msg.sender) {}
 
-    constructor() Ownable(msg.sender) {
-        currentEpochStart = block.timestamp;
+    receive() external payable {}
+
+    function available() public view returns (uint256) {
+        uint256 refilled = level + (block.timestamp - lastUpdate) * REFILL_PER_SECOND;
+        return refilled > CAPACITY ? CAPACITY : refilled;
     }
 
-    function _consumeRateLimit(uint256 amount) internal {
-        if (block.timestamp >= currentEpochStart + EPOCH_DURATION) {
-            currentEpochStart = block.timestamp;
-            withdrawnThisEpoch = 0;
-        }
+    function withdraw(address payable to, uint256 amount) external onlyOwner {
+        uint256 left = available();
+        require(amount <= left, "Over the hourly limit");
 
-        uint256 remaining = maxWithdrawPerEpoch - withdrawnThisEpoch;
-        if (amount > remaining) {
-            revert EpochLimitExceeded(amount, remaining);
-        }
+        level = left - amount;
+        lastUpdate = block.timestamp;
 
-        withdrawnThisEpoch += amount;
-    }
-
-    function withdraw(address to, uint256 amount) external onlyOwner {
-        _consumeRateLimit(amount);
         (bool ok, ) = to.call{value: amount}("");
-        require(ok, "ETH transfer failed");
+        require(ok, "Transfer failed");
     }
 }
 ```
 
-Even if an admin key or bridge message handler is compromised, the attacker can only pull `10 ETH/hour`—giving your monitoring alerts and emergency pause multisig a real window to react.
+Nothing runs in the background here. A contract can't wake itself up to fill a bucket. Instead, `available()` works out what the tap **would have** added since `lastUpdate`, and stops at full.
+
+So the thief with the owner's key gets 10 ETH at once, and then about 10 ETH an hour. That still hurts. But most of the 500 is still there when your phone wakes you up. The limit isn't there to stop the thief. It **buys you time**, and time is only worth something if somebody is watching. That's the [last lesson of this track](/learn/track-6/module-3/monitoring-and-incident-response).
+
+One more question before you trust it: can the owner change the limit? Here, no. If there were a `setCapacity` protected by the same key, the thief's first call would be `setCapacity`.
 
 ---
 
-### 2. Why `msg.sender == tx.origin` Fails as a Sybil Shield
+### 2. Spot the Mistake in the AI's Version
 
-Beginners often try to stop contract-loop drains by writing `require(msg.sender == tx.origin, "EOAs only")` in a faucet or mint contract. That creates two disasters:
-1. **Breaks Smart Accounts:** Every Privy/Safe/ERC-4337 user (Track 4) executes through a Smart Account contract (`msg.sender != tx.origin`), locking out real users!
-2. **Doesn't Stop Multi-Wallet Sybils:** A bot can simply generate 500 EOA keys (`createRandom()`), sign 500 transactions, and drain your faucet anyway.
+Sakshi's AI tool wrote a shorter `available()`:
+
+```solidity
+function available() public view returns (uint256) {
+    return level + (block.timestamp - lastUpdate) * REFILL_PER_SECOND;
+}
+```
 
 <MistakeCallout>
-  **Address-Only Cooldowns on Sponsored Endpoints:** Never rely on `lastClaim[msg.sender]` or `msg.sender == tx.origin` alone to guard a free gas faucet, Paymaster, or airdrop. Generating 1,000 EOAs costs $0. Real Sybil resistance requires **off-chain rate limits + identity/credential gating** (OAuth/Turnstile, Gitcoin Passport, or a ZKredential nullifier) before your backend signs a claim permit or sponsors a UserOp.
+  **The bucket has no top.** The tap never stops. After a quiet month, the "10 ETH per hour" vault allows more than 7,000 ETH in one call. And a test that withdraws twice in the same hour passes happily. Test the limit after a **long silence**, because that is when nobody is looking.
 </MistakeCallout>
+
+You will also see a simpler design: count the withdrawals and reset the count to zero every hour. It works, but a thief can take 10 ETH in the last second of one hour and 10 more in the first second of the next.
 
 ---
 
-### 3. Off-Chain Gas Sponsorship & API Rate Limiting (Upstash Redis)
+### 3. When the Limit Becomes the Weapon
 
-In **Socio3 V2** and **ChainElect**, our Next.js Paymaster signer sits behind an Upstash Redis sliding-window limiter before signing any gas sponsorship payload:
+Suppose users share one limit: the whole app may pay out 10 ETH an hour. A rich stranger sees your withdrawal in the mempool, [jumps ahead of you](/learn/track-6/module-4/front-running-and-mev), and withdraws 10 ETH of their own. Your transaction fails. They do it again next hour. They lose almost nothing, and nobody else can get out.
+
+The shield is to not let strangers share one bucket. Give each user a limit of their own, set the shared limit well above a normal day, and let large withdrawals wait in a queue instead of failing.
+
+---
+
+### 4. "Just Block Contracts" Doesn't Work
+
+Somebody will suggest this line to keep bots out:
+
+```solidity
+require(msg.sender == tx.origin, "No contracts");
+```
+
+`tx.origin` is the account that started the whole transaction, and `msg.sender` is whoever is calling right now. If they are equal, no contract sits between them. It sounds clever, and it fails both ways:
+
+- **It blocks good users.** With a smart account, your contract is called by the account, while the transaction was started by somebody else. The two never match.
+- **It lets bots in.** The script in our example used a new ordinary address for every claim. Each one passes this check.
+- **It no longer means "no code".** Since 2025, EIP-7702 lets an ordinary wallet run contract code as itself. Such a wallet can call you many times in a single transaction, and the two values match every time.
+
+---
+
+### 5. Off-Chain: Count People, Not Addresses
+
+Your backend can know more than a contract: who is logged in, and where the request came from. In **Socio3**, the faucet sits behind a server that remembers in Redis who has already asked. A route that sponsors gas needs the same care, because every yes costs you money. Here is a version with two separate limits:
 
 ```typescript
 // lib/rateLimit.ts
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
-const ratelimit = new Ratelimit({
-  redis: Redis.fromEnv(),
-  limiter: Ratelimit.slidingWindow(5, "1 m"), // 5 sponsored UserOps / minute
-  prefix: "rtc:sponsor",
+const redis = Redis.fromEnv();
+
+// Strict: one logged-in person
+const perUser = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(5, "1 m"),
+  prefix: "sponsor:user",
 });
 
-export async function checkSponsorLimit(userId: string, ip: string) {
-  // Limit BOTH authenticated identity (Privy userId) and IP subnet
-  const [userRes, ipRes] = await Promise.all([
-    ratelimit.limit(`user:${userId}`),
-    ratelimit.limit(`ip:${ip}`),
-  ]);
-  return userRes.success && ipRes.success;
+// Loose: a whole campus can share one IP address
+const perIp = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(200, "1 m"),
+  prefix: "sponsor:ip",
+});
+
+export async function maySponsor(userId: string, ip: string): Promise<boolean> {
+  const [user, network] = await Promise.all([perUser.limit(userId), perIp.limit(ip)]);
+  return user.success && network.success;
 }
 ```
 
+A **sliding window** asks "how many in the last 60 seconds?", so it has no reset moment to exploit.
+
+Why two limits with different numbers? The user limit stops one account from asking too often. The IP limit catches one machine using hundreds of accounts. If the IP limit were also 5, the first five students on the campus Wi-Fi would lock out everyone else.
+
+For something truly free, add a step that is cheap for one person and expensive for a thousand: a social login, a CAPTCHA, or a credential that can be used once.
+
 <RealityCheck>
-  Notice we rate-limit **both `userId` and `ip`**—and never trust `x-forwarded-for` blindly without knowing your reverse proxy sets/overwrites the rightmost client IP. If you only rate-limit `walletAddress`, a bot rotates wallets endlessly; if you only rate-limit `IP`, a college hostel sharing one campus NAT IP gets locked out unfairly unless you combine authenticated identity checks!
+  Decide what happens when Redis is down. By default, this library lets a request through if Redis takes too long to answer. For loading a feed, that's kind. For an endpoint that spends your money, you probably want the opposite. Set a total daily budget as well, so that every mistake has a maximum price.
 </RealityCheck>
 
+<LessonChallenge id="rate-limit-campus-nat">
+At a university hackathon, 300 students share one Wi-Fi network, so they all appear to come from the same IP address. Esha sets the gas sponsor to 5 requests per minute per IP. What happens at 10:00, when everybody starts? Which limits would you set instead, and which one still protects you if a student writes a script?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Add Epoch Circuit Breakers & Redis Rate Limits with AI"
-  prompt="Add an hourly `RateLimitedVault` circuit breaker (`maxWithdrawPerEpoch`) to this Solidity treasury contract, and add an Upstash Redis sliding-window rate limiter on the Next.js `/api/sponsor` endpoint keyed by both authenticated user ID and IP. Include a Foundry test proving a second withdrawal exceeding the hourly cap reverts, and succeeding after `vm.warp(block.timestamp + 1 hours)`."
+  title="Add On-Chain and Off-Chain Limits with AI"
+  prompt="Add a token-bucket withdrawal limit to this Solidity treasury: [paste code]. The bucket must stop at its capacity, and the key that withdraws must not be able to change the limit. Then add Redis sliding-window limits to my /api/sponsor route: a strict one per logged-in user, a loose one per IP address and a total daily budget. Write Foundry tests with vm.warp for: a withdrawal over the limit, a partly refilled bucket, and a withdrawal after 30 quiet days. Tell me what the API does when Redis is unreachable."
   watchFor={[
-    "Do NOT use `require(msg.sender == tx.origin)`—it breaks ERC-4337 Smart Accounts and Safe multisigs.",
-    "Check that `withdrawnThisEpoch += amount` executes BEFORE any external `.call`."
+    "A refill with no maximum.",
+    "require(msg.sender == tx.origin) used as bot protection.",
+    "One shared limit that a single user can use up for everyone."
   ]}
   deployChecks={[
-    "Run `forge test` covering epoch rollover (`vm.warp`) and cap overflow reverts.",
-    "Verify `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are in `.env.local` and never exposed as `NEXT_PUBLIC_`."
+    "Run the test for 30 quiet days and confirm that only one full bucket can leave.",
+    "Check that the Redis address and token exist only on the server and have no NEXT_PUBLIC_ prefix.",
+    "Turn Redis off in a test environment and see what your sponsor route does."
   ]}
 />
-
-<LessonChallenge id="rate-limit-campus-nat">
-During a university hackathon with 300 students on the same campus Wi-Fi IP, Esha sets a strict `5 requests / minute / IP` limit on the gas sponsor API. What happens—and how should you key the rate limiter instead?
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-6/module-2/rate-limiting-contracts"
@@ -142,37 +188,37 @@ During a university hackathon with 300 students on the same campus Wi-Fi IP, Esh
   lessonSlug="rate-limiting-contracts"
   questions={[
     {
-      question: "Why does adding an on-chain hourly withdrawal cap (`maxWithdrawPerEpoch`) meaningfully reduce protocol damage during an exploit?",
+      question: "A vault lets 10 ETH out per hour. What does that do for you when the owner key is stolen?",
       options: [
-        "It stops all bugs from compiling",
-        "It prevents a single compromised key or exploit from draining 100% of the vault in one transaction, buying time for emergency response",
-        "It makes gas fees free"
+        "It stops the theft completely",
+        "It slows the theft down, so that people who are watching have time to react",
+        "It shows you who the thief is"
       ],
       correctIndex: 1,
-      explanation: "Velocity limits act as an on-chain circuit breaker so an attacker cannot empty an entire treasury in a single block.",
-      topic: "On-Chain Circuit Breakers"
+      explanation: "The limit turns one terrible transaction into a slow leak. It only helps if somebody notices.",
+      topic: "On-Chain Limits"
     },
     {
-      question: "Why is `require(msg.sender == tx.origin)` an anti-pattern for protecting Web3 endpoints?",
+      question: "What does require(msg.sender == tx.origin) really achieve as bot protection?",
       options: [
-        "It breaks legitimate ERC-4337 Smart Account and Safe multisig users while failing to stop bots spinning up fresh EOAs",
-        "Solidity removed `tx.origin` in 0.8.20",
-        "It leaks private keys"
+        "It blocks every bot",
+        "It proves that a human is calling",
+        "It blocks smart account users, while bots with ordinary addresses pass"
       ],
-      correctIndex: 0,
-      explanation: "Smart Accounts execute via contracts (`msg.sender != tx.origin`), and bots can generate unlimited EOAs for free.",
-      topic: "Sybil & Account Abstraction"
+      correctIndex: 2,
+      explanation: "Bots can create unlimited ordinary addresses. And since EIP-7702, passing the check doesn't even prove that no code is involved.",
+      topic: "tx.origin Checks"
     },
     {
-      question: "What happens if Manas rate-limits a gas faucet solely by `msg.sender` wallet address?",
+      question: "Why should a faucet not rely only on a cooldown per wallet address?",
       options: [
-        "Bots generate 1,000 fresh addresses locally and bypass the per-address cooldown immediately",
-        "MetaMask blocks new wallets",
-        "Redis crashes after 10 keys"
+        "New addresses are free, so one script can use thousands of them",
+        "Addresses change every day",
+        "Cooldowns are not possible in Solidity"
       ],
       correctIndex: 0,
-      explanation: "Creating Ethereum addresses is free and offline. Per-address limits without identity/ZK/IP gating offer zero Sybil resistance.",
-      topic: "Faucet Sybil Attacks"
+      explanation: "Limit something that costs effort to create, such as a verified account, and add a total budget.",
+      topic: "Sybil Attacks"
     }
   ]}
 />

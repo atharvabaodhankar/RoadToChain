@@ -1,12 +1,12 @@
 ---
 title: "ProxyShield — WAF + API gateway architecture"
-description: "Honeypots, reverse proxies, signature-verified API gateways, and live threat dashboards."
+description: "Honeypots, reverse proxies, and threat dashboards."
 track: 6
 trackName: "Security & Production Engineering"
 trackColor: "#f97316"
-module: 2
-moduleName: "Application-Level Security"
-lesson: 2
+module: 3
+moduleName: "Secrets & Abuse Protection"
+lesson: 4
 difficulty: "advanced"
 estimatedMinutes: 15
 tags: ["security", "waf", "diagram", "real-code", "proxyshield"]
@@ -19,40 +19,43 @@ heroProjectContribution: "Protects Web3 backends, IPFS pinning keys, and Paymast
 
 # ProxyShield: WAF + API Gateway Architecture
 
-Once you follow Track 2 and move your Pinata keys, Pimlico Paymaster keys, and Supabase secrets off the frontend onto a Node/Next.js backend, attackers immediately shift targets: **they hammer your API endpoints directly.**
+In [Track 2](/learn/track-2/module-3/building-the-express-proxy-layer) you moved your secret keys off the frontend and behind a backend. Good. But you also told everyone where to knock next.
 
-When we deployed our first Web3 backend, within 48 hours automated scanners were probing `/.env`, `/api/admin`, `/wp-login.php`, and hammering our IPFS pinning route to burn our Pinata quota. That pain pushed us to build **ProxyShield**—a lightweight Web Application Firewall (WAF) and reverse-proxy gateway designed specifically for Web3 APIs.
+Put any server on the internet, and automated scanners will soon ask it for `/.env`, `/api/admin` and `/wp-login.php`. If they find an open upload route, they can use up your storage too. It isn't personal. Scanners like these try every address they can find, all day. **ProxyShield** is the project we built to deal with them.
 
 ---
 
-### 1. ProxyShield Request Pipeline
+### 1. A Guard at the Gate
 
-Every request hits ProxyShield **before** touching our Express/Next.js business logic or RPC/IPFS secrets:
+Think of an office building. You could have every employee check every visitor's ID. Or you could put one guard at the entrance, and let the employees work.
+
+The guard is a **reverse proxy**: a server that stands in front of your real one, receives every request first, and passes on the good ones. When it also looks for attacks, it's called a **WAF**, a web application firewall. When it also handles logins and limits for many services, people call it an **API gateway**. ProxyShield is a small version of all three.
 
 ```text
-[ Browser / Attacker Bot ]
-            │
-            ▼
-┌──────────────────────────────────────────────────────────┐
-│                 PROXYSHIELD EDGE GATEWAY                 │
-│  1. IP Reputation & Ban Check (Redis Set: banned_ips)    │
-│  2. Honeypot Trap Routes (/api/export-keys, /.env, etc.) │ ──> Instant 24h Auto-Ban + Alert
-│  3. Sliding-Window Rate Limit + Body Size Cap (<= 1MB)   │
-│  4. JWT / SIWE / EIP-712 Signature Verification          │
-│  5. Threat Telemetry Stream (Redis Sorted Set -> UI)     │
-└──────────────────────────────────────────────────────────┘
-            │  (Clean, authenticated request only)
-            ▼
-[ Upstream Web3 API: IPFS Proxy / Paymaster Signer / DB ]
+[ Browser or bot ]
+        │
+        ▼
+┌───────────────────────── PROXYSHIELD ─────────────────────────┐
+│ 1. Is this IP address banned?              yes ──> 403        │
+│ 2. Is it asking for a trap page?           yes ──> ban, 404   │
+│ 3. Too many requests, or too large?        yes ──> 429 / 413  │
+│ 4. Is there a valid login or signature?    no  ──> 401        │
+│ 5. Write down everything we refused                           │
+└───────────────────────────────────────────────────────────────┘
+        │  only what passed all the checks
+        ▼
+[ Your API: IPFS uploads, gas sponsor, database ]
 ```
+
+Notice the order. The cheapest checks come first, so junk is thrown away before it costs you anything.
 
 ---
 
-### 2. Honeypots: Catching Automated Scanners on First Touch
+### 2. Honeypots: Doors Nobody Should Open
 
-Real users clicking buttons in React **never** request `/.env`, `/api/v1/admin/dump-wallets`, or `/debug/pprof`. Only vulnerability scanners and exploit bots hit those paths.
+Which real user ever visits `/.env`? Your React app never links to it. Nobody types it by accident. So if someone asks for it, you have learned something for free.
 
-In **ProxyShield**, those paths aren't 404s—they are **active honeypots**:
+A **honeypot** is a trap like that: something that looks valuable, has no honest use, and raises an alarm when touched.
 
 ```typescript
 // middleware/proxyShield.ts
@@ -60,131 +63,163 @@ import { Redis } from "@upstash/redis";
 
 const redis = Redis.fromEnv();
 
-const HONEYPOT_PATHS = new Set([
+const TRAP_PATHS = new Set([
   "/.env",
   "/.git/config",
-  "/api/admin/export-keys",
-  "/api/debug/mnemonic",
   "/wp-login.php",
+  "/api/admin/export-keys",
 ]);
 
+// Returns a Response to stop the request, or null to let it continue
 export async function proxyShieldGuard(req: Request, clientIp: string) {
   const { pathname } = new URL(req.url);
 
-  // 1. Reject already-banned IPs at the edge in < 2ms
-  const isBanned = await redis.get(`shield:ban:${clientIp}`);
-  if (isBanned) {
+  if (await redis.get(`shield:ban:${clientIp}`)) {
     return new Response("Forbidden", { status: 403 });
   }
 
-  // 2. Honeypot trigger -> instant 24h ban + threat telemetry log
-  if (HONEYPOT_PATHS.has(pathname)) {
+  if (TRAP_PATHS.has(pathname)) {
+    const event = { ip: clientIp, path: pathname, at: Date.now() };
     await Promise.all([
-      redis.set(`shield:ban:${clientIp}`, "honeypot", { ex: 86400 }),
-      redis.lpush(
-        "shield:events",
-        JSON.stringify({
-          ip: clientIp,
-          path: pathname,
-          reason: "HONEYPOT_TRIGGERED",
-          ts: Date.now(),
-        })
-      ),
+      redis.set(`shield:ban:${clientIp}`, "trap", { ex: 3600 }), // 1 hour
+      redis.lpush("shield:events", JSON.stringify(event)),
     ]);
+    await redis.ltrim("shield:events", 0, 9999); // keep the last 10,000
     return new Response("Not Found", { status: 404 });
   }
 
-  return null; // Continue to rate limiter & upstream handler
+  return null;
 }
 ```
 
-Notice the subtle trick: we return a plain `404` (not `403: Banned by ProxyShield`) on the honeypot hit itself so the scanner doesn't realize it tripped an alarm before subsequent requests get blocked!
+Why answer the trap with a plain `404`? A normal server would say exactly that. The scanner learns nothing, and its next request meets the ban.
+
+And why ban for one hour, not forever? Because an IP address isn't a person. A university, an office or a whole mobile network can share one. There's a nastier case too: a prankster can put an image on their own website whose address is `your-site.com/.env`. Every visitor's browser then touches your trap without knowing it. Short bans keep that a nuisance instead of a disaster.
 
 ---
 
-### 3. Securing Upstream Web3 Proxies & Threat Dashboards
+### 3. Who Is Really Calling?
 
-ProxyShield pairs three additional rules with honeypots:
-- **Strict Payload & MIME Validation:** When Radhika's frontend proxies an image/PDF to Pinata through `/api/ipfs-upload`, ProxyShield inspects magic bytes (`%PDF`, PNG/JPEG headers) and enforces a 5 MB max body—blocking attackers from using your Pinata account as free 1 GB cloud storage.
-- **Origin + Cryptographic Auth:** CORS alone does **not** stop `curl` or Node scripts! Every sensitive endpoint (Paymaster sponsorship, IPFS pinning) requires a valid Privy JWT or fresh SIWE/EIP-712 signature.
-- **Threat Dashboard:** Streaming blocked events (`shield:events`) into an admin view lets Atharva and Sakshi spot brute-force spikes, top targeted routes, and rogue ASN ranges before billing alerts fire.
+The ban above depends on `clientIp`. Where does it come from? Usually from a header called `X-Forwarded-For`, a list of addresses that each proxy adds to. And the **client can send that header too**.
 
 <MistakeCallout>
-  **Trusting CORS as Security:** Many developers think setting `Access-Control-Allow-Origin: https://myapp.com` stops attackers from calling `/api/pin-ipfs`. CORS is **only** enforced by browsers—a 3-line Python or `curl` script ignores CORS completely! Always enforce cryptographic auth (JWT/SIWE) + WAF rate limits server-side.
+  **Reading the first address in the list.** AI tools often write `req.headers.get("x-forwarded-for").split(",")[0]`. If your proxy adds to the header instead of replacing it, the first entry is whatever the caller typed. A bot sends a new made-up address each time and is never banned. Worse, it can send **somebody else's** address and get them banned. Use the value your own platform sets, as its documentation describes, and make sure nobody can reach your server without going through the proxy.
 </MistakeCallout>
 
+---
+
+### 4. CORS Is Not a Lock
+
+Esha sets `Access-Control-Allow-Origin: https://esha-votes.example` on the upload route and feels safe. "Only my site can call it now."
+
+Is that what it does? No. **CORS** is a rule that **browsers** follow, about which websites may read a response. It protects your users from other websites. It doesn't protect your server from anybody. A script in a terminal isn't a browser and has never heard of the rule.
+
+So every route that costs money needs a check on the **server**:
+
+- **Who is it?** A valid login session, or a signed message. "Sign-In with Ethereum" (SIWE) is a standard message for this. Like every signature in this track, it needs a nonce, an expiry time and your domain name inside.
+- **How often?** The limits from the last lesson.
+- **What are they sending?** A maximum size, and a look at the first bytes of the file. A real PDF starts with `%PDF`. The file name and the `Content-Type` header are only what the sender claims.
+
+Is a file that starts with `%PDF` safe? No, only less likely to be a random 1 GB backup stored at your expense. Treat it as a filter, not a virus scanner.
+
+---
+
+### 5. A Dashboard You Will Actually Look At
+
+`shield:events` is a list of everything you refused. Don't draw forty charts from it. Answer three questions on one page:
+
+1. Is this more than on a normal day?
+2. Which route do they want most?
+3. Did anything that we **let through** look like the things we blocked?
+
+The third one matters most. A wall of blocked requests feels like winning, but the request that should worry you is the one that isn't on the list. And be careful with what you log: no session tokens, no signatures, no file contents.
+
 <RealityCheck>
-  When deploying behind Vercel, Cloudflare, or NGINX, be careful how you extract `clientIp`. If your app blindly reads the first IP in `X-Forwarded-For`, an attacker can spoof `X-Forwarded-For: 1.2.3.4` on every request and bypass your IP ban! Always read the platform-verified header (like `x-real-ip` or the rightmost proxy-appended IP).
+  ProxyShield is a good thing to build once, because you'll understand what these products do. In production, put a managed firewall from your hosting or CDN provider in front as well. A large flood of traffic has to be stopped before it reaches a server you pay for. And no firewall repairs a route that forgot to check who is calling.
 </RealityCheck>
 
+<LessonChallenge id="proxyshield-cors-bypass">
+Esha's upload route checks that the `Origin` header is `https://esha-votes.example`. It has no login check. Manas opens a terminal on a laptop. Explain how the whole storage quota can still be used up, and list the checks you would add, in the order the gateway should run them.
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Build a ProxyShield WAF Middleware & Honeypot Trap with AI"
-  prompt="Create a Next.js Edge/API middleware implementing a Web3 WAF (`proxyShieldGuard`): (1) check an Upstash Redis ban list, (2) trap scanner paths (`/.env`, `/api/debug/mnemonic`, `/.git/config`) as honeypots that ban the verified client IP for 24h and push telemetry to Redis, (3) enforce sliding-window rate limits, and (4) validate payload byte limits before forwarding to an IPFS/RPC proxy route."
+  title="Build a Small Gateway and Honeypot with AI"
+  prompt="Write middleware for my Next.js API called proxyShieldGuard. In this order: refuse banned IP addresses using Redis, treat a short list of trap paths as honeypots that ban for one hour and log an event, apply rate limits, refuse large bodies before reading them, and require a valid session or SIWE signature on routes that cost money. My host is [name it]: explain which header holds the real client address there and why it can't be forged. Write tests, including one that sends a fake X-Forwarded-For header."
   watchFor={[
-    "Do NOT trust unverified `X-Forwarded-For` leftmost values—use `x-real-ip` or platform-verified IP extraction so attackers cannot spoof headers.",
-    "Never rely on CORS headers for authentication; require a verified JWT or SIWE signature on state-changing/cost-incurring routes."
+    "The first X-Forwarded-For value used as the client address.",
+    "CORS or the Origin header used as authentication.",
+    "Tokens, signatures or secrets written to the event log."
   ]}
   deployChecks={[
-    "Test hitting `/.env` with `curl`, then verify the next request to a valid route returns `403` from the Redis ban list.",
-    "Confirm honeypot events appear cleanly in your telemetry list without leaking Redis credentials."
+    "On your own site, request /.env with curl and check that your next normal request gets a 403.",
+    "Send a made-up X-Forwarded-For header and confirm that your real address is still the one recorded.",
+    "Call every route that costs money without logging in, and confirm that each one refuses.",
+    "Scan only systems you own or have written permission to test."
   ]}
 />
 
-<LessonChallenge id="proxyshield-cors-bypass">
-Esha's IPFS upload endpoint checks `Origin: https://chainelect.app` via CORS headers, and has no JWT or SIWE check. Explain in two sentences how Manas can still drain her entire Pinata storage quota from his laptop terminal.
-</LessonChallenge>
-
 <LessonQuiz
-  quizId="track-6/module-2/proxyshield-waf"
-  title="Module 2 Mastery Check: Application-Level Security"
+  quizId="track-6/module-2"
+  title="Module Check: Secrets & Abuse Protection"
   scope="module"
   trackSlug="track-6"
   moduleSlug="module-2"
   lessonSlug="proxyshield-waf"
   questions={[
     {
-      question: "Why does ProxyShield place honeypot routes like `/.env` and `/api/debug/mnemonic` on the API gateway?",
+      question: "An upload route accepts only requests whose CORS settings allow your website. Who can still use it?",
       options: [
-        "To help developers download environment variables faster",
-        "Real frontend users never hit those paths—only automated scanners do, allowing instant IP banning and alerting",
-        "To reduce Ethereum gas costs"
+        "Nobody else",
+        "Anyone with a script, because only browsers follow CORS",
+        "Only people with a wallet"
       ],
       correctIndex: 1,
-      explanation: "Honeypot routes have zero legitimate traffic; any hit immediately identifies a probing scanner or bot.",
-      topic: "Honeypots & WAF"
+      explanation: "CORS protects your users from other websites. Protecting your server needs a check on the server.",
+      topic: "CORS vs Authentication"
     },
     {
-      question: "Why is setting strict CORS headers (`Access-Control-Allow-Origin`) NOT enough to protect a `/api/sponsor-gas` or `/api/pin-ipfs` endpoint?",
+      question: "Why does a honeypot ban last one hour instead of forever?",
       options: [
-        "CORS is only enforced by web browsers; scripts (`curl`, Python, Node) ignore CORS headers completely",
-        "CORS slows down Redis by 10x",
-        "MetaMask disables CORS on Polygon"
+        "Redis can't store longer bans",
+        "Scanners stop after an hour",
+        "Many innocent people can share one IP address"
       ],
-      correctIndex: 0,
-      explanation: "Non-browser HTTP clients do not enforce CORS preflights. Server-side cryptographic auth (JWT/SIWE) and rate limiting are mandatory.",
-      topic: "API Gateway Auth"
+      correctIndex: 2,
+      explanation: "An address can belong to a whole campus, and a trick link can make a visitor touch the trap by accident.",
+      topic: "Honeypots"
     },
     {
-      question: "What security bug happens if your WAF reads `req.headers.get('x-forwarded-for').split(',')[0]` directly?",
+      question: "An exam paper is encrypted with AES-GCM and its key is split 3-of-5. Which event leaks the paper early?",
       options: [
-        "Attackers can forge a different random IP in the `X-Forwarded-For` header on every request to evade rate limits and IP bans",
-        "The server crashes on IPv6 addresses",
-        "IPFS pins fail silently"
+        "Three trustees secretly combine their shares",
+        "Someone downloads the encrypted file from IPFS",
+        "One trustee's laptop is stolen"
       ],
       correctIndex: 0,
-      explanation: "Clients control incoming `X-Forwarded-For` values; only trust headers injected/verified by your edge reverse proxy (`x-real-ip` or `cf-connecting-ip`).",
-      topic: "Header Spoofing Defense"
+      explanation: "The public file is unreadable, and one share reveals nothing. Three shares are the key.",
+      topic: "Distributed Trust"
     },
     {
-      question: "Which two layers combine to prevent both a single-block vault drain AND an automated faucet Sybil drain?",
+      question: "Which IV should you use for AES-GCM?",
       options: [
-        "Solidity epoch withdrawal caps on-chain + Redis identity/IP rate limits off-chain",
-        "`tx.origin == msg.sender` + CORS headers",
-        "Storing API keys in React `useState`"
+        "A secret one that never changes",
+        "Twelve zeros, so decryption is easy",
+        "A new random one for every encryption, stored next to the file"
+      ],
+      correctIndex: 2,
+      explanation: "The IV may be public, but the same key and IV must never be used twice.",
+      topic: "AES-256-GCM"
+    },
+    {
+      question: "Your rate-limited vault works in every test within one day. Which extra test matters most?",
+      options: [
+        "A withdrawal after a long quiet period",
+        "A withdrawal of 0 ETH",
+        "A withdrawal by two owners"
       ],
       correctIndex: 0,
-      explanation: "On-chain circuit breakers cap blast radius in Solidity, while off-chain identity + Redis limits block free-address Sybil bots.",
-      topic: "Defense in Depth"
+      explanation: "If the bucket has no maximum, weeks of unused allowance add up and can leave in one transaction.",
+      topic: "Rate Limiting"
     }
   ]}
 />
