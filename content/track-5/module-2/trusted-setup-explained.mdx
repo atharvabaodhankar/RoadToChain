@@ -1,0 +1,173 @@
+---
+title: "The trusted setup, and what could go wrong"
+description: "Why some proof systems need a one-time ceremony, what toxic waste is, and how many people keep it honest."
+track: 5
+trackName: "Zero Knowledge & Privacy Engineering"
+trackColor: "#ec4899"
+module: 2
+moduleName: "Circom & zkSNARKs"
+lesson: 4
+difficulty: "advanced"
+estimatedMinutes: 10
+tags: ["zk", "groth16", "security"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "The setup checks a credential verifier needs before anyone should rely on it."
+---
+
+# The Trusted Setup, and What Could Go Wrong
+
+In your first proof, two commands asked you to type random text. You probably hit the keyboard a few times and moved on.
+
+That text mattered more than anything else you did. Someone who knows the secret numbers behind it can make a proof for any claim, true or false, and every verifier will say `OK!`.
+
+Let's see why.
+
+---
+
+### 1. The Mould and the Master Key
+
+Imagine a factory that makes a special lock and all its keys. To make them, it needs a mould. Once the lock is installed, the mould has no honest use. But anyone who keeps it can cast a key that opens the lock, forever, and nobody will be able to tell.
+
+Groth16 works like this. To create the proving key and the verifying key, you need some secret random numbers. They are used once. After that they should be destroyed, and they have a fitting name: **toxic waste**.
+
+The one-time process that creates the keys is the **trusted setup**. "Trusted" isn't praise here. It means **you have to trust that somebody really deleted something**.
+
+What can a person do if they kept the toxic waste?
+
+- **They can make valid proofs of false claims.** A CGPA of 5.0 passes as 9.0, and the proof looks perfect.
+- **They can't read anyone's secrets.** Proofs made by honest users still hide their inputs.
+
+So a bad setup breaks soundness, not privacy. That makes it hard to notice: nothing leaks and nothing looks wrong.
+
+---
+
+### 2. How Do You Trust a Stranger to Delete Something?
+
+You can't. You can't even prove that you deleted it yourself. So the clever answer is to make sure no single person ever has all of it.
+
+It's a relay, usually called a **ceremony**:
+
+1. Radhika mixes in her random number and passes the result on.
+2. Manas mixes in his, and passes it on.
+3. Esha does the same.
+
+The final toxic waste is a combination of all three. To rebuild it, an attacker needs **every** piece. If only Esha deletes hers, the other two can be liars working together, and the setup is still safe.
+
+That's the rule to remember: **one honest participant is enough.** This is why big ceremonies invite as many people as possible. [Ethereum's own ceremony](https://blog.ethereum.org/2024/01/23/kzg-wrap), used for a different part of the network, had over 140,000 contributions. You'd have to believe that all of them cheated together.
+
+And a ceremony with one participant, like yours in lesson 3? It is safe only if you trust that person. That's why those keys are for practice.
+
+---
+
+### 3. Two Phases, and the One People Forget
+
+Look at your commands again. There were two rounds of random text:
+
+| | Phase 1 | Phase 2 |
+| :--- | :--- | :--- |
+| Commands | `powersoftau ...` | `groth16 setup`, then `zkey contribute` |
+| Works for | Any circuit up to a size limit | **One exact circuit** |
+| Can you reuse someone else's? | Yes. Large public ceremonies publish their files | No. You need your own |
+| When to repeat it | Never, unless your circuit outgrows the limit | Every time the circuit changes |
+
+Phase 1 is easy to get right: download the file from a well-known public ceremony, and check its hash. The [snarkjs project](https://github.com/iden3/snarkjs) lists them.
+
+Phase 2 is where teams slip. A famous phase 1 doesn't cover it. It needs its own honest participant, for **your** circuit.
+
+---
+
+### 4. The Missing Command
+
+`groth16 setup` already gives you a `.zkey` file. It makes proofs. It verifies them. So what happens if you stop there and skip `zkey contribute`?
+
+<MistakeCallout>
+  **A setup with no secret at all.** Before the first contribution, one of the secret values in the key is just a public default. There is no toxic waste to steal, because anyone can look it up. With that key, a forged proof takes no secret data and almost no calculation. It is built straight from numbers in the public verifying key.
+</MistakeCallout>
+
+This has happened to real apps. In February 2026, researchers at zkSecurity [described two live projects](https://blog.zksecurity.xyz/posts/groth16-setup-exploit/), Veil and Foom, that had left out this exact step. People made withdrawals with proofs of things that never happened. The circuits were fine. One command was missing from the setup.
+
+Newer versions of snarkjs refuse to export such a key and print `SOUNDNESS ERROR`. Older versions say nothing. So check the result yourself: open `verification_key.json` and compare `vk_gamma_2` with `vk_delta_2`. **If they are the same, stop. Anyone can forge proofs.**
+
+You can also check that a finished key really belongs to your circuit and your phase 1 file:
+
+```bash
+npx snarkjs zkey verify multiplier.r1cs pot_final.ptau mult_final.zkey
+```
+
+It should end with `ZKey Ok!` and list every contribution. Count them, and ask who they were.
+
+---
+
+### 5. "Can I Avoid All This?"
+
+Yes, with a different proof system:
+
+- **PLONK** and its relatives use a shared setup for every circuit. You still rely on one ceremony, but changing your circuit doesn't need a new one.
+- **STARKs** need no trusted setup at all.
+
+The catch is cost. Their proofs are usually larger, and more expensive to check on Ethereum. Groth16 stays popular because its proofs are so small. Nothing is free here: you choose between a cheaper proof and a simpler trust story.
+
+<AIAgentPlaybook
+  title="Check Your Setup Script with AI"
+  prompt="Review this Groth16 setup script and its output files list: [paste them]. Answer each question with the exact line that proves it: where does the phase 1 ptau file come from, and is its hash checked? Is there at least one zkey contribute step after groth16 setup? Is the key that gets deployed the final one, or the first one? Are any random values written in the script, in logs or in git? Which steps run again when the circuit changes? Do not say the setup is secure. List what a reviewer still has to check by hand."
+  watchFor={[
+    "AI often writes the random text into the script with the -e option. That is fine for a demo, but in a real setup it publishes the toxic waste.",
+    "Check the file name used in the export step. Exporting from the first zkey instead of the final one undoes the whole ceremony."
+  ]}
+  deployChecks={[
+    "Compare vk_gamma_2 and vk_delta_2 in the verifying key. They must be different.",
+    "Run zkey verify with the exact circuit and ptau files you used.",
+    "Before mainnet, collect phase 2 contributions from several people who do not work for the same team, and publish the record."
+  ]}
+/>
+
+<LessonChallenge id="trusted-setup-one-honest">
+Your team of five runs a phase 2 ceremony. Later you learn that four of them kept their random numbers. Is the setup still safe? Now you fix a small bug in the circuit the night before launch. Which parts can you keep, and which must you do again?
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-5/module-2/trusted-setup-explained"
+  title="Chapter Check: The Trusted Setup"
+  scope="chapter"
+  trackSlug="track-5"
+  moduleSlug="module-2"
+  lessonSlug="trusted-setup-explained"
+  questions={[
+    {
+      question: "Someone kept the toxic waste from your Groth16 setup. What can they do?",
+      options: [
+        "Read every user's private inputs",
+        "Make valid proofs of false claims",
+        "Steal your deployer's private key"
+      ],
+      correctIndex: 1,
+      explanation: "A bad setup breaks soundness. Users' inputs stay hidden, but the proofs no longer mean anything.",
+      topic: "Trusted Setup"
+    },
+    {
+      question: "Ten people join a ceremony, and nine of them secretly keep their random numbers. Is it safe?",
+      options: [
+        "Yes, if the tenth person really deleted theirs",
+        "No, because most of them cheated",
+        "Only if the circuit is small"
+      ],
+      correctIndex: 0,
+      explanation: "All the pieces are needed to rebuild the toxic waste. One honest participant is enough.",
+      topic: "Trusted Setup"
+    },
+    {
+      question: "An AI-written script downloads a famous phase 1 file, runs groth16 setup, and deploys the result. What is wrong?",
+      options: [
+        "Nothing, because the phase 1 ceremony was honest",
+        "It should have used SHA-256",
+        "There is no phase 2 contribution, so anyone can forge proofs"
+      ],
+      correctIndex: 2,
+      explanation: "Phase 1 covers every circuit, but Groth16 also needs at least one honest contribution for your exact circuit.",
+      topic: "Prompting & Setup Review"
+    }
+  ]}
+/>
