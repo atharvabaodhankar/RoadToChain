@@ -1,0 +1,181 @@
+---
+title: "When to use ZK, and when not to"
+description: "Private data plus a public rule is a good fit. Most other problems have a simpler answer."
+track: 5
+trackName: "Zero Knowledge & Privacy Engineering"
+trackColor: "#ec4899"
+module: 3
+moduleName: "Selective Disclosure Systems"
+lesson: 3
+difficulty: "expert"
+estimatedMinutes: 10
+tags: ["zk", "architecture", "mistake"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "The decision behind the project: why a credential check is a good use of ZK."
+---
+
+# When to Use ZK, and When Not To
+
+You can now read a circuit, check a setup and review a verifier contract. So here comes the dangerous part: for the next few weeks, every problem is going to look like a ZK problem.
+
+Most of them aren't. Meet three people who all say the same sentence: "I think we need zero-knowledge proofs."
+
+---
+
+### 1. Three Requests
+
+**Esha** runs a scholarship. Students must show that their family income is under a limit. The check happens on a public blockchain, and nobody wants their income there.
+
+**Manas** has an online shop for adults. Customers gave him their date of birth when they signed up. He wants a ZK proof that they are over 18.
+
+**Tejas** wants to send Radhika a contract that only she can read.
+
+Who needs ZK? Only Esha.
+
+Manas already **has** the data. A proof would hide from him something that is sitting in his own database. He needs one line of code that compares two dates. And Tejas doesn't want to prove anything. He wants to hide a document from everyone except one person, and that is encryption.
+
+---
+
+### 2. The Test
+
+ZK fits when all three of these are true:
+
+1. **There is private data** that the checker must not see.
+2. **There is an exact rule** to check, one you can write as equations. "Income under this limit" works. "Is a trustworthy person" doesn't.
+3. **The checker can't simply trust someone's word.** If both sides are happy with a yes or no from the university's website, ask the website.
+
+Then comes a fourth question, and it ends many ZK projects: **who vouches for the private data?** Esha's scholarship only works if someone trusted, such as the tax office, has signed or published something about each income. Without that, students will prove things about numbers they made up.
+
+---
+
+### 3. Reach for the Simple Tool First
+
+| What you need | Use this first |
+| :--- | :--- |
+| Only Radhika may read it | Encryption |
+| Show that a file wasn't changed | A hash |
+| Show that Sakshi approved it | A signature |
+| Show that an item is in a public list | A Merkle proof |
+| The checker already has the data | A normal `if` in your backend |
+| Both sides trust one server | An API, perhaps with a signed answer |
+| Prove a fact about hidden data to people who don't trust you | **ZK** |
+
+Every row above the last is faster to build, cheaper to run and easier to check. Picking one of them isn't giving up. It's good engineering.
+
+"But don't ZK rollups use ZK for something else?" Yes, well spotted. Many of them don't use it for privacy at all. They use it because checking one proof is much cheaper than repeating thousands of transactions. That's a real and important use, but it belongs to the people who build the network. You get the benefit just by deploying there.
+
+---
+
+### 4. What ZK Really Costs
+
+You've met most of these in this track. Here's the full bill:
+
+- **Bugs you can't see.** A missing constraint causes no error and no failing test. A serious project needs a specialist audit.
+- **Slow changes.** With Groth16, every circuit fix means a new phase 2 ceremony, new keys and a new verifier contract.
+- **Work for your users.** Their phone makes the proof, and some phones will struggle.
+- **Harder support.** "It says assertion failed" is all your user can tell you, and you can't ask to see their data.
+- **Gas.** Checking one Groth16 proof costs more than 200,000 gas, many times more than sending ETH.
+
+<MistakeCallout>
+  **Hiding the data in one place and leaking it in another.** A team hides the user's age in a perfect circuit. Then the page sends the date of birth to an analytics service, or the contract emits it in an event "for debugging". ZK protects one path. Check all the others before you pay for it.
+</MistakeCallout>
+
+<RealityCheck>
+  ZK doesn't make your app anonymous. The sender's wallet is public. So is the time of the transaction, and so is every public value. If only three people could have passed your rule, "someone qualified" already says a lot.
+</RealityCheck>
+
+---
+
+### 5. Was ZKredential a Good Fit?
+
+Run the test on it. Private data? The marks. An exact rule? At least 7.50. A checker that can't take your word for it? A public contract. Someone who vouches? The university. Four yeses.
+
+Now change one detail. The employer checks ten graduates a year and is happy to phone the university. The maths is the same, but the answer is different: a signed PDF and a phone call win.
+
+**The technology didn't change. The situation did.** So start every ZK decision with the situation.
+
+<AIAgentPlaybook
+  title="Ask AI to Argue Against ZK"
+  prompt="I am thinking about using zero-knowledge proofs for this feature: [describe the feature, who has the data, and who checks it]. Argue against it first. For each of these, explain in two sentences whether it would be enough: a normal backend check, encryption, a hash, a signature, a Merkle proof. Then answer four questions: what is private, what is the exact rule, why can the checker not trust someone else, and who vouches for the data. Recommend ZK only if all four have a clear answer. Finish with the simplest design that works."
+  watchFor={[
+    "AI likes to agree with you. If it praises the idea without testing the simpler options, ask again.",
+    "Check the answer about who vouches. The user is never a valid answer."
+  ]}
+  deployChecks={[
+    "Write one sentence that says what would go wrong with the simpler option. If you cannot, use the simpler option.",
+    "Before building, plan for the audit, the setup ceremony and the support work, not only for the code."
+  ]}
+/>
+
+<LessonChallenge id="when-to-use-zk-decide">
+Choose the best tool for each, and give one reason. (1) A club shows that its published list of rules hasn't been edited since January. (2) A voter shows they are on the members list, without showing which member they are. (3) A bank tells a landlord that a tenant's salary is high enough, and the landlord trusts the bank.
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-5/module-3"
+  title="Module Mastery Check: Selective Disclosure Systems"
+  scope="module"
+  trackSlug="track-5"
+  moduleSlug="module-3"
+  lessonSlug="when-to-use-zk"
+  questions={[
+    {
+      question: "An app already stores each user's date of birth. An AI tool suggests a ZK proof that the user is over 18. What is the best answer?",
+      options: [
+        "Build it, because ZK is always more private",
+        "Compare the dates in the backend, because the app already has the data",
+        "Put the date of birth on-chain"
+      ],
+      correctIndex: 1,
+      explanation: "ZK hides data from the checker. Here the checker already has it, so a proof adds cost and hides nothing.",
+      topic: "When to Use ZK"
+    },
+    {
+      question: "Which problem is the best fit for ZK?",
+      options: [
+        "Show a public contract that your income is under a limit, using a record signed by the tax office, without showing the income",
+        "Send a secret file to one friend",
+        "Show that a document was not changed"
+      ],
+      correctIndex: 0,
+      explanation: "It has private data, an exact rule, a checker that can't take your word for it, and someone who vouches for the data.",
+      topic: "When to Use ZK"
+    },
+    {
+      question: "The same certHash appears every time Esha uses her certificate. What does that mean for her?",
+      options: [
+        "Her CGPA can be calculated from it",
+        "Nothing, because it is salted",
+        "People can see that the same certificate was used in different places"
+      ],
+      correctIndex: 2,
+      explanation: "The salt stops guessing, but a value that repeats can still be linked. A Merkle tree can hide which hash is hers.",
+      topic: "Selective Disclosure Architecture"
+    },
+    {
+      question: "What must the contract check, besides the proof itself, to stop a copied proof?",
+      options: [
+        "That the recipient in the public values is msg.sender",
+        "That the proof is long enough",
+        "That the gas price is high"
+      ],
+      correctIndex: 0,
+      explanation: "A copied proof is still valid. Comparing its recipient with the sender is what stops the copier.",
+      topic: "Copied Proof Defense"
+    },
+    {
+      question: "Where is a soulbound badge's transfer really stopped?",
+      options: [
+        "In the Locked event",
+        "In the marketplace",
+        "In the contract code that every transfer passes through"
+      ],
+      correctIndex: 2,
+      explanation: "The event and locked() only inform apps. The contract has to refuse the transfer, in _update with OpenZeppelin 5.",
+      topic: "ERC-5192 Implementation"
+    }
+  ]}
+/>
