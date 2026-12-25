@@ -5,7 +5,7 @@ track: 6
 trackName: "Security & Production Engineering"
 trackColor: "#f97316"
 module: 1
-moduleName: "Cryptographic Security Patterns"
+moduleName: "Signature Security"
 lesson: 3
 difficulty: "advanced"
 estimatedMinutes: 14
@@ -14,126 +14,190 @@ hasDiagram: false
 hasMistake: true
 hasProject: false
 realProjectSource: "Production auditing & Permit2 signature verification"
-heroProjectContribution: "Eliminates zero-address auth bypasses and ECDSA s-malleability signature replays."
+heroProjectContribution: "Closes the zero-address bypass and stops altered copies of a signature from being accepted."
 ---
 
 # ecrecover Pitfalls & Signature Malleability
 
-When Radhika sent me a Solidity snippet an AI agent had written for a gasless allowlist, it looked textbook-clean: one `ecrecover(digest, v, r, s)` call and a `require(recovered == expectedSigner)`. No compiler warnings, and all basic tests passed.
+When Radhika sent me a Solidity snippet an AI agent had written for a gasless allowlist, it looked like it came from a textbook: one `ecrecover(digest, v, r, s)` call and one `require(recovered == expectedSigner)`. No compiler warnings, and all the basic tests passed.
 
-Yet raw <GlossaryTerm term="ecrecover">ecrecover</GlossaryTerm> hides two classic exploits that have drained real DeFi protocols—and both disappear the moment you use OpenZeppelin's `ECDSA.recover` plus nonce-based tracking.
+It had two traps in it. Neither one shows up when you test with a good signature, because both are about what happens with a **bad** one.
+
+<GlossaryTerm term="ecrecover">ecrecover</GlossaryTerm> is the function built into Ethereum that takes a hash and a signature and tells you which address signed. OpenZeppelin's `ECDSA.recover`, which you have used for two lessons, is a careful wrapper around it. So what is the wrapper protecting you from?
 
 ---
 
-### 1. The `address(0)` Silent Failure
+### 1. It Fails Quietly
 
-If you pass malformed `(v, r, s)` bytes into Ethereum's `0x01` `ecrecover` precompile, it **does not revert**. It silently returns `address(0)`.
+Give `ecrecover` garbage and you might expect an error. You don't get one. It returns `address(0)`, the empty address, and your code carries on.
+
+Is that a problem? Only if you ever compare the result with an empty address:
 
 ```solidity
-// VULNERABLE: if expectedSigner is uninitialized (0x0) or a revoked slot reset to 0x0!
+// DANGEROUS when signers[teamId] is empty
 address recovered = ecrecover(digest, v, r, s);
-require(recovered == expectedSigner, "Invalid sig");
+require(recovered == signers[teamId], "Invalid signature");
 ```
 
-If an admin removes a signer with `delete signers[oldSigner]` (setting `expectedSigner = address(0)`) or passes an uninitialized storage slot, **any garbage 65-byte signature returns `address(0)` and passes `recovered == address(0)`!**
+Remember what a Solidity mapping gives you for a key nobody has set: zero. So for a team that doesn't exist, or one whose signer was removed with `delete signers[teamId]`, this line asks "is zero equal to zero?" Yes. Anyone sending junk bytes is now an approved signer.
 
 ---
 
-### 2. Signature Malleability (`s` vs `secp256k1n - s`)
+### 2. Every Signature Has a Twin
 
-Elliptic curve points on `secp256k1` are symmetric across the x-axis. That means for **every** valid signature `(v, r, s)` signed by Atharva, an attacker who does **not** know Atharva's private key can trivially compute a second valid signature:
+This one is stranger. Take any valid signature `(r, s, v)`. Without the private key, anybody can calculate a **second** signature for the same message, and `ecrecover` accepts both:
 
 ```text
-s' = SECP256K1_N - s
-v' = (v == 27) ? 28 : 27
+s2 = N - s        (N is a fixed, public number that belongs to the curve)
+v2 = 28 if v was 27, otherwise 27
 ```
 
-Both `(v, r, s)` and `(v', r, s')` recover Atharva's exact address from `ecrecover`!
+Why does this work? The curve behind Ethereum's signatures is a mirror image of itself, top and bottom. Every point has a partner on the other side. Changing `s` to `N - s` uses the partner, and flipping `v` tells `ecrecover` which side to look at. Out comes the same address.
+
+This is called **malleability**: the signature can be bent into a new shape and still be valid. Nobody can approve a **new message** this way. It is still your message and your approval. So who gets hurt?
 
 <MistakeCallout>
-  **Why `usedSignatures[sig] = true` Fails:** If your contract tracks `mapping(bytes => bool) public usedSignatures;` instead of `nonces[signer]++` (or `usedDigests[digest]`), an attacker takes Esha's submitted signature from the mempool, flips `s` to `N - s`, and replays the transaction with a "brand-new" signature byte array!
+  **Anyone who uses the signature as a ticket number.** A contract with `mapping(bytes => bool) usedSignatures` marks the 65 bytes as used and feels safe. The attacker flips `s`, gets 65 different bytes, and the mapping says "never seen this one". Same approval, paid twice. Track the **nonce** or the **digest** (the hash that was signed) instead, because those don't change when the signature is bent.
 </MistakeCallout>
 
 ---
 
-### 3. The Production Fix: `ECDSA.recover` + `Permit2`
+### 3. What OpenZeppelin Does About It
 
-Always replace raw `ecrecover` with OpenZeppelin's `ECDSA.recover`:
-- Explicitly reverts if `recovered == address(0)`.
-- Enforces low-`s` canonicalization (`uint256(s) <= 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0`, half of `secp256k1n`) and `v in {27, 28}`—killing malleability at the cryptographic layer.
-- Supports EIP-2098 compact 64-byte signatures safely.
+`ECDSA.recover(digest, signature)` does three things that raw `ecrecover` doesn't:
+
+1. **It reverts** when recovery fails, so you never receive a quiet `address(0)`.
+2. **It accepts only one twin.** `s` must be in the lower half of its range. Normal wallets already produce that one, so real users never notice.
+3. **It checks the length.** This version takes exactly 65 bytes. A shorter 64-byte format exists too, and has its own version of the function.
+
+What does it **not** do? It doesn't know who is *supposed* to sign. If the signature is well formed but made by a stranger, or made for a different message, `recover` happily returns some address. The comparison is still yours to write. And it remembers nothing, so stopping replays is yours too.
 
 ```solidity
-// Safe pattern using OpenZeppelin ECDSA
-address signer = ECDSA.recover(digest, signature);
-require(signer != address(0) && signer == expectedSigner, "Invalid signer");
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+
+contract Allowlist is EIP712 {
+    bytes32 private constant JOIN_TYPEHASH = keccak256("Join(address user,uint256 deadline)");
+
+    address public immutable signer;
+    mapping(bytes32 => bool) public usedDigests;
+    mapping(address => bool) public joined;
+
+    constructor(address _signer) EIP712("Allowlist", "1") {
+        require(_signer != address(0), "Zero signer");
+        signer = _signer;
+    }
+
+    function join(uint256 deadline, bytes calldata signature) external {
+        require(block.timestamp <= deadline, "Expired");
+
+        bytes32 digest = _hashTypedDataV4(
+            keccak256(abi.encode(JOIN_TYPEHASH, msg.sender, deadline))
+        );
+        require(!usedDigests[digest], "Already used");
+        require(ECDSA.recover(digest, signature) == signer, "Wrong signer");
+
+        usedDigests[digest] = true;
+        joined[msg.sender] = true;
+    }
+}
 ```
 
-#### How Uniswap's Permit2 Improves Approval UX
+Here the contract remembers the digest instead of counting a nonce. Which one should you pick? A nonce forces signatures to be used in order. Used digests can arrive in any order.
 
-Traditional ERC-20 `approve()` forces users into two separate transactions (`approve`, wait, then `swap`). **Permit2** lets users sign a single off-chain EIP-712 permit (verified via safe non-malleable signature recovery + bitmap nonces + expiration), and the router submits both the permit and swap in **one atomic transaction**—even for older ERC-20 tokens like USDT that never implemented EIP-2612 `permit()`.
+---
+
+### 4. Some Accounts Have No Key to Recover
+
+`ecrecover` can only find accounts controlled by a private key. A [smart account](/learn/track-4/module-3/smart-accounts-explained) is a contract, so it can't produce that kind of signature. Instead it has a function, `isValidSignature`, that answers "do you accept this?" That standard is **ERC-1271**.
+
+OpenZeppelin's `SignatureChecker.isValidSignatureNow(account, digest, signature)` handles both. If the address has no code, it uses ECDSA. If it has code, it asks the contract. Since 2025 an ordinary wallet can also attach code to itself (a change called EIP-7702), and then that code is asked too.
+
+---
+
+### 5. Why Your Users Care: Permit2
+
+Swapping a token normally takes two transactions: `approve`, wait, then swap. With **Permit2**, a contract from Uniswap, you approve Permit2 once per token. After that, each app only asks for an EIP-712 signature: this amount, for this app, until this time. The signature and the swap travel in one transaction, even for old tokens that never supported signed approvals.
+
+It's great for users. It's also a favourite of phishing sites, because one signature can now move tokens. Everything you learned in this module stands between those two outcomes.
 
 <RealityCheck>
-  Even with OpenZeppelin `ECDSA.recover`, **always track `nonces[signer]++` or `usedDigests[digest]`**—never `usedSignatures[sigBytes]`. If you support ERC-1271 smart contract wallets (like Safe or ERC-4337 Smart Accounts in Track 4), `SignatureChecker.isValidSignatureNow` handles both EOAs and smart accounts cleanly.
+  If you see raw `ecrecover` in AI-written code, ask why the library wasn't used. "It saves a little gas" is not a good enough answer.
 </RealityCheck>
+
+<LessonChallenge id="ecrecover-malleability">
+A teammate says: "We use `ECDSA.recover` now, and it refuses the flipped twin. So I'll go back to `usedSignatures[signature]`, it's simpler." Today that blocks the trick from this lesson. Why is it still a weak foundation, and what would you track instead? (Hint: what if the admin signs the same message a second time, or the contract later accepts smart accounts?)
+</LessonChallenge>
 
 <AIAgentPlaybook
   title="Replace Raw ecrecover with Hardened Signature Verification"
-  prompt="Scan this Solidity codebase for every raw `ecrecover(` call and any `usedSignatures` mapping. Replace raw `ecrecover` with OpenZeppelin `ECDSA.recover` (or `SignatureChecker.isValidSignatureNow` for smart-account compatibility), replace signature-byte deduplication with `nonces[signer]++` or `usedDigests[digest]`, and write a Foundry test proving a malleated `(v', r, N - s)` signature reverts."
+  prompt="Search this Solidity code for every raw ecrecover call and every mapping keyed by signature bytes. For each one, describe what happens with junk bytes, with an unset signer, and with the flipped (N - s) twin. Then replace raw ecrecover with OpenZeppelin ECDSA.recover, or SignatureChecker.isValidSignatureNow if contract wallets must be able to sign. Replace signature-byte tracking with nonces or used digests. Write Foundry tests for each of the three bad inputs."
   watchFor={[
-    "Ensure `usedSignatures[bytes]` is completely eliminated—deduplicate by `digest` or `nonce`, never raw signature bytes.",
-    "Check that smart-account users (Privy/Safe/ERC-4337) are supported via `SignatureChecker` if needed."
+    "A missing comparison. ECDSA.recover returning an address does not mean it is the right address.",
+    "tryRecover used without checking its error value, which brings back the quiet address(0).",
+    "A signer mapping read for a key that may not exist."
   ]}
   deployChecks={[
-    "Run a Foundry test passing zeroed bytes (`new bytes(65)`) and verify it reverts instead of returning `address(0)`.",
-    "Run a Foundry test flipping `s` to `secp256k1n - s` and verify `ECDSA.recover` reverts."
+    "Test 65 zero bytes and confirm that the call reverts.",
+    "Flip s and v of a valid signature in a test and confirm that the twin is rejected.",
+    "Remove a signer, then try junk bytes against the removed entry."
   ]}
 />
 
-<LessonChallenge id="ecrecover-malleability">
-Why does OpenZeppelin `ECDSA.recover` enforce `uint256(s) <= 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0`?
-</LessonChallenge>
-
 <LessonQuiz
-  quizId="track-6/module-1/ecrecover-malleability"
-  title="Chapter Check: ecrecover & Malleability"
-  scope="chapter"
+  quizId="track-6/module-1"
+  title="Module Check: Signature Security"
+  scope="module"
   trackSlug="track-6"
   moduleSlug="module-1"
   lessonSlug="ecrecover-malleability"
   questions={[
     {
-      question: "What does Ethereum's raw `ecrecover(digest, v, r, s)` do when given malformed signature bytes?",
+      question: "What does raw ecrecover do when the signature is garbage?",
       options: [
-        "It reverts the entire transaction automatically",
-        "It silently returns `address(0)`, which can bypass `require(recovered == signer)` if `signer` is uninitialized or zeroed",
-        "It returns `msg.sender`"
+        "It reverts the transaction",
+        "It returns msg.sender",
+        "It returns address(0) and the code keeps running"
       ],
-      correctIndex: 1,
-      explanation: "Raw `ecrecover` never reverts on invalid `(v, r, s)`; it returns `address(0)`. OpenZeppelin `ECDSA.recover` explicitly checks and reverts.",
-      topic: "ecrecover Zero-Address Pitfall"
+      correctIndex: 2,
+      explanation: "That quiet zero is dangerous when the expected signer is also zero, for example an unset mapping entry.",
+      topic: "ecrecover Zero Address"
     },
     {
-      question: "How can an attacker create a second valid signature from Tejas's `(v, r, s)` without knowing his private key?",
+      question: "An attacker flips s in a valid signature made by Tejas. What have they gained?",
       options: [
-        "By brute-forcing Keccak-256",
-        "By flipping `s` to `secp256k1n - s` and inverting `v` (27 <-> 28)",
-        "By changing `chainId` to 0"
+        "Different bytes that approve the same message, which fools a contract that tracks signature bytes",
+        "The private key that Tejas uses",
+        "The power to sign a new message as Tejas"
       ],
-      correctIndex: 1,
-      explanation: "ECDSA signatures on `secp256k1` have two symmetric `s` values (`s` and `N - s`). Restricting `s` to the lower half (`<= N/2`) eliminates malleability.",
+      correctIndex: 0,
+      explanation: "The message and the signer stay the same. Only the bytes change. Track the nonce or the digest and the trick is worthless.",
       topic: "Signature Malleability"
     },
     {
-      question: "If your app needs to accept signatures from both MetaMask EOAs and ERC-4337 Smart Accounts, which OpenZeppelin utility should you use?",
+      question: "Which set of guards covers all four kinds of replay?",
       options: [
-        "Raw `ecrecover`",
-        "`SignatureChecker.isValidSignatureNow` (which falls back to EIP-1271 `isValidSignature`)",
-        "`tx.origin == signer`"
+        "ECDSA.recover on its own",
+        "An EIP-712 domain with the chain ID and contract address, plus a nonce and a deadline inside the signed struct",
+        "A deadline passed as an argument and checked with require"
       ],
       correctIndex: 1,
-      explanation: "Smart Accounts have no private key of their own and verify signatures via EIP-1271 (`isValidSignature`), which `SignatureChecker` supports automatically.",
-      topic: "Smart Account Signatures"
+      explanation: "The domain covers other chains and other contracts. The nonce and deadline cover repeats and old signatures, but only if they are part of what was signed.",
+      topic: "Signature Security"
+    },
+    {
+      question: "Your app must accept signatures from normal wallets and from contract wallets. What should you use?",
+      options: [
+        "ecrecover with a longer signature",
+        "SignatureChecker.isValidSignatureNow",
+        "A check that tx.origin is the signer"
+      ],
+      correctIndex: 1,
+      explanation: "It uses ECDSA for addresses without code and asks the contract through ERC-1271 when there is code.",
+      topic: "Contract Wallet Signatures"
     }
   ]}
 />

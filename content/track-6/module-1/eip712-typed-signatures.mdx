@@ -1,11 +1,11 @@
 ---
 title: "EIP-712 typed structured data & domain separators"
-description: "Why eth_sign is dangerous and how EIP-712 prevents cross-chain signature replay and blind signing."
+description: "Why eth_sign is dangerous and how EIP-712 prevents cross-chain signature replay."
 track: 6
 trackName: "Security & Production Engineering"
 trackColor: "#f97316"
 module: 1
-moduleName: "Cryptographic Security Patterns"
+moduleName: "Signature Security"
 lesson: 2
 difficulty: "intermediate"
 estimatedMinutes: 14
@@ -14,39 +14,48 @@ hasDiagram: true
 hasMistake: true
 hasProject: false
 realProjectSource: "ZeroLeak & Socio3 V2 — human-readable typed authorization"
-heroProjectContribution: "Eliminates blind-signing phishing and enforces chain/contract domain separation."
+heroProjectContribution: "Replaces unreadable signature requests with named fields, and ties each signature to one chain and one contract."
 ---
 
 # EIP-712 Typed Structured Data & Domain Separators
 
-When I first built off-chain approvals, MetaMask popped up an ugly hex blob via `eth_sign`: `0x9c8f4a...71b2`. Tejas clicked "Sign" without reading a single byte—because humans *can't* read a Keccak-256 hash.
+When I first built off-chain approvals, MetaMask popped up an ugly blob through a method called `eth_sign`: `0x9c8f4a...71b2`. Tejas clicked "Sign" without reading a single byte. And what was there to read? Nobody can look at a hash and tell what it says.
 
-That is a blind-signing catastrophe. A malicious site using raw `eth_sign` can ask Esha to sign a 32-byte hash that is actually an Ethereum transaction or a token transfer authorization, and her wallet won't warn her what she is approving. <GlossaryTerm term="eip-712">EIP-712</GlossaryTerm> fixes both UX and security by binding every signature to:
+Signing something you can't read is called **blind signing**, and `eth_sign` was its worst form. It would sign any 32 bytes a website handed over, and those 32 bytes could be the hash of a real transaction that empties your wallet. Wallets first hid it behind warnings, and MetaMask later removed it.
 
-- A human-readable **Typed Struct** (`ReleasePaper`, `Permit`, `Vote`) displayed cleanly inside MetaMask/Privy.
-- A **Domain Separator** (`name`, `version`, `chainId`, `verifyingContract`) that locks the signature to one app, one contract, and one chain.
+So what should a signature request look like? Like a form: named fields, real values, and a heading that says which app it belongs to. That form is <GlossaryTerm term="eip-712">EIP-712</GlossaryTerm>.
 
 ---
 
-## 1. Interactive EIP-712 Domain & Digest Inspector
+### 1. Two Parts: the Letterhead and the Letter
 
-Modify the `chainId`, `verifyingContract`, or `nonce` below to see how the `domainSeparator` and final EIP-712 digest (`0x1901 || domainSeparator || structHash`) change immediately.
+Think of an official letter. The **letterhead** tells you who it is from and which office it is for. The **letter** holds the actual request. EIP-712 signs both.
+
+- **The domain (letterhead):** the app's `name`, its `version`, the `chainId`, and the `verifyingContract` address. Its hash is called the **domain separator**, because it keeps one app's signatures separate from another's.
+- **The typed struct (letter):** your own fields, each with a name and a type. For ZeroLeak: which exam, which trustee, which nonce, which deadline.
+
+Look at the domain again. Chain ID and contract address: two of the four replay guards from the last lesson, built in. The other two, **nonce and deadline, are still your job.** They go in the letter.
+
+Change the fields below and watch the hashes move.
 
 <EIP712Inspector />
 
+This is a simplified model, so its hashes won't match a real wallet's. The behaviour is real, though: change one field of the domain and you get a different final hash, so the old signature no longer fits.
+
 ---
 
-## 2. How EIP-712 Builds the Digest in Solidity
+### 2. The Contract Side
 
-Never construct EIP-712 hashes by hand with fragile byte-packing when OpenZeppelin's `EIP712` base contract handles dynamic `chainId` caching and hardfork protection automatically:
+The final hash is built in three steps: hash the domain, hash the struct, then hash both together behind the two bytes `0x19 0x01`. Those two bytes say "this is EIP-712 data", so it can't be confused with a transaction or a plain message.
+
+You don't do this by hand. OpenZeppelin's `EIP712` contract does:
 
 ```solidity
-// contracts/ZeroLeakAuthorization.sol
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity ^0.8.24;
 
-import "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
-import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 contract ZeroLeakAuthorization is EIP712 {
     bytes32 public constant RELEASE_TYPEHASH = keccak256(
@@ -54,38 +63,56 @@ contract ZeroLeakAuthorization is EIP712 {
     );
 
     mapping(address => uint256) public nonces;
+    mapping(uint256 => mapping(address => bool)) public approved;
 
     constructor() EIP712("ZeroLeak", "1") {}
 
-    function verifyRelease(
+    function approveRelease(
         uint256 examId,
         address trustee,
         uint256 deadline,
         bytes calldata signature
-    ) public view returns (address signer) {
+    ) external {
         require(block.timestamp <= deadline, "Expired");
 
+        uint256 nonce = nonces[trustee];
         bytes32 structHash = keccak256(
-            abi.encode(RELEASE_TYPEHASH, examId, trustee, nonces[trustee], deadline)
+            abi.encode(RELEASE_TYPEHASH, examId, trustee, nonce, deadline)
         );
-
-        // Computes keccak256("\x19\x01" || _domainSeparatorV4() || structHash)
         bytes32 digest = _hashTypedDataV4(structHash);
-        signer = ECDSA.recover(digest, signature);
-        require(signer == trustee, "Unauthorized trustee");
+        require(ECDSA.recover(digest, signature) == trustee, "Not signed by trustee");
+
+        nonces[trustee] = nonce + 1;
+        approved[examId][trustee] = true;
     }
 }
 ```
 
-And on the frontend, `viem` / `wagmi` signs that exact typed struct with `signTypedData`:
+- `EIP712("ZeroLeak", "1")` sets the name and version in the letterhead. The chain ID and contract address are filled in for you.
+- `RELEASE_TYPEHASH` is the hash of the form's **layout**: its name, then each field's type and name, in order.
+- `structHash` hashes the layout together with this request's values.
+- `_hashTypedDataV4` adds the domain and the two special bytes.
+
+Notice who calls `approveRelease`: anyone. The trustee signs for free, and a backend can send the transaction. The signature proves who agreed, not who paid. (A real version would also check that `trustee` is on the list for that exam. I left it out to keep the signature part visible.)
+
+<MistakeCallout>
+  **Saving the domain separator forever.** It's tempting to calculate it once in the constructor and keep it. But a chain can split in two, and one side takes a new chain ID. A value that never changes would accept the same signature on both sides. OpenZeppelin does save it, but works it out again if `block.chainid` changes.
+</MistakeCallout>
+
+One detail for later: if your struct has a `string` or `bytes` field, put its `keccak256` hash into `abi.encode`, not the text itself.
+
+---
+
+### 3. The Wallet Side
 
 ```typescript
-// lib/signRelease.ts
+// The trustee signs in the browser. No gas is spent.
 const signature = await walletClient.signTypedData({
+  account: trustee,
   domain: {
     name: "ZeroLeak",
     version: "1",
-    chainId: 80002, // Polygon Amoy
+    chainId: 80002, // Polygon Amoy testnet
     verifyingContract: contractAddress,
   },
   types: {
@@ -101,30 +128,57 @@ const signature = await walletClient.signTypedData({
 });
 ```
 
-<MistakeCallout>
-  **The Hardcoded `DOMAIN_SEPARATOR` Fork Trap:** If you compute `DOMAIN_SEPARATOR` once inside `constructor()` and never recompute it when `block.chainid` changes, a chain hardfork splits the network and signatures from Chain A become replayable on Chain B! OpenZeppelin's `EIP712` caches `block.chainid` and dynamically recomputes `_domainSeparatorV4()` if the chain ID ever changes.
-</MistakeCallout>
+Now the wallet shows "ZeroLeak", "examId: 42" and the deadline, instead of a blob. Compare `types` with the string in `RELEASE_TYPEHASH`. They describe the same form twice, once in each language, and they must agree completely.
 
 <RealityCheck>
-  **Watch your `RELEASE_TYPEHASH` string spacing!** EIP-712 hashes the exact string `"KeyShareRelease(uint256 examId,address trustee)"`—no space after commas, exact Solidity types (`uint256`, never `uint`). One stray space or `uint` vs `uint256` mismatch produces a completely different `typeHash`, and `ECDSA.recover` will return a random garbage address!
+  Readable is not the same as safe. A phishing site can show you a perfectly clear EIP-712 form that gives it permission to spend your tokens. The form only helps a person who reads it. Teach your users to check three things: the app name, the contract, and who receives what.
 </RealityCheck>
+
+---
+
+### 4. Spot the Mistakes in the AI's Version
+
+Manas got this from an AI tool. It compiles. At first every signature fails, and once that is fixed, something worse is waiting. Find both problems.
+
+```solidity
+bytes32 constant RELEASE_TYPEHASH = keccak256(
+    "KeyShareRelease(uint examId, address trustee, uint nonce, uint deadline)"
+);
+
+function approveRelease(uint256 examId, address trustee, uint256 deadline, bytes calldata sig)
+    external
+{
+    require(block.timestamp <= deadline, "Expired");
+    bytes32 structHash = keccak256(
+        abi.encode(RELEASE_TYPEHASH, examId, trustee, nonces[trustee], deadline)
+    );
+    require(ECDSA.recover(_hashTypedDataV4(structHash), sig) == trustee, "Bad signature");
+    approved[examId][trustee] = true;
+}
+```
+
+**Mistake 1: the layout string.** It says `uint` where the standard needs `uint256`, and it has spaces after the commas. Wallets build the string without them. One different character gives a different hash, and `recover` returns an address you have never seen. No error tells you why, so when "the signature is wrong", check this string first.
+
+**Mistake 2: the nonce never moves.** It is in the hash, so it looks protected. But nothing adds 1 to it, so the same signature works until the deadline. Here it only repeats an approval. In a function that pays money, it is the drained faucet again.
+
+<LessonChallenge id="eip712-typehash-mismatch">
+A teammate renames `examId` to `paperId` in the Solidity typehash string, but doesn't touch the frontend. The types and the order are the same. Does verification still work? Explain it using what the typehash is a hash of.
+</LessonChallenge>
 
 <AIAgentPlaybook
   title="Implement EIP-712 Typed Signing End-to-End with AI"
-  prompt="Add OpenZeppelin `EIP712` typed signature verification to this Solidity contract and generate the matching TypeScript `signTypedData` helper using `viem`. Double-check that the `TYPEHASH` string uses `uint256` (not `uint`), has no spaces after commas, and includes `nonce` + `deadline`. Write a Foundry test using `vm.sign` to verify the exact `domainSeparator` and `structHash`."
+  prompt="Add EIP-712 signature checking to this Solidity contract with OpenZeppelin EIP712 and ECDSA, and write the matching viem signTypedData helper. Include a nonce read from storage and a deadline in the struct, and increase the nonce when a signature is accepted. Show the typehash string and the TypeScript types next to each other and confirm that they match character by character: full type names such as uint256, no spaces after commas, same order. Write a Foundry test with vm.sign for a valid signature, a repeated one, an expired one, a different chain ID and a different contract address."
   watchFor={[
-    "Confirm Solidity uses `EIP712` from OpenZeppelin (dynamic `_domainSeparatorV4()`) instead of a static immutable `DOMAIN_SEPARATOR` without a `block.chainid` check.",
-    "Verify every field name, order, and Solidity type in TypeScript `types` matches `TYPEHASH` character-for-character."
+    "A hand-made DOMAIN_SEPARATOR that is saved once and never updated when the chain ID changes.",
+    "A nonce that is hashed but never increased.",
+    "A view function that only checks the signature. Something must still mark it as used."
   ]}
   deployChecks={[
-    "Test `signTypedData` in MetaMask/Privy on testnet and inspect the human-readable fields in the popup.",
-    "Assert in Foundry that flipping `chainId` or `verifyingContract` causes `ECDSA.recover` to return a mismatched address."
+    "Sign once with a real wallet on a testnet and read the popup. Would a non-developer understand it?",
+    "Compare viem's hashTypedData result with the digest from your contract for the same values.",
+    "Send the same signature twice on the testnet and check that the second one reverts."
   ]}
 />
-
-<LessonChallenge id="eip712-typehash-mismatch">
-Why does `"Permit(address owner, uint256 value)"` (with a space after the comma) or `"Permit(address owner,uint value)"` silently break EIP-712 signature recovery even though both look valid in English?
-</LessonChallenge>
 
 <LessonQuiz
   quizId="track-6/module-1/eip712-typed-signatures"
@@ -135,36 +189,36 @@ Why does `"Permit(address owner, uint256 value)"` (with a space after the comma)
   lessonSlug="eip712-typed-signatures"
   questions={[
     {
-      question: "Why is raw `eth_sign` deprecated or blocked by modern wallets compared to EIP-712?",
+      question: "Why was eth_sign so dangerous?",
       options: [
-        "`eth_sign` signs an opaque 32-byte hash, enabling blind-signing phishing where users can't see what action they authorize",
-        "`eth_sign` costs 100,000 gas",
-        "`eth_sign` only works on Bitcoin"
+        "It signed any 32 bytes a site asked for, and the user could not see that they might be a real transaction",
+        "It cost too much gas",
+        "It sent the private key to the website"
       ],
       correctIndex: 0,
-      explanation: "With raw `eth_sign`, wallets cannot decode the message fields, letting attackers trick users into signing transactions or approvals blindly.",
-      topic: "Blind Signing vs EIP-712"
+      explanation: "The key never left the wallet. The problem was that people approved something they could not read.",
+      topic: "Blind Signing"
     },
     {
-      question: "Which prefix does EIP-712 prepend before hashing `domainSeparator || structHash`?",
+      question: "You use OpenZeppelin EIP712 with a correct domain. Which replay guards do you still have to add yourself?",
       options: [
-        "`\"\\x19Ethereum Signed Message:\\n32\"`",
-        "`\"\\x19\\x01\"`",
-        "`\"0xdeadbeef\"`"
+        "Chain ID and contract address",
+        "None, EIP-712 covers everything",
+        "A nonce and a deadline"
+      ],
+      correctIndex: 2,
+      explanation: "The domain ties the signature to one chain and one contract. Using it only once, and only for a limited time, is up to your struct and your storage.",
+      topic: "Domain Separator"
+    },
+    {
+      question: "Sakshi's wallet signs without problems, but the contract recovers an unknown address. What should be checked first?",
+      options: [
+        "Whether the wallet has enough gas",
+        "Whether the typehash string and the frontend types match exactly, and the domain values agree",
+        "Whether the network supports keccak256"
       ],
       correctIndex: 1,
-      explanation: "EIP-191 defines version `0x01` (`\\x19\\x01`) specifically for structured data, separating it from raw transactions (`0x00`-`0x7f`) and `personal_sign` (`\\x19Ethereum...`).",
-      topic: "EIP-712 Digest Anatomy"
-    },
-    {
-      question: "Sakshi's `signTypedData` works in TypeScript, yet Solidity's `ECDSA.recover` returns a random wrong address. What is the most common bug?",
-      options: [
-        "A mismatch in `TYPEHASH` formatting (e.g., extra space after comma, `uint` instead of `uint256`, or swapped field order)",
-        "MetaMask ran out of gas",
-        "Polygon Amoy does not support `keccak256`"
-      ],
-      correctIndex: 0,
-      explanation: "Any single-character difference between the Solidity `TYPEHASH` string and the frontend `types` definition produces a completely different `structHash` and recovers an unrelated address.",
+      explanation: "An unexpected address means the two sides hashed different data: a type name, a space, the field order, or a domain value such as the chain ID.",
       topic: "EIP-712 Debugging"
     }
   ]}

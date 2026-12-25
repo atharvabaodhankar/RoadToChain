@@ -1,12 +1,12 @@
 ---
 title: "AES-256-GCM — symmetric encryption in-browser"
-description: "Web Crypto API. Encrypting exam PDFs client-side in ZeroLeak before IPFS uploading."
+description: "Web Crypto API. Encrypting PDFs client-side before IPFS uploading."
 track: 6
 trackName: "Security & Production Engineering"
 trackColor: "#f97316"
-module: 1
-moduleName: "Cryptographic Security Patterns"
-lesson: 4
+module: 3
+moduleName: "Secrets & Abuse Protection"
+lesson: 1
 difficulty: "advanced"
 estimatedMinutes: 14
 tags: ["encryption", "web-crypto", "real-code", "zeroleak"]
@@ -14,127 +14,131 @@ hasDiagram: false
 hasMistake: true
 hasProject: true
 realProjectSource: "ZeroLeak — decentralized exam paper leak prevention system"
-heroProjectContribution: "Client-side AES-256-GCM PDF encryption ensuring IPFS nodes and backend servers never see plaintext papers."
+heroProjectContribution: "Encrypts exam PDFs in the browser, so IPFS nodes and backend servers never receive a readable paper."
 ---
 
 # AES-256-GCM: Symmetric Encryption In-Browser
 
-When we designed **ZeroLeak**—a system to stop university exam paper leaks before exam morning—the hardest rule was: **never trust the upload server, the database, or IPFS.**
+When we designed **ZeroLeak**, a system to stop university exam papers leaking before exam morning, the hardest rule was: **never trust the upload server, the database, or IPFS with a readable paper.**
 
-If Atharva uploads a plaintext PDF to an Express server to "encrypt it on the backend," a compromised sysadmin or memory dump leaks the paper. If we upload plaintext to IPFS, every public gateway mirrors it globally. The **only** safe place to encrypt the exam paper is **inside the examiner's browser tab** before a single byte leaves their laptop.
+Why so strict? Suppose the examiner uploads a plain PDF to a server that promises to "encrypt it on the backend". For a moment, the server has the real paper. So does anyone who has broken into it, and so does an administrator who is offered money. Put the plain PDF on [IPFS](/learn/track-1/module-4/blockchain-is-not-your-database) and it's worse, because anyone with its address can download it.
 
----
-
-### 1. Why AES-256-GCM (and Built-in Web Crypto API)
-
-For encrypting large files like a 5 MB PDF, you never use asymmetric crypto (RSA/ECIES) directly on the file—it's slow and size-limited. You use **AES-256-GCM**:
-- **256-bit key:** Brute-force infeasible (`2^256` keyspace).
-- **GCM (Galois/Counter Mode):** Authenticated encryption! It protects **confidentiality** AND **integrity**—if anyone flips even 1 bit of the ciphertext on IPFS, decryption throws an authentication error instead of rendering corrupted garbage.
-- **Native `crypto.subtle`:** Built directly into every modern browser in C++/hardware AES-NI, with zero third-party npm supply-chain risk.
+So the paper has to be locked **before it leaves the examiner's laptop**, inside the browser tab.
 
 ---
 
-### 2. ZeroLeak Client-Side Encryption & Decryption Flow
+### 1. One Key That Locks and Unlocks
+
+In the signature lessons, every person had a pair of keys. Here we use something simpler, like a padlock with one key: the same key locks and unlocks. That is **symmetric encryption**, and the standard everyone uses is **AES**.
+
+- **256** is the length of the key in bits. Trying every possible key isn't a realistic attack.
+- **GCM** is the mode, the way AES is applied to a whole file. It does two jobs. It hides the content, and it adds a seal called an **authentication tag**. If anyone changes even one bit of the locked file, unlocking fails with an error instead of giving you a damaged PDF.
+
+The locked file is called **ciphertext**, and the readable one is **plaintext**.
+
+You don't need to install a library. Browsers have this built in, as the **Web Crypto API** (`crypto.subtle`). One less package that could be hacked. It works only on `https` pages and on `localhost`.
+
+---
+
+### 2. Lock and Unlock
 
 ```typescript
 // lib/zeroleakCrypto.ts
-export interface EncryptedPaperBundle {
-  ciphertextBlob: Blob; // Safe to pin publicly to IPFS
-  rawKeyBytes: Uint8Array; // 32 bytes -> split via Shamir Secret Sharing!
-  ivBase64: string; // 12-byte (96-bit) unique nonce
+export interface LockedPaper {
+  ciphertext: Blob; // safe to store in public
+  iv: Uint8Array<ArrayBuffer>; // public, but must be unique
+  rawKey: Uint8Array<ArrayBuffer>; // SECRET: 32 bytes
 }
 
-export async function encryptExamPdfInBrowser(
-  pdfFile: File
-): Promise<EncryptedPaperBundle> {
-  // 1. Generate a fresh 256-bit AES-GCM key using hardware CSPRNG
-  const aesKey = await window.crypto.subtle.generateKey(
+export async function lockPaper(pdf: File): Promise<LockedPaper> {
+  // 1. A new random key, for this file only
+  const key = await crypto.subtle.generateKey(
     { name: "AES-GCM", length: 256 },
-    true, // extractable so we can split it with Shamir Secret Sharing
+    true, // we must be able to export it, to split it in the next lesson
     ["encrypt", "decrypt"]
   );
 
-  // 2. Generate a fresh 96-bit (12-byte) random IV — NEVER reuse an IV with the same key!
-  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  // 2. A new random 12-byte IV
+  const iv = crypto.getRandomValues(new Uint8Array(12));
 
-  // 3. Encrypt the raw PDF bytes completely in-browser
-  const plaintextBuffer = await pdfFile.arrayBuffer();
-  const ciphertextBuffer = await window.crypto.subtle.encrypt(
+  // 3. Encrypt. The seal is added to the end for us
+  const locked = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
-    aesKey,
-    plaintextBuffer
+    key,
+    await pdf.arrayBuffer()
   );
 
-  const rawKeyBytes = new Uint8Array(
-    await window.crypto.subtle.exportKey("raw", aesKey)
-  );
-
-  return {
-    ciphertextBlob: new Blob([ciphertextBuffer], {
-      type: "application/octet-stream",
-    }),
-    rawKeyBytes,
-    ivBase64: btoa(String.fromCharCode(...iv)),
-  };
+  const rawKey = new Uint8Array(await crypto.subtle.exportKey("raw", key));
+  return { ciphertext: new Blob([locked]), iv, rawKey };
 }
 
-export async function decryptExamPdfInBrowser(
-  ciphertextBuffer: ArrayBuffer,
-  rawKeyBytes: Uint8Array,
-  ivBase64: string
+export async function unlockPaper(
+  ciphertext: ArrayBuffer,
+  iv: Uint8Array<ArrayBuffer>,
+  rawKey: Uint8Array<ArrayBuffer>
 ): Promise<Blob> {
-  const iv = Uint8Array.from(atob(ivBase64), (c) => c.charCodeAt(0));
-  const aesKey = await window.crypto.subtle.importKey(
-    "raw",
-    rawKeyBytes,
-    { name: "AES-GCM" },
-    false,
-    ["decrypt"]
-  );
+  const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["decrypt"]);
 
-  const plaintextBuffer = await window.crypto.subtle.decrypt(
-    { name: "AES-GCM", iv },
-    aesKey,
-    ciphertextBuffer
-  );
-
-  return new Blob([plaintextBuffer], { type: "application/pdf" });
+  // Throws if the key is wrong or the file was changed
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+  return new Blob([plain], { type: "application/pdf" });
 }
 ```
 
+Two values in there need care. The **key** you can guess: whoever has it has the paper. But what is the **IV**?
+
 ---
 
-### 3. ZeroLeak's Data Separation Boundary
+### 3. The IV: Public, but Never Twice
 
-Once `encryptExamPdfInBrowser` runs on Sakshi's laptop:
-1. `ciphertextBlob` goes to **IPFS** (`bafybeig...`)—publicly readable by anyone, completely useless without the 256-bit key.
-2. `ivBase64` + `ipfsCid` + `sha256(plaintext)` go on-chain/metadata (IVs are **public**, not secret—they just must be unique!).
-3. `rawKeyBytes` is **never** saved anywhere whole. In the next lesson, we immediately split `rawKeyBytes` across trustees using Shamir Secret Sharing and wipe `rawKeyBytes` from browser memory.
+IV stands for initialization vector. It's a number that makes each encryption different, even for the same file and the same key. You need it again to unlock, and you may publish it. It's not a secret.
+
+What you must never do is use the same IV twice **with the same key**. Here is why. From the key and the IV, AES-GCM produces a long stream of random-looking bytes and mixes it into your file. Same key and same IV give the **same stream**. Someone holding both locked files can combine them, the stream cancels out, and they are left with the two papers mixed together. If they know or can guess one, they can read the other. They can also start forging the seal.
 
 <MistakeCallout>
-  **The Fatal AES-GCM IV Reuse Bug:** Never hardcode `const iv = new Uint8Array(12)` (all zeros) or reuse the same `(key, iv)` pair across two files! In AES-GCM, encrypting two different plaintexts with the same key and IV leaks the `XOR` of both plaintexts AND lets an attacker forge the GHASH authentication tag. Always generate a fresh `crypto.getRandomValues(new Uint8Array(12))` per encryption.
+  **The test value that went live.** AI tools like to write `const iv = new Uint8Array(12)` in an example. That is twelve zeros, every time. It encrypts, it decrypts, and every test passes. Nothing looks wrong until somebody compares two files. The IV must come from `crypto.getRandomValues`, again for every encryption.
 </MistakeCallout>
 
+We make a new key for every paper too, so ZeroLeak has two layers of protection here. Keep both.
+
+---
+
+### 4. What Goes Where
+
+After `lockPaper` runs in Sakshi's browser:
+
+| Piece | Where it goes | Why that's fine |
+| :--- | :--- | :--- |
+| `ciphertext` | IPFS, public | It's noise without the key |
+| `iv` and the file's IPFS address | on-chain or in the database | Neither one is secret |
+| `rawKey` | nowhere as a whole | It gets split up in the next lesson |
+
+Should you also publish a hash of the **readable** paper, so people can check it later? It's tempting, and it helps the wrong person. If somebody is selling a "leaked" paper the night before, a public hash lets every buyer check that it's the real one. Publish that after the exam. The IPFS address already proves that the locked file hasn't changed.
+
 <RealityCheck>
-  **Watch out for `CryptoJS` or `localStorage` leaks.** Never store `rawKeyBytes` in `localStorage` or send it in a query string to your backend "just for debugging." And prefer `window.crypto.subtle` over legacy JS libraries—Web Crypto runs in native browser memory and works offline even inside a strict CSP sandbox.
+  Who sends the JavaScript that does the encrypting? Your server. If somebody takes over the website itself, they can serve a page that quietly copies the paper before locking it. Encrypting in the browser protects you from a nosy server and a leaked database. It doesn't protect you from a replaced web page. Keep the upload page small, limit which scripts it may load, and control who can deploy it.
 </RealityCheck>
 
-<AIAgentPlaybook
-  title="Build Client-Side AES-256-GCM File Encryption with AI"
-  prompt="Write a TypeScript module using the browser Web Crypto API (`window.crypto.subtle`) that encrypts and decrypts arbitrary `File` objects with AES-256-GCM. Generate a fresh 12-byte random IV via `crypto.getRandomValues`, return the ciphertext Blob + raw 32-byte key + IV, and write a Vitest test using Node's `webcrypto` verifying that tampering with 1 byte of ciphertext causes decryption to throw."
-  watchFor={[
-    "Verify the IV is 12 bytes (96 bits) generated freshly with `crypto.getRandomValues` on every `encrypt()` call—NEVER hardcoded or constant.",
-    "Make sure the key length is `256` (`{ name: 'AES-GCM', length: 256 }`) and `decrypt()` catches auth-tag failures cleanly."
-  ]}
-  deployChecks={[
-    "Run a unit test verifying round-trip PDF/binary integrity and confirming 1-bit ciphertext corruption fails authentication.",
-    "Check Network DevTools tab when uploading: confirm the HTTP request payload contains unreadable binary ciphertext, never `%PDF-1.x`."
-  ]}
-/>
+And now the uncomfortable question. The server can't read the paper, and IPFS can't read the paper. But someone is holding 32 bytes that can. Who? That's the [next lesson](/learn/track-6/module-1/shamir-secret-sharing).
 
 <LessonChallenge id="aes-gcm-iv-public">
-In ZeroLeak, we store `ivBase64` publicly alongside the IPFS CID. Why is making the **IV public** completely safe in AES-256-GCM, whereas **reusing** an IV with the same key is catastrophic?
+Radhika says: "If the IV is so important, we should hide it." Manas says: "It's public, so it can't matter if we reuse it." Both are wrong. Explain to each of them why.
 </LessonChallenge>
+
+<AIAgentPlaybook
+  title="Build Client-Side File Encryption with AI"
+  prompt="Write a TypeScript module that encrypts and decrypts a File with AES-256-GCM using only the browser's Web Crypto API. Create a new key and a new 12-byte IV from crypto.getRandomValues for every file. Return the ciphertext, the IV and the raw key as separate values, and write a comment next to each one saying whether it is secret. Write tests for: a round trip gives identical bytes, changing one byte of ciphertext makes decryption throw, a wrong key throws, and encrypting the same file twice gives different output."
+  watchFor={[
+    "A fixed IV, an IV made from a counter that restarts, or an IV made with Math.random.",
+    "The raw key saved in localStorage, put in a URL, written to a log or sent to the backend.",
+    "An error from decrypt that is caught and ignored. A failure there means the file was changed or the key is wrong."
+  ]}
+  deployChecks={[
+    "Upload a test PDF and look at the request in the browser's Network tab. You should not find the text %PDF at the start of the file.",
+    "Search the code and the logs for every place the raw key is used.",
+    "Encrypt the same file twice and confirm that the results differ."
+  ]}
+/>
 
 <LessonQuiz
   quizId="track-6/module-1/aes-browser-crypto"
@@ -145,36 +149,36 @@ In ZeroLeak, we store `ivBase64` publicly alongside the IPFS CID. Why is making 
   lessonSlug="aes-browser-crypto"
   questions={[
     {
-      question: "Why does ZeroLeak encrypt exam PDFs in the examiner's browser via `crypto.subtle` before uploading to IPFS?",
+      question: "Why does ZeroLeak encrypt the exam PDF in the examiner's browser?",
       options: [
-        "IPFS cannot store PDFs unless encrypted",
-        "Because backend servers, API proxies, and IPFS gateways only ever see unreadable ciphertext—eliminating server-side leak risk",
-        "To compress the PDF by 90%"
+        "IPFS refuses files that are not encrypted",
+        "So servers, databases and IPFS only ever receive a file they cannot read",
+        "To make the PDF smaller"
       ],
       correctIndex: 1,
-      explanation: "Client-side encryption ensures plaintext never touches the network, API server, or public IPFS nodes.",
-      topic: "Client-Side Zero-Trust Encryption"
+      explanation: "If the readable paper never reaches the server, breaking into the server doesn't give it away.",
+      topic: "Client-Side Encryption"
     },
     {
-      question: "What happens if Tejas uses a hardcoded 12-byte zero IV (`new Uint8Array(12)`) across multiple files encrypted with the same AES-GCM key?",
+      question: "Tejas uses the same key and the same IV for two files. What is the risk?",
       options: [
-        "Encryption gets slightly faster",
-        "Confidentiality and authentication collapse—attackers can XOR plaintexts and forge the GCM auth tag",
-        "Browser `crypto.subtle` refuses to compile"
-      ],
-      correctIndex: 1,
-      explanation: "AES-GCM is a stream-cipher + GHASH construction; repeating `(key, iv)` breaks both secrecy and authenticity.",
-      topic: "AES-GCM IV Hygiene"
-    },
-    {
-      question: "What extra guarantee does `GCM` give you over plain `AES-CBC` without an HMAC?",
-      options: [
-        "Built-in authenticated integrity—any 1-bit tampering in IPFS ciphertext causes `subtle.decrypt` to reject and throw",
-        "Smaller 8-byte keys",
-        "Automatic key recovery without a secret"
+        "Someone who compares the two locked files can learn about their contents and forge the seal",
+        "The browser refuses to encrypt the second file",
+        "None, as long as the IV is kept secret"
       ],
       correctIndex: 0,
-      explanation: "AES-GCM is an AEAD cipher (Authenticated Encryption with Associated Data) that detects any ciphertext tampering automatically.",
+      explanation: "The same key and IV create the same stream of bytes, and that stream cancels out when the files are combined.",
+      topic: "IV Reuse"
+    },
+    {
+      question: "Someone changes one bit of the encrypted file on its way to you. What does AES-GCM do?",
+      options: [
+        "It repairs the bit",
+        "It opens the PDF with one wrong letter",
+        "It refuses to decrypt and reports an error"
+      ],
+      correctIndex: 2,
+      explanation: "The authentication tag no longer matches. GCM hides the content and also detects changes.",
       topic: "Authenticated Encryption"
     }
   ]}
