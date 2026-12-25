@@ -1,11 +1,11 @@
 ---
 title: "Smart contract upgrade patterns"
-description: "UUPS vs Transparent proxies, uninitialized implementation exploits, storage gaps, and timelock governance."
+description: "UUPS vs Transparent proxies. Upgradability risks."
 track: 6
 trackName: "Security & Production Engineering"
 trackColor: "#f97316"
-module: 3
-moduleName: "Production Reliability"
+module: 4
+moduleName: "Running in Production"
 lesson: 2
 difficulty: "expert"
 estimatedMinutes: 14
@@ -14,155 +14,243 @@ hasDiagram: false
 hasMistake: true
 hasProject: false
 realProjectSource: "Production EVM proxy architecture & governance timelocks"
-heroProjectContribution: "Teaches safe UUPS upgradeability without bricking storage or exposing uninitialized implementations."
+heroProjectContribution: "Teaches upgrades that keep the data safe and don't leave an unlocked door."
 ---
 
 # Smart Contract Upgrade Patterns
 
-"Smart contracts are immutable" is true for bytecode—until a production protocol needs to patch a bug or upgrade a verifier without forcing 50,000 users to migrate assets.
+You have been told since Track 0 that a deployed contract can't be changed. It's true. So how does a live protocol fix a bug without asking every user to move their money to a new address?
 
-In production EVM engineering, **Proxies** solve this by splitting your app into two contracts:
-- **Proxy Contract:** Holds all permanent state (`balances`, `certHashes`, `address`) and forwards every call via `delegatecall`.
-- **Implementation (Logic) Contract:** Holds the Solidity functions. Upgrading simply points the Proxy's EIP-1967 implementation slot to a newly deployed logic contract.
+It cheats, openly. The contract users talk to never changes. It just asks **another** contract what to do, and that other one can be swapped.
 
----
-
-### 1. Transparent Proxy vs. UUPS (EIP-1822)
-
-Both patterns store the implementation address in the collision-proof EIP-1967 slot (`keccak256("eip1967.proxy.implementation") - 1`), so logic variables in Slot 0 never overwrite Proxy metadata. The difference is **where the `upgradeTo` function lives**:
-
-| Pattern | Where `upgradeTo()` Lives | User Call Overhead | Risk If Misconfigured |
-| :--- | :--- | :--- | :--- |
-| **Transparent Proxy** | Inside the **Proxy** itself (checked via `msg.sender == admin` on every call) | Extra `SLOAD` (~2,100 gas) on every user call | Admin cannot call normal functions on the implementation |
-| **UUPS (Universal Upgradeable)** | Inside the **Implementation** contract (`UUPSUpgradeable`) | **Zero** extra admin-check gas on user calls | If V2 omits `_authorizeUpgrade`, the contract is **permanently frozen** |
-
-OpenZeppelin recommends **UUPS** for almost all modern deployments because users pay less gas on every transaction—and you can even remove upgradeability later by deploying a final V_FINAL implementation that reverts in `_authorizeUpgrade`.
+To see how, you need one strange instruction: `delegatecall`.
 
 ---
 
-### 2. Anatomy of a Safe UUPS Implementation
+### 1. Someone Else's Recipe, Your Kitchen
 
-Notice three mandatory rules in OpenZeppelin v5 `UUPSUpgradeable`:
-1. **`_disableInitializers()` in `constructor()`:** Locks the raw implementation contract so nobody can hijack it directly.
-2. **`initializer` instead of `constructor`:** Since constructors don't run against the Proxy's storage, initial state runs inside `initialize()`.
-3. **`uint256[50] private __gap` (or ERC-7201 namespaced storage):** Reserves future storage slots in base contracts so adding variables in V2 never shifts child contract slots!
+Normally, when contract A calls contract B, it's like ordering from a restaurant. B cooks in **B's kitchen** with B's ingredients, and sends you the result.
+
+<GlossaryTerm term="delegatecall">delegatecall</GlossaryTerm> is different. A borrows B's **recipe** and cooks it in **A's own kitchen**. The code comes from B, but:
+
+- it reads and writes **A's storage**
+- it spends **A's ETH**
+- `msg.sender` is still whoever called A
+
+B's own storage isn't touched. B is only a book of instructions.
+
+Now put two contracts together:
+
+- The **proxy** is the kitchen. It has the address users know, and it holds all the data and the money. It has almost no code of its own.
+- The **implementation** is the recipe book. It has all the functions, and its own storage stays unused.
+
+To upgrade, you tell the proxy to use a different book. Same address, same balances, new behaviour.
+
+---
+
+### 2. The Whole Trick in One Tiny Proxy
 
 ```solidity
-// contracts/RegistryV1.sol
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
-import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+contract CounterV1 {
+    uint256 public count; // slot 0
 
-contract RegistryV1 is Initializable, UUPSUpgradeable, OwnableUpgradeable {
+    function add() external {
+        count += 1;
+    }
+}
+
+// For learning only. Never use this one for real.
+contract TinyProxy {
+    uint256 public count; // slot 0, the same place as in CounterV1
+    address public logic; // slot 1
+
+    constructor(address _logic) {
+        logic = _logic;
+    }
+
+    fallback(bytes calldata input) external returns (bytes memory) {
+        (bool ok, bytes memory output) = logic.delegatecall(input);
+        require(ok, "Logic call failed");
+        return output;
+    }
+}
+```
+
+`TinyProxy` has no function called `add`. So what happens when you call `add()` on it? Solidity runs the `fallback`, the function that catches every call that matches nothing else. The fallback passes the call on with `delegatecall`, and CounterV1's code runs in the proxy's kitchen. Read `count` on the proxy, and it's 1. Read it on CounterV1, and it's still 0.
+
+Here is the important part. Compiled code doesn't say "increase `count`". It says "increase **slot 0**". It works only because both contracts keep `count` in the same slot. Swap the two lines in the proxy, and `add()` would add 1 to the **address of the logic contract**. The next call would go to an address where nothing lives.
+
+That accident is called a **storage collision**, and you'll take one apart in [Track 7](/learn/track-7/module-1/storage-collision-proxies). Real proxies avoid the first half of the problem by keeping the logic address in a special slot with an enormous number (a standard called ERC-1967), far away from your variables.
+
+---
+
+### 3. Who Holds the Upgrade Button?
+
+Somewhere there must be a function that swaps the book. There are two common places for it:
+
+| | Transparent proxy | UUPS proxy |
+| :--- | :--- | :--- |
+| The upgrade function lives in | the **proxy** | the **implementation** |
+| Proxy size | Bigger, and checks on each call whether the admin is calling | Small and cheap |
+| Main danger | More parts to manage | You must protect the upgrade function yourself, in **every** version |
+
+OpenZeppelin suggests **UUPS** for most new projects. With UUPS, the recipe book contains the page that explains how to replace the book. If a new edition leaves that page out, there are no more editions, ever.
+
+OpenZeppelin catches the simplest form of that: before switching, it asks the new contract "are you a UUPS implementation?" and reverts if there is no proper answer. But it can't catch a new version whose permission check is wrong.
+
+---
+
+### 4. A Real UUPS Contract
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
+import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+
+contract RegistryV1 is Initializable, OwnableUpgradeable, UUPSUpgradeable {
     uint256 public minFee;
 
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
-        _disableInitializers(); // CRITICAL: locks the logic contract itself!
+        _disableInitializers();
     }
 
-    function initialize(address timelockGovernance, uint256 _minFee) public initializer {
-        __Ownable_init(timelockGovernance);
-        __UUPSUpgradeable_init();
-        minFee = _minFee;
+    function initialize(address owner_, uint256 minFee_) external initializer {
+        __Ownable_init(owner_);
+        minFee = minFee_;
     }
 
     function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
-
-    // Reserve slots if base contracts may expand in V2
-    uint256[49] private __gap;
 }
 ```
 
+**Why `initialize` instead of a constructor?** A constructor runs when the implementation is deployed, so it writes into the **implementation's** storage, the one nobody uses. The proxy would have no owner. So the setup moves into a normal function, called through the proxy. The word `initializer` makes sure it can run only once.
+
+**Why is there still a constructor?** The recipe book is a contract too, with a public address. Without `_disableInitializers()`, a stranger could call `initialize` **directly on it** and become its owner. In 2022 a researcher reported exactly that on the Wormhole bridge, and there it could have destroyed the implementation and frozen the funds behind the proxy. They were paid a 10 million dollar bounty, and nobody lost money. Ethereum and OpenZeppelin have both closed parts of that path since then. Lock it anyway.
+
+**Why is `_authorizeUpgrade` empty?** Its body has nothing to do. The important word is `onlyOwner`. That one word is the lock on everything your users own.
+
 <MistakeCallout>
-  **The Uninitialized Implementation Exploit (Wormhole-style):** If Sakshi forgets `_disableInitializers()` inside the `RegistryV1` constructor, an attacker calls `RegistryV1.initialize(attackerAddress)` directly on the *implementation* contract, becomes `owner` of the implementation, and calls `upgradeToAndCall(maliciousContract, abi.encodeCall(Evil.nuke, ()))` with `selfdestruct` or corrupted state! Always lock implementations with `_disableInitializers()`.
+  **Deploying first, initializing later.** If you deploy the proxy in one transaction and call `initialize` in the next, a bot can [get in between](/learn/track-6/module-4/front-running-and-mev) and make itself the owner. Do both at once, by passing the `initialize` call to the proxy's constructor. Recent OpenZeppelin versions refuse an empty setup call for this reason.
 </MistakeCallout>
 
 ---
 
-### 3. Upgrades Without a Timelock = Centralized Rug Pull
+### 5. Spot the Mistakes in the AI's Version 2
 
-If Atharva holds a single EOA `onlyOwner` key over a UUPS proxy, **your protocol isn't decentralized**—Atharva (or anyone who phishes Atharva's laptop) can upgrade `RegistryV1` to a malicious V2 that drains user balances in 12 seconds.
+"Add a fee receiver to the registry," said Tejas. It compiles, and a test on a **fresh** deployment passes. Find two disasters.
 
-Production systems transfer proxy `owner` to a **Gnosis Safe Multisig + OpenZeppelin `TimelockController`** (e.g., 48-hour delay):
-- Any proposed `upgradeToAndCall` emits a public on-chain event 48 hours before execution.
-- Users and monitors can inspect the new V2 bytecode on-chain and exit if they disagree.
+```solidity
+contract RegistryV2 is Initializable, OwnableUpgradeable, UUPSUpgradeable {
+    address public feeReceiver;
+    uint256 public minFee;
+
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+    }
+
+    function setFeeReceiver(address receiver) external onlyOwner {
+        feeReceiver = receiver;
+    }
+
+    function _authorizeUpgrade(address newImplementation) internal override {}
+}
+```
+
+**Mistake 1: the new variable is first.** In V1, slot 0 held `minFee`. In V2, slot 0 is `feeReceiver`. The proxy's data didn't move, so the old fee is now read as somebody's address, and `minFee` is suddenly 0. The rule: **only add new variables after the old ones.** Never reorder, remove, or change a type.
+
+**Mistake 2: `onlyOwner` is gone** from `_authorizeUpgrade`. Now anyone in the world can replace the code and take everything. One missing word, and no compiler warning.
+
+---
+
+### 6. The Question Your Users Should Ask
+
+If you can replace the code, you can replace it with code that sends you all the money. So an upgradeable contract asks its users to trust **you**, which is what blockchains were meant to avoid.
+
+You can't remove that trust, but you can make it smaller. Give the upgrade power to the [multisig and timelock](/learn/track-6/module-3/multisigs-and-timelocks) from the last lesson, so several people must agree and everybody gets to see the new code before it's live.
 
 <RealityCheck>
-  **Never delete, reorder, or change the type of existing state variables in V2!** Only **append** new variables at the end (or use ERC-7201 namespaced storage structs). We will dissect storage-slot collisions interactively with `<StorageSlotPacker />` in Track 7!
+  Do you need upgrades at all? A small contract with a clear job can be simple, tested, and final. "It can never change" is a feature your users can check. Choose upgrades because you have a reason, not because a template included them.
 </RealityCheck>
 
+<LessonChallenge id="uups-freeze-risk">
+Radhika plans a final version, so that nobody can ever upgrade the registry again: the new `_authorizeUpgrade` always reverts. A week later, a serious bug is found. What can the team do, and what should have been ready before that final upgrade?
+</LessonChallenge>
+
 <AIAgentPlaybook
-  title="Scaffold & Test a Safe UUPS Upgrade with AI"
-  prompt="Write a Foundry test deploying `RegistryV1` behind OpenZeppelin `ERC1967Proxy` and upgrading to `RegistryV2` via `upgradeToAndCall`. Verify that: (1) calling `initialize()` directly on the `RegistryV1` implementation reverts due to `_disableInitializers()`, (2) state (`minFee`) persists across the V1 -> V2 upgrade, and (3) non-owners cannot trigger `upgradeToAndCall`."
+  title="Test an Upgrade Before You Trust It"
+  prompt="Here are RegistryV1 and RegistryV2, both UUPS contracts using OpenZeppelin 5: [paste code]. First list the storage variables of each version, slot by slot, and tell me whether any existing variable moved. Then write Foundry tests that deploy V1 behind ERC1967Proxy with the initialize call included, store some data, upgrade with upgradeToAndCall, and check that: the old data is unchanged, a stranger cannot upgrade, initialize cannot run twice, initialize fails on the implementation itself, and a further upgrade to V3 still works."
   watchFor={[
-    "Confirm `_disableInitializers()` is present in `constructor()` of EVERY UUPS implementation.",
-    "Check that V2 preserves exact V1 variable order and only appends new variables after V1's slots."
+    "_authorizeUpgrade without an access check. Look for this first.",
+    "Tests that deploy V2 fresh. Only a test that upgrades from V1 with real data can find moved storage.",
+    "Old names such as upgradeTo or __UUPSUpgradeable_init, which recent OpenZeppelin versions no longer have."
   ]}
   deployChecks={[
-    "Run `forge test` including storage layout preservation assertions between V1 and V2.",
-    "Transfer `owner` of the proxy to a Safe Multisig + TimelockController before mainnet announcement."
+    "Compare the storage layouts of both versions with a tool such as OpenZeppelin Upgrades, not by eye.",
+    "Upgrade on a testnet first, then read the old values through the proxy.",
+    "Confirm on the block explorer that the proxy points to the new implementation, and that its code is verified.",
+    "Check that the owner is the timelock, not a personal wallet."
   ]}
 />
 
-<LessonChallenge id="uups-freeze-risk">
-What happens if Tejas upgrades a UUPS proxy to `RegistryV2`, and `RegistryV2` accidentally forgets to inherit `UUPSUpgradeable` (no `upgradeToAndCall` function exists in V2)? Can the owner ever upgrade to V3?
-</LessonChallenge>
-
 <LessonQuiz
   quizId="track-6/module-3/contract-upgrades-uups"
-  title="Module 3 Mastery Check: Production Reliability"
-  scope="module"
+  title="Chapter Check: Upgradeable Contracts"
+  scope="chapter"
   trackSlug="track-6"
   moduleSlug="module-3"
   lessonSlug="contract-upgrades-uups"
   questions={[
     {
-      question: "Why must a UUPS implementation contract call `_disableInitializers()` inside its `constructor()`?",
+      question: "A proxy uses delegatecall to run code from an implementation. Whose storage changes?",
       options: [
-        "To lower gas fees on ERC-20 transfers",
-        "To stop an attacker from calling `initialize()` directly on the un-proxied implementation contract and taking ownership of it",
-        "Because Solidity bans constructors in proxies"
-      ],
-      correctIndex: 1,
-      explanation: "Leaving the implementation contract uninitialized lets anyone initialize it directly and potentially execute malicious `delegatecall`/`selfdestruct` logic.",
-      topic: "UUPS Initialization Security"
-    },
-    {
-      question: "Why does OpenZeppelin generally recommend UUPS over Transparent Proxies for new systems?",
-      options: [
-        "UUPS removes the admin-check `SLOAD` overhead on every user call by placing upgrade logic inside the implementation",
-        "Transparent proxies cannot use `delegatecall`",
-        "UUPS does not require storage slot alignment"
+        "The proxy's",
+        "The implementation's",
+        "The caller's wallet"
       ],
       correctIndex: 0,
-      explanation: "Transparent proxies inspect `msg.sender` vs admin on every call; UUPS keeps the proxy minimal and cheaper for everyday users.",
-      topic: "UUPS vs Transparent Proxy"
+      explanation: "Borrowed recipe, own kitchen. That is why the data survives when the implementation is replaced.",
+      topic: "delegatecall"
     },
     {
-      question: "What happens if Manas upgrades a UUPS proxy to a V2 contract that forgot to include `UUPSUpgradeable`?",
+      question: "Why does an upgradeable contract use initialize instead of a constructor for its setup?",
       options: [
-        "The proxy falls back to V1 automatically",
-        "The proxy is permanently non-upgradeable (bricked from future upgrades) because upgrade logic lives in the implementation",
-        "Alchemy upgrades it automatically"
+        "Constructors are not allowed in Solidity 0.8",
+        "initialize is cheaper",
+        "A constructor would write to the implementation's storage, not to the proxy's"
+      ],
+      correctIndex: 2,
+      explanation: "The setup must run through the proxy. The constructor has only one job left: locking the implementation.",
+      topic: "Initialization"
+    },
+    {
+      question: "V2 adds a new variable above the existing ones. What happens after the upgrade?",
+      options: [
+        "Solidity moves the old data to the right place",
+        "Old data is read through the wrong variables",
+        "The upgrade always reverts"
       ],
       correctIndex: 1,
-      explanation: "In UUPS, `upgradeToAndCall` lives inside the active implementation—omitting it in V2 removes the ability to ever point to V3.",
-      topic: "UUPS Brick Risk"
+      explanation: "The data stays in its slot while the code now gives that slot another meaning. Add new variables at the end.",
+      topic: "Storage Layout"
     },
     {
-      question: "When a primary RPC fails and your relayer bumps a stuck transaction's fee, what must stay identical?",
+      question: "Which single missing word lets anybody replace the code of a UUPS contract?",
       options: [
-        "The transaction `nonce` (while increasing `maxFeePerGas` and `maxPriorityFeePerGas` by >=10–20%)",
-        "The `gasLimit` must be set to `21000`",
-        "The `chainId` must be incremented by 1"
+        "public, on the upgrade function",
+        "onlyOwner, on _authorizeUpgrade",
+        "payable, on the proxy"
       ],
-      correctIndex: 0,
-      explanation: "Replacing a pending mempool transaction requires the exact same `nonce` and a fee bump above the node's replacement threshold.",
-      topic: "Production Reliability"
+      correctIndex: 1,
+      explanation: "The body of _authorizeUpgrade is usually empty. The access check on it is the whole protection.",
+      topic: "UUPS Authorization"
     }
   ]}
 />

@@ -1,0 +1,236 @@
+---
+title: "Multisigs and timelocks — no single point of failure"
+description: "Require several people to approve, and make everyone wait before a powerful change takes effect."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 4
+moduleName: "Running in Production"
+lesson: 1
+difficulty: "intermediate"
+estimatedMinutes: 11
+tags: ["security", "governance", "operations"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "Moves admin power from one laptop to several people and a public waiting period."
+---
+
+# Multisigs and Timelocks: No Single Point of Failure
+
+Think about a contract you have written in this course. It probably has an `owner`, and the owner is probably one MetaMask account on one laptop. Now imagine that contract holds other people's savings.
+
+What happens if that laptop is stolen? If the owner clicks a bad link? If the owner is in hospital for three weeks? Or if the owner, after a bad year, decides to leave with the money?
+
+Four different disasters with the same cause: **one key can do everything, immediately.** Two words in that sentence can be fixed. "One" is fixed by a multisig. "Immediately" is fixed by a timelock.
+
+---
+
+### 1. Fixing "One": the Multisig
+
+Some bank vaults need two keys turned at the same time, held by two people. A **multisig** is that, for an address. It's a contract with a list of owners and a threshold, such as 3-of-5. Anyone on the list can propose an action, and it runs only after enough of them have approved.
+
+From the outside it's just an address. So you don't change your own contract at all. You call `transferOwnership` with the multisig's address, and from then on every `onlyOwner` function needs three people. Most teams use **Safe**, which has been used and reviewed for years. Don't write your own.
+
+"Wait, isn't this [Shamir's Secret Sharing](/learn/track-6/module-1/shamir-secret-sharing) again?" Both say 3-of-5, but look at what happens when you use them:
+
+| | Shamir | Multisig |
+| :--- | :--- | :--- |
+| What people hold | Pieces of **one** key | Their **own** complete key |
+| When it's used | The key exists again, on one machine | The keys never meet |
+| Who approved? | Nobody can tell | It's written on the chain |
+| Good for | Opening a secret once | Controlling a contract for years |
+
+---
+
+### 2. Three Ways to Have a Useless Multisig
+
+- **All the keys belong to one person.** Five accounts on Tejas's laptop are one key with extra steps. Use different people, devices and places.
+- **The threshold is wrong.** 1-of-5 means five chances to get hacked. 5-of-5 means one lost phone locks everything forever. 2-of-3 or 3-of-5 are common starting points.
+- **People approve without reading.** This is the one that costs the most.
+
+In February 2025, attackers stole roughly 1.5 billion dollars from the exchange Bybit, and it used a multisig. The attackers had changed the **web page** the signers were looking at. It showed a normal transfer while their devices were asked to sign something else. Several people approved, and all of them had looked at the same lie.
+
+So what would have helped? Reading the transaction somewhere the attacker can't reach: on the hardware wallet's own screen, or with a second, independent tool. Three signatures count as three opinions only if three people looked separately.
+
+---
+
+### 3. Fixing "Immediately": the Timelock
+
+A **timelock** makes powerful actions wait. You announce the change on-chain, everyone can see it, and only after a fixed time can it take effect.
+
+It's like a landlord who must give two months' notice. It doesn't stop the rent from going up. It means you can move out first.
+
+Here is the idea in one small contract, for one setting:
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract DelayedFee {
+    uint256 public constant DELAY = 2 days;
+    uint256 public constant MAX_FEE = 500; // 5%, in hundredths of a percent
+
+    address public immutable admin; // a multisig, not a person
+    uint256 public fee = 100; // 1%
+
+    uint256 public nextFee;
+    uint256 public readyAt; // 0 means nothing is waiting
+
+    event FeeAnnounced(uint256 nextFee, uint256 readyAt);
+    event FeeChanged(uint256 fee);
+    event ChangeCancelled();
+
+    modifier onlyAdmin() {
+        require(msg.sender == admin, "Not the admin");
+        _;
+    }
+
+    constructor(address _admin) {
+        require(_admin != address(0), "Zero admin");
+        admin = _admin;
+    }
+
+    function announceFee(uint256 newFee) external onlyAdmin {
+        require(newFee <= MAX_FEE, "Fee too high");
+        nextFee = newFee;
+        readyAt = block.timestamp + DELAY;
+        emit FeeAnnounced(newFee, readyAt);
+    }
+
+    function cancel() external onlyAdmin {
+        readyAt = 0;
+        emit ChangeCancelled();
+    }
+
+    function applyFee() external onlyAdmin {
+        require(readyAt != 0, "Nothing announced");
+        require(block.timestamp >= readyAt, "Still waiting");
+        fee = nextFee;
+        readyAt = 0;
+        emit FeeChanged(fee);
+    }
+}
+```
+
+Follow one change through it:
+
+1. **Announce.** The new fee is saved in `nextFee`, not in `fee`. Nothing has changed for users yet, but the event tells the world.
+2. **Wait.** `readyAt` is the earliest moment it can happen. Announcing again starts the wait from zero.
+3. **Cancel**, if the announcement was a mistake. Or if it wasn't you.
+4. **Apply.** Only now does `fee` change.
+
+Step 3 is the part people forget. If three signers are tricked on Monday, the timelock gives the honest ones until Wednesday to notice and cancel. A timelock isn't only there to protect users from you. It protects **you** from a stolen key.
+
+In a real project you don't add this to every function. OpenZeppelin has a ready-made `TimelockController`. You make it the **owner** of your contract, and the multisig is allowed to propose actions to it. The chain of command becomes: people → multisig → timelock → your contract.
+
+---
+
+### 4. Spot the Mistakes in the AI's Version
+
+Manas asked an AI tool for a timelock "with an adjustable delay". Two ways around the wait are hiding in here.
+
+```solidity
+uint256 public delay = 2 days;
+
+function setDelay(uint256 newDelay) external onlyAdmin {
+    delay = newDelay;
+}
+
+function applyFee() external onlyAdmin {
+    require(block.timestamp >= readyAt, "Still waiting");
+    fee = nextFee;
+    readyAt = 0;
+}
+```
+
+**Mistake 1: the delay has no delay.** A thief with the admin key sets `delay` to 0, announces, and applies, all within a minute. Changing the delay must itself wait for the old delay. In OpenZeppelin's version, only the timelock can change its own delay, so the change has to go through the queue like everything else.
+
+**Mistake 2: "nothing announced" counts as "ready".** When `readyAt` is 0, every moment is later than it. So after a cancel, `applyFee()` still works and applies the change everyone thinks was cancelled.
+
+---
+
+### 5. What Should Not Wait?
+
+If someone is stealing money **right now**, a two-day wait helps the thief. So give different powers different speeds:
+
+| Power | Who | Speed |
+| :--- | :--- | :--- |
+| Stop everything (pause) | A small on-call group | Immediately |
+| Start again, change fees, change rules | The multisig | Through the timelock |
+| Replace the contract's code | The multisig | Through the timelock, and the longest wait |
+
+The fast key can only **stop** things. If it's stolen, you have an annoying day, not an empty vault.
+
+<MistakeCallout>
+  **Leaving the side door open.** The team moves ownership to a multisig, writes a proud post about it, and forgets that the deployer's account still has an admin role from the first day. List every address with any power over your contract, and check the list on the chain, not in your memory.
+</MistakeCallout>
+
+<RealityCheck>
+  A timelock only protects people who are watching. If nobody reads the announcement, two days of warning is two days of silence. Send an alert to your team and your users whenever something enters the queue.
+</RealityCheck>
+
+<LessonChallenge id="multisig-timelock-design">
+Sakshi and two friends run a savings app with a pause button, a changeable fee and replaceable code. One of them often travels without internet. Choose a multisig threshold and a speed for each of the three powers. Then explain what happens, step by step, if one friend's laptop is hacked on a Saturday night.
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Map Who Holds the Power in Your Contract"
+  prompt="Read this Solidity project: [paste code]. Make a table of every privileged function: who can call it today, the worst thing a thief with that key could do, and whether it should be instant, go through a multisig, or go through a multisig and a timelock. Then write a Foundry script for a testnet that deploys an OpenZeppelin TimelockController with a 2-day delay, a Safe as the proposer and no extra admin, and makes it the owner of my contract. Finish with tests proving that the old deployer account has no power left and that nothing can run before the delay ends."
+  watchFor={[
+    "A delay that can be changed without waiting.",
+    "An admin address for TimelockController that is never given up. It can hand out roles without any delay.",
+    "Emergency pause placed behind the timelock."
+  ]}
+  deployChecks={[
+    "On a testnet, do one full change with real people: announce, wait, apply. Then do one that you cancel.",
+    "Compare the transaction on your hardware wallet's screen with a second tool before signing.",
+    "Read every owner and role from the deployed contract and compare it with your list.",
+    "Agree what to do when a signer loses a key, and practise replacing one."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-6/module-3/multisigs-and-timelocks"
+  title="Chapter Check: Multisigs & Timelocks"
+  scope="chapter"
+  trackSlug="track-6"
+  moduleSlug="module-3"
+  lessonSlug="multisigs-and-timelocks"
+  questions={[
+    {
+      question: "A team has a 3-of-5 multisig, and everyone approves whatever the website shows. What is the weak point?",
+      options: [
+        "The threshold is too low",
+        "If the website is changed, all the signers can be fooled at once",
+        "Multisigs don't work with websites"
+      ],
+      correctIndex: 1,
+      explanation: "Several signatures help only if people check independently, for example on the hardware wallet's own screen.",
+      topic: "Multisig Signing"
+    },
+    {
+      question: "What does a two-day timelock give users?",
+      options: [
+        "Proof that the change is good",
+        "A vote on the change",
+        "Time to see a change coming, and to leave before it happens"
+      ],
+      correctIndex: 2,
+      explanation: "It doesn't judge the change. It removes the surprise.",
+      topic: "Timelocks"
+    },
+    {
+      question: "Which power should NOT wait behind a timelock?",
+      options: [
+        "The emergency pause",
+        "Raising the fee",
+        "Replacing the contract's code"
+      ],
+      correctIndex: 0,
+      explanation: "During an attack every minute counts. A key that can only stop things is also much less dangerous if it's stolen.",
+      topic: "Emergency Powers"
+    }
+  ]}
+/>

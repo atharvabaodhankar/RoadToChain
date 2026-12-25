@@ -1,0 +1,279 @@
+---
+title: "Monitoring and incident response"
+description: "Know when something is wrong, pause safely, and follow a plan you wrote before the bad day."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 4
+moduleName: "Running in Production"
+lesson: 4
+difficulty: "advanced"
+estimatedMinutes: 12
+tags: ["operations", "monitoring", "security"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "Adds alerts, a safe pause and a written plan for the day something breaks."
+---
+
+# Monitoring and Incident Response
+
+It's 3:12 on a Sunday morning. Someone has found a bug in your contract and is taking money out, a little at a time. Answer honestly: **how would you find out?**
+
+For many small projects, the answer is "a user posts about it". By then it's noon.
+
+Schools don't wait for a fire to decide where the exits are. There is an alarm, a map on the wall, and once a term everyone walks outside in the rain and feels silly. This lesson is your alarm, your map and your walk in the rain.
+
+---
+
+### 1. What Should Wake You Up?
+
+You could watch everything. Then you get forty messages a day, and within a week you stop reading them. So choose a few things that should almost never happen:
+
+| Watch for | Why |
+| :--- | :--- |
+| A broken rule, such as "the vault holds at least what it owes" | It means a bug is being used right now |
+| A very large withdrawal, or many in a short time | It's how most thefts look from outside |
+| Any admin action: a new owner, a role, an announced change, an upgrade | If nobody on your team did it, a key is stolen |
+| The app has switched to a backup RPC, or the gas sponsor is almost empty | Not an attack, but your users are about to notice |
+
+The first row should look familiar. It's an **invariant**, the same kind of rule you wrote in [the fuzz testing lesson](/learn/track-6/module-4/fuzz-and-invariant-testing). Before launch, it's a test. After launch, it's an alarm. Write it once and use it twice.
+
+---
+
+### 2. A Vault You Can Stop
+
+When the alarm rings, you need something to press. OpenZeppelin's `Pausable` gives you a switch. The design question is **who may press it, and what it stops**.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+
+contract GuardedVault is Ownable, Pausable {
+    address public guardian; // on call, can only stop things
+    mapping(address => uint256) public balances;
+    uint256 public totalOwed;
+
+    event Deposited(address indexed user, uint256 amount);
+    event Withdrawn(address indexed user, uint256 amount);
+
+    constructor(address owner_, address guardian_) Ownable(owner_) {
+        guardian = guardian_;
+    }
+
+    function pause() external {
+        require(msg.sender == guardian || msg.sender == owner(), "Not allowed");
+        _pause();
+    }
+
+    function unpause() external onlyOwner {
+        _unpause();
+    }
+
+    function setGuardian(address newGuardian) external onlyOwner {
+        guardian = newGuardian;
+    }
+
+    function deposit() external payable whenNotPaused {
+        balances[msg.sender] += msg.value;
+        totalOwed += msg.value;
+        emit Deposited(msg.sender, msg.value);
+    }
+
+    function withdraw(uint256 amount) external whenNotPaused {
+        require(balances[msg.sender] >= amount, "Not enough");
+        balances[msg.sender] -= amount;
+        totalOwed -= amount;
+        emit Withdrawn(msg.sender, amount);
+        (bool ok, ) = msg.sender.call{value: amount}("");
+        require(ok, "Transfer failed");
+    }
+}
+```
+
+- `whenNotPaused` makes a function revert while the switch is on.
+- The **guardian** can stop the vault in seconds, alone, at 3 in the morning. It can't start it again, and it can't move money. So a stolen guardian key means an annoying morning.
+- The **owner** is the slow, careful [multisig from earlier in this module](/learn/track-6/module-3/multisigs-and-timelocks). Starting again is a decision for daylight.
+
+Does it feel wrong to stop withdrawals? It should. You are locking honest people out of their own money. It's still the right choice here, because `withdraw` is the door a thief would use. But say so publicly **before** launch, and promise how you will use it.
+
+---
+
+### 3. The Alarm
+
+This script asks the question from the first row of the table: does the vault hold what it owes?
+
+```typescript
+// scripts/watch.ts (runs on a server, not in the browser)
+import { client } from "../lib/rpcClient";
+import { vaultAbi } from "../lib/vaultAbi";
+import { sendAlert } from "../lib/alert";
+
+const vault = process.env.VAULT_ADDRESS as `0x${string}`;
+
+async function check() {
+  // Both values from the same block, or the comparison means nothing
+  const blockNumber = await client.getBlockNumber();
+  const [held, owed] = await Promise.all([
+    client.getBalance({ address: vault, blockNumber }),
+    client.readContract({
+      address: vault,
+      abi: vaultAbi,
+      functionName: "totalOwed",
+      blockNumber,
+    }),
+  ]);
+
+  if (held < owed) {
+    await sendAlert(`Vault is short: holds ${held} wei, owes ${owed} wei. Block ${blockNumber}`);
+  }
+}
+
+setInterval(() => {
+  check().catch((error) => sendAlert(`The watcher itself failed: ${error}`));
+}, 15_000);
+```
+
+See the last line? If the check can't run, that's an alert too. A silent watcher and a healthy vault look exactly the same. For the same reason, have a second service confirm that this script is still alive.
+
+Ready-made monitoring services can do this as well. What matters is that you chose the rules, and that the alert reaches a **person**, with a second person if the first doesn't answer.
+
+---
+
+### 4. Spot the Mistakes in the AI's Version
+
+Esha asked for "an emergency pause". Find two problems.
+
+```solidity
+function pause() public {
+    _pause();
+}
+
+function deposit() external payable whenNotPaused { /* ... */ }
+
+function withdraw(uint256 amount) external { /* ... */ }
+```
+
+**Mistake 1: anyone can press it.** There is no check on `pause()`. A bored stranger can switch your app off, again and again, for the price of gas.
+
+**Mistake 2: it stops the wrong door.** Deposits are paused, and withdrawals aren't. During a theft, money can't come in, but it can still leave.
+
+---
+
+### 5. The Plan, Written on a Calm Day
+
+People don't think well at 3:12 in the morning. They read. So write one page, now:
+
+1. **Confirm.** Is it real? Who has the authority to say so, alone?
+2. **Contain.** Pause first, understand later. Where is the guardian key, and who is awake?
+3. **Talk.** A short message: "We have paused the vault while we look into a problem. Don't interact with it. The next update is at 5:00." Don't explain the bug while it can still be used, here or in another project with the same code.
+4. **Get help.** Write down the contacts for your auditors, the big exchanges, and a security group such as SEAL 911 **before** you need them.
+5. **Fix, and prove it.** Copy the attack into a test. See the test fail on the old code and pass on the new code. Then have somebody else read it.
+6. **Start again**, slowly, with low limits.
+7. **Tell the whole story.** What happened, what it cost, what you changed. No blame for individuals. The person who feels ashamed is the person who stays quiet next time.
+
+<MistakeCallout>
+  **Unpausing because it feels fixed.** The pressure is huge, and users are angry. But the attacker is watching too, with everything ready to go. If you can't show the attack failing in a test, it isn't fixed.
+</MistakeCallout>
+
+<RealityCheck>
+  After an incident, fake "refund" sites appear within hours, using your name and your logo. They ask your frightened users to connect a wallet and sign. Put this sentence in your very first message: "We will never ask you to sign something or share a seed phrase to get your money back."
+</RealityCheck>
+
+---
+
+### 6. Walk Outside in the Rain
+
+A plan nobody has tried is a wish. On a testnet, choose a quiet afternoon and don't tell the team the exact time. Break the rule on purpose in your own test vault, and start a stopwatch. How long until somebody notices? Until it's paused? Until the first message is ready?
+
+The first time, something silly goes wrong. The guardian key is on a laptop at home. The alerts go to a channel nobody opens. **That is the point.** Every silly thing you find on a calm afternoon is one you don't find on a Sunday at 3:12.
+
+<LessonChallenge id="incident-first-ten-minutes">
+Your alarm says the vault holds 2 ETH less than it owes. You are the guardian, it is night, and nobody else is answering. Write what you do in the first ten minutes, in order, including the exact message you publish. What do you deliberately not do yet?
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Prepare for the Bad Day with AI"
+  prompt="Read my contract: [paste code]. 1) List the rules that must always be true and can be checked from outside, and write a viem script that checks them every few seconds at a single block number and sends an alert, including when the script itself fails. 2) For each function, say whether a pause should stop it and what that costs honest users. 3) Draft a one-page incident plan with names left blank for me to fill in, and a first public message that does not reveal technical details. 4) Write Foundry tests proving that only the guardian or owner can pause, only the owner can unpause, and no money leaves while paused."
+  watchFor={[
+    "pause() or unpause() without an access check.",
+    "A function that moves money and was left out of the pause. Check every path, not only withdraw.",
+    "A watcher that catches its own errors and stays silent."
+  ]}
+  deployChecks={[
+    "Trigger every alert once on a testnet and confirm that a person receives it.",
+    "Pause and unpause a test deployment with the real people and the real devices.",
+    "Print the plan, or keep it somewhere that works when your main tools are down.",
+    "Put the next practice in the calendar."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-6/module-3"
+  title="Module Check: Running in Production"
+  scope="module"
+  trackSlug="track-6"
+  moduleSlug="module-3"
+  lessonSlug="monitoring-and-incident-response"
+  questions={[
+    {
+      question: "Why can the guardian pause the vault but not unpause it?",
+      options: [
+        "Because unpausing costs more gas",
+        "So that the fast, easy-to-reach key can do little harm if it is stolen",
+        "Because Pausable allows only one person per function"
+      ],
+      correctIndex: 1,
+      explanation: "Stopping must be quick, so its key is less protected. Starting again should need several people and a clear head.",
+      topic: "Emergency Pause"
+    },
+    {
+      question: "Your monitoring script has sent no alerts for a week. What do you know?",
+      options: [
+        "That the contract is safe",
+        "That nobody has used the contract",
+        "Nothing, until you also know that the script is still running"
+      ],
+      correctIndex: 2,
+      explanation: "A stopped script is silent too. Alert on its failures, and check from a second place that it is alive.",
+      topic: "Monitoring"
+    },
+    {
+      question: "A thief gets the admin key of a contract that is owned by a timelock and a multisig. What is the thief's situation?",
+      options: [
+        "One key is not enough, and even with enough keys the change is public and can be cancelled during the wait",
+        "The thief can take everything at once",
+        "The thief owns the contract after two days, and nobody can stop it"
+      ],
+      correctIndex: 0,
+      explanation: "The multisig removes the single point of failure. The timelock turns a surprise into a warning, as long as someone is watching.",
+      topic: "Multisigs & Timelocks"
+    },
+    {
+      question: "What must stay the same when you upgrade a proxy to a new implementation?",
+      options: [
+        "The number of functions",
+        "The order and types of the existing storage variables",
+        "The address of the implementation"
+      ],
+      correctIndex: 1,
+      explanation: "The proxy's data stays in its slots. New code must give those slots the same meaning and add new variables only at the end.",
+      topic: "Upgrades"
+    },
+    {
+      question: "Your backend's transaction is stuck. Which action can cause a double payment?",
+      options: [
+        "Sending the same signed transaction to a second provider",
+        "Replacing it with the same nonce and higher fees",
+        "Signing a new transaction with the next nonce"
+      ],
+      correctIndex: 2,
+      explanation: "Two different nonces are two different payments, and both can go through. The same nonce can be used only once.",
+      topic: "Safe Retries"
+    }
+  ]}
+/>
