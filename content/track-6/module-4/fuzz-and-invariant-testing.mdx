@@ -1,0 +1,276 @@
+---
+title: "Fuzz and invariant testing"
+description: "Let the computer try thousands of strange inputs, and state the rules that must never break."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 2
+moduleName: "Contract Attacks & Testing"
+lesson: 3
+difficulty: "advanced"
+estimatedMinutes: 13
+tags: ["testing", "foundry", "security"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "Adds tests that search for problems nobody on the team thought of."
+---
+
+# Fuzz and Invariant Testing
+
+You give a toy to a careful adult, and they press the buttons in the order the manual says. You give it to a three-year-old, and within a minute it's upside down, in the bath, with two buttons held at once.
+
+Your tests so far are the careful adult. You chose the inputs, so they check only what you already thought of. Attackers are the three-year-old. The good news is that you can hire one.
+
+---
+
+### 1. A Quick Reminder: Foundry
+
+[Back in Track 1](/learn/track-1/module-1/run-and-test-a-contract) you met **Foundry**, a tool that runs Solidity tests with `forge test`. Four things are enough for today:
+
+- `setUp()` runs before each test, so every test starts fresh.
+- A function whose name starts with `test` is a test.
+- `assertEq(a, b)` fails the test if the two values differ.
+- `vm.deal` gives an address test ETH, and `vm.prank` makes the next call come from another address.
+
+---
+
+### 2. The Contract
+
+Three winners share every prize. There are **two bugs** here. Read it as you would in a review, and see if you can find them before the computer does.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract PrizePot {
+    address[3] public winners;
+    mapping(address => uint256) public owed;
+    uint256 public totalOwed;
+
+    constructor(address[3] memory _winners) {
+        winners = _winners;
+    }
+
+    function addPrize() external payable {
+        uint256 share = msg.value / 3;
+        for (uint256 i = 0; i < 3; i++) {
+            owed[winners[i]] += share;
+        }
+        totalOwed += msg.value;
+    }
+
+    function claim() external {
+        uint256 amount = owed[msg.sender];
+        owed[msg.sender] = 0;
+        (bool ok, ) = msg.sender.call{value: amount}("");
+        require(ok, "Transfer failed");
+    }
+}
+```
+
+Now the test most of us would write. Add 300 wei, and check that the three shares add up to 300. It passes. Is the contract right? We know it's right **for 300**.
+
+---
+
+### 3. Fuzzing: Let the Computer Choose
+
+Give a test function a parameter, and Foundry fills it in with random values, 256 different ones by default. That is a **fuzz test**. You no longer say "300 works". You say what must be true for **every** amount.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {Test} from "forge-std/Test.sol";
+import {PrizePot} from "../src/PrizePot.sol";
+
+contract PrizePotFuzzTest is Test {
+    PrizePot pot;
+    address[3] winners = [makeAddr("esha"), makeAddr("manas"), makeAddr("sakshi")];
+
+    function setUp() public {
+        pot = new PrizePot(winners);
+    }
+
+    function testFuzz_SharesAddUpToThePrize(uint96 prize) public {
+        vm.deal(address(this), prize);
+        pot.addPrize{value: prize}();
+
+        uint256 sum = pot.owed(winners[0]) + pot.owed(winners[1]) + pot.owed(winners[2]);
+        assertEq(sum, prize);
+    }
+}
+```
+
+Why `uint96` and not `uint256`? It already covers far more ETH than exists, so nothing realistic is missed.
+
+Two out of three random numbers don't divide by 3, so this test should fail almost at once. Foundry prints the input that broke it, called the **counterexample**. Suppose it is 100: each winner gets 33, the sum is 99, and one wei is owed to nobody. It stays in the contract forever. One wei is nothing. A rule you believed in that isn't true is not nothing.
+
+The fix is to give the remainder to somebody. One line, after the loop:
+
+```solidity
+owed[winners[0]] += msg.value - share * 3;
+```
+
+---
+
+### 4. Spot the Mistake in the AI's Fix
+
+Esha pasted the failing test into an AI tool and said "make it pass". It did:
+
+```solidity
+function testFuzz_SharesAddUpToThePrize(uint96 prize) public {
+    vm.assume(prize % 3 == 0);
+    // ...the rest is unchanged
+}
+```
+
+<MistakeCallout>
+  `vm.assume` throws away every input that doesn't fit the condition. So this test now tries only prizes that divide by 3, which are exactly the ones that never had a problem. Everything is green, and the bug is still there. **When a fuzz test fails, the first suspect is the contract, not the test.** Use `vm.assume` and `bound` only to rule out inputs that truly can't happen, and say why in a comment.
+</MistakeCallout>
+
+---
+
+### 5. Invariants: Let the Computer Choose the Story Too
+
+Bug one is fixed and the fuzz test passes. Bug two is still there. Why wasn't it found? Because the fuzz test makes **one** call to a fresh contract, and bug two needs a story: someone adds a prize, then someone claims it.
+
+An **invariant** is a rule that must be true at every moment, whatever happened before. "The bank always has at least what it owes." You have met one already: Uniswap's `x * y = k`. For our pot:
+
+> `totalOwed` is always the sum of what the three winners are owed.
+
+In an **invariant test**, Foundry calls random functions in a random order with random inputs, and checks your rule along the way. If it calls the pot directly, though, most calls are useless, because random strangers have nothing to claim. So you put a small contract in between, called a **handler**, that turns random numbers into sensible actions:
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {Test} from "forge-std/Test.sol";
+import {PrizePot} from "../src/PrizePot.sol";
+
+contract Handler is Test {
+    PrizePot public pot;
+
+    constructor(PrizePot _pot) {
+        pot = _pot;
+    }
+
+    function addPrize(uint256 amount) external {
+        amount = bound(amount, 0, 100 ether);
+        vm.deal(address(this), amount);
+        pot.addPrize{value: amount}();
+    }
+
+    function claim(uint256 who) external {
+        address winner = pot.winners(who % 3);
+        vm.prank(winner);
+        pot.claim();
+    }
+}
+
+contract PrizePotInvariantTest is Test {
+    PrizePot pot;
+    address[3] winners = [makeAddr("esha"), makeAddr("manas"), makeAddr("sakshi")];
+
+    function setUp() public {
+        pot = new PrizePot(winners);
+        targetContract(address(new Handler(pot)));
+    }
+
+    function invariant_TotalOwedMatchesTheWinners() public view {
+        uint256 sum = pot.owed(winners[0]) + pot.owed(winners[1]) + pot.owed(winners[2]);
+        assertEq(pot.totalOwed(), sum);
+    }
+}
+```
+
+- `bound` squeezes any random number into the range you give it.
+- `targetContract` says "press the buttons on this one".
+- The function whose name starts with `invariant` is the rule. It only looks; it never acts.
+
+Now the toddler gets to work: add, add, claim. After the claim, the winner is owed 0, but `totalOwed` hasn't moved. The rule is broken, and Foundry prints the **sequence of calls** that broke it. The missing line in `claim()` goes before the transfer:
+
+```solidity
+totalOwed -= amount;
+```
+
+Did you find both bugs in section 2? Many people spot the rounding and miss the total, because the line that is wrong is a line that **isn't there**. Reading finds wrong lines. Rules find missing ones.
+
+<RealityCheck>
+  Green doesn't mean proven. A fuzz test tries a few hundred inputs out of an enormous number, and it checks only the rule you wrote. If your rule is weak, such as "the total is never negative" on a type that can't be negative, it will pass forever and tell you nothing. Always break the contract on purpose once, and watch the test fail.
+</RealityCheck>
+
+<LessonChallenge id="fuzz-invariant-lending-rules">
+Go back to Radhika's lending app from the last lesson. Write three rules in plain English that must be true after any sequence of deposits, loans, repayments and withdrawals. For each one, describe a bug that would break it.
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Write Rules First, Tests Second"
+  prompt="Here is my Solidity contract: [paste code]. Do not write code yet. List the rules that must always be true, in plain English, and for each one name a bug that would break it. Wait for me to correct the list. Then write Foundry fuzz tests for rules about a single call, and a handler with invariant tests for rules about many calls in a row. Explain every use of vm.assume and bound. If a test fails, show me the counterexample and explain the bug. Never change a test to make it pass without asking me."
+  watchFor={[
+    "vm.assume or a narrow bound that hides the failing input.",
+    "Invariant tests where most calls revert, so almost nothing is really being tested. Look at the call summary Foundry prints.",
+    "Rules that copy the contract's own formula. If the formula is wrong, both are wrong together."
+  ]}
+  deployChecks={[
+    "Run forge test yourself and read the number of runs and reverts, not only the green tick.",
+    "Put each bug back one at a time and confirm that a test fails.",
+    "Before a release, raise the number of runs in foundry.toml and let it work for longer."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-6/module-4"
+  title="Module Check: Contract Attacks & Testing"
+  scope="module"
+  trackSlug="track-6"
+  moduleSlug="module-4"
+  lessonSlug="fuzz-and-invariant-testing"
+  questions={[
+    {
+      question: "What does an invariant test find that a single-call fuzz test can miss?",
+      options: [
+        "Spelling mistakes in function names",
+        "Bugs that need several calls in a certain order",
+        "Contracts that are too expensive to deploy"
+      ],
+      correctIndex: 1,
+      explanation: "A fuzz test varies the input of one call. An invariant test also varies which calls happen and in what order.",
+      topic: "Invariant Testing"
+    },
+    {
+      question: "A fuzz test fails for the input 100. Your AI tool adds vm.assume so that 100 is never tried. What should you do?",
+      options: [
+        "Accept it, because the test passes now",
+        "Delete the test",
+        "Reject it and find out why 100 breaks the rule"
+      ],
+      correctIndex: 2,
+      explanation: "The counterexample is the valuable part. Filtering it out hides the bug from you, not from an attacker.",
+      topic: "Prompting & AI Setup"
+    },
+    {
+      question: "A swap function has a minimum output, but your contract always passes 0. What have you protected?",
+      options: [
+        "Nothing, because any price is accepted",
+        "The swap, because the argument exists",
+        "Only large swaps"
+      ],
+      correctIndex: 0,
+      explanation: "A guard that is switched off is not a guard. The minimum must come from a quote made before the transaction.",
+      topic: "Slippage Limits"
+    },
+    {
+      question: "A lending contract takes its price from the current reserves of one pool. What is the real bug?",
+      options: [
+        "Flash loans exist",
+        "One trade can change the price the contract trusts",
+        "The pool charges a fee"
+      ],
+      correctIndex: 1,
+      explanation: "Flash loans only make the attack cheaper. The contract trusted a number that anyone can move within one transaction.",
+      topic: "Oracle Manipulation"
+    }
+  ]}
+/>

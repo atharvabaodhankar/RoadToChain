@@ -1,0 +1,212 @@
+---
+title: "Oracles and price manipulation"
+description: "Contracts cannot see the outside world. Where prices come from, and how attackers bend them with borrowed money."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 2
+moduleName: "Contract Attacks & Testing"
+lesson: 2
+difficulty: "advanced"
+estimatedMinutes: 12
+tags: ["security", "oracles", "defi"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "Shows where outside data enters a contract and how to check it before trusting it."
+---
+
+# Oracles and Price Manipulation
+
+Picture a pawn shop. You bring in a ring, the owner looks up the price of gold, and lends you part of its value. Now suppose the owner gets the gold price from a chalkboard outside the door, and you are allowed to write on it.
+
+That is how a lending contract gets emptied. Nobody breaks the lock. They change the number on the chalkboard, and the contract hands over the money by itself.
+
+---
+
+### 1. Why Can't a Contract Just Look Up the Price?
+
+You would call an API. A contract can't. Every node has to run the same transaction and get exactly the same result, today and in ten years. If each node asked a website for the price, they would get different answers and could never agree on the block.
+
+So a contract knows only what is already on the chain. Anything from outside, such as a price, a football score or the weather, has to be **brought in by a transaction**. Whatever brings it in is called an **oracle**.
+
+That sounds like plumbing, but it's a trust decision. Your contract is only as honest as its oracle.
+
+---
+
+### 2. The Tempting Shortcut
+
+Radhika is building a small lending app: deposit ETH, borrow USDC. It needs the price of ETH. And there is already a price on the chain, in a Uniswap pool. If the pool holds 100 ETH and 200,000 USDC, one ETH is worth 2,000 USDC. No oracle needed, right?
+
+```solidity
+// DANGEROUS: the price is whatever the pool holds at this second
+function ethPriceInUsdc() public view returns (uint256) {
+    return (pool.usdcReserve() * 1e18) / pool.ethReserve();
+}
+```
+
+This is called the **spot price**. In the last lesson you watched a 20,000 USDC trade move a pool. So who can write on this chalkboard? Anybody with enough money to trade.
+
+"But who has that much money?" For one transaction, everybody.
+
+---
+
+### 3. Flash Loans: Rich for One Transaction
+
+A **flash loan** lends you a huge amount with no deposit and no credit check, on one condition: you pay it back **before the same transaction ends**. If you don't, the whole transaction reverts, as if the loan never happened. The lender can't lose, so it can lend to strangers.
+
+There are honest uses. But it also means "an attacker would need millions" is no longer a defence. Here is what happens to Radhika's app, ignoring fees:
+
+1. The attacker already has 10 ETH, worth 20,000 USDC. They flash-borrow 600,000 USDC.
+2. They spend it all in the pool. It now holds 800,000 USDC and 25 ETH, and the attacker has 75 ETH.
+3. Radhika's contract asks the pool: 800,000 / 25 = **32,000 USDC per ETH**. Sixteen times too high.
+4. They deposit their 10 ETH, which now looks like 320,000 USDC. The app lends up to 75% of that, so they borrow **240,000 USDC**.
+5. They sell the 75 ETH back to the pool for 600,000 USDC and repay the flash loan.
+
+They walk away with 240,000 USDC and leave 10 ETH behind, worth 20,000. One transaction, start to finish. There was no moment in which Radhika could have reacted.
+
+Was the flash loan the bug? No, only the fuel. A rich attacker could do the same without one. **The bug is trusting a number that a single trade can change.**
+
+---
+
+### 4. A Better Source, and How to Check It
+
+A **price feed** collects prices from many markets through many independent operators, and publishes the result on-chain. Chainlink is the best-known one. One trade in one pool barely moves it. But you still have to check what it tells you.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+interface IPriceFeed {
+    function latestRoundData()
+        external
+        view
+        returns (
+            uint80 roundId,
+            int256 answer,
+            uint256 startedAt,
+            uint256 updatedAt,
+            uint80 answeredInRound
+        );
+}
+
+contract EthValuer {
+    IPriceFeed public immutable feed; // ETH/USD, 8 decimals
+    uint256 public immutable maxAge;  // in seconds
+
+    constructor(IPriceFeed _feed, uint256 _maxAge) {
+        feed = _feed;
+        maxAge = _maxAge;
+    }
+
+    /// Value of an amount of wei, in dollars with 6 decimals, like USDC
+    function valueOf(uint256 weiAmount) external view returns (uint256) {
+        (, int256 answer, , uint256 updatedAt, ) = feed.latestRoundData();
+
+        require(answer > 0, "Bad price");
+        require(block.timestamp - updatedAt <= maxAge, "Price is too old");
+
+        return (weiAmount * uint256(answer)) / 1e20;
+    }
+}
+```
+
+- The empty places between the commas are values we don't need.
+- `answer > 0` matters because the feed's type can hold negative numbers, and a broken feed can return zero.
+- `updatedAt` is when the price last changed on-chain. A feed that stopped last night still answers politely with last night's price. Each feed's page says how often it promises to update, and `maxAge` should be a little longer than that.
+- Where does `1e20` come from? ETH has 18 decimals and this feed has 8, so multiplying gives 26. We want 6. 26 − 6 = 20.
+
+If the price is too old, the function reverts. New loans stop, which is annoying. Lending against a wrong price is worse.
+
+**Can you use a pool at all?** Yes, if you use its average over a longer time, called a **TWAP** (time-weighted average price). An attacker then has to hold the price in the wrong place for many blocks while arbitrage bots trade against them. It's safest with big, busy pools, and it reacts slowly when the real price falls fast.
+
+---
+
+### 5. Spot the Mistakes in the AI's Version
+
+Radhika told an AI tool to "use Chainlink instead". Both of these bugs compile, and a test with a fake feed at a fixed price might miss them.
+
+```solidity
+// Should return the value in dollars with 6 decimals
+function valueOf(uint256 weiAmount) external view returns (uint256) {
+    (, int256 answer, , , ) = feed.latestRoundData();
+    return (weiAmount * uint256(answer)) / 1e18;
+}
+```
+
+**Mistake 1: it throws away the date.** `updatedAt` is skipped, and nothing checks that `answer` is positive. An old or broken price is used as if it were fresh.
+
+**Mistake 2: the decimals are wrong.** Dividing by 1e18 leaves 8 decimals, but the rest of the app expects 6. One ETH at 2,000 dollars is read as 200,000. You don't need an attacker for this one, because every honest user can borrow a hundred times too much.
+
+<MistakeCallout>
+  **"We use Chainlink, so we're safe."** A good feed, used carelessly, is still a chalkboard. Check the sign, the age and the decimals, and test each one with a fake feed that returns bad values.
+</MistakeCallout>
+
+<RealityCheck>
+  Price is the famous case, but the question is bigger. A temperature sensor, an admin typing in exam results, your own backend signing a score: each is an oracle. Ask who can change the number, what they gain, and what your contract does when the number is missing.
+</RealityCheck>
+
+<LessonChallenge id="oracle-manipulation-vault">
+Manas prices a small community token by reading its only pool, which holds about 5,000 dollars. "Nobody would bother attacking something this small," says Manas. The lending app that uses this price holds 300,000 dollars. Explain who would bother, and suggest two changes, at least one of which isn't a different price source.
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Check Every Outside Number With Your AI Agent"
+  prompt="List every place this contract uses a value that comes from outside it, such as a price, a balance, a pool reserve or a signed number: [paste code]. For each one, say who can change it, whether it can be changed within a single transaction, and what happens if it is zero, negative, hours old or 16 times too high. Replace pool spot prices with a price feed, check the sign, the age and the decimals, and show the decimal arithmetic in a comment. Write Foundry tests with a mock feed that returns each bad value, and a test that moves my own test pool before borrowing."
+  watchFor={[
+    "Any price calculated from current reserves or from a token balance.",
+    "latestRoundData used without checking updatedAt and answer.",
+    "Decimals that were assumed. Read them from the feed and the token, then write the sum down."
+  ]}
+  deployChecks={[
+    "Take the feed address from the provider's own documentation for your exact network, not from the AI's memory.",
+    "On a testnet, value exactly 1 ETH and compare the result with a price website.",
+    "On a Layer 2, read the provider's advice on checking that the network itself was not recently down.",
+    "Limit how much can be borrowed in total, so a wrong price has a maximum cost."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-6/module-4/oracle-manipulation"
+  title="Chapter Check: Oracles & Price Manipulation"
+  scope="chapter"
+  trackSlug="track-6"
+  moduleSlug="module-4"
+  lessonSlug="oracle-manipulation"
+  questions={[
+    {
+      question: "Why can't a smart contract fetch a price from a website?",
+      options: [
+        "Every node must get the same result when it runs the transaction, and a website can give different answers",
+        "Websites charge too much",
+        "Solidity has no way to store a price"
+      ],
+      correctIndex: 0,
+      explanation: "Nodes must agree on the result, now and whenever the block is checked again. Outside data has to arrive in a transaction.",
+      topic: "Oracles"
+    },
+    {
+      question: "What makes a flash loan possible without any deposit?",
+      options: [
+        "The lender checks your wallet history",
+        "The lender can take your NFTs",
+        "If it isn't repaid in the same transaction, everything reverts as if it never happened"
+      ],
+      correctIndex: 2,
+      explanation: "The loan either comes back or never existed. That is why an attacker's budget is no longer a limit you can rely on.",
+      topic: "Flash Loans"
+    },
+    {
+      question: "A lending contract uses a Chainlink feed but ignores updatedAt. What can go wrong?",
+      options: [
+        "Nothing, because feeds never stop",
+        "If updates stop, the contract keeps lending against an old price",
+        "The contract can no longer be deployed"
+      ],
+      correctIndex: 1,
+      explanation: "The feed keeps returning its last answer. Only your age check notices that it is old.",
+      topic: "Price Feed Checks"
+    }
+  ]}
+/>

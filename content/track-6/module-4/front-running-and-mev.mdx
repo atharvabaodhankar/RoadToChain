@@ -1,0 +1,244 @@
+---
+title: "Front-running and MEV"
+description: "Waiting transactions are public, so others can act on yours first. How sandwich attacks work and how to limit them."
+track: 6
+trackName: "Security & Production Engineering"
+trackColor: "#f97316"
+module: 2
+moduleName: "Contract Attacks & Testing"
+lesson: 1
+difficulty: "advanced"
+estimatedMinutes: 12
+tags: ["security", "mev", "mempool"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "Teaches the limits every swap, claim and reveal needs when strangers can see it coming."
+---
+
+# Front-Running and MEV
+
+Imagine you are at an auction, and you have to shout your bid through a door before you may walk in. Everyone in the corridor hears the number. One of them has a faster pass, walks in ahead of you, and bids first.
+
+That corridor is the **mempool**. On Ethereum mainnet, a transaction normally waits there before a validator puts it in a block, and while it waits, anyone can read it: who you are, which contract you are calling, and with what numbers. Your contract can be perfect and this still happens, because nobody is breaking your code. They are reading your mail and acting first.
+
+---
+
+### 1. Who Decides the Order?
+
+Not the clock. Whoever builds the block chooses the order inside it, and people pay to be placed where they want.
+
+- **Front-running** means getting your transaction in just before somebody else's, because you saw theirs coming.
+- **Back-running** means landing right after it.
+- **MEV**, maximal extractable value, is the name for all the profit that can be made by choosing what goes in a block and in which order.
+
+Not all of it is an attack. The arbitrage bots from [the Uniswap lesson](/learn/track-3/module-2/how-uniswap-actually-works), which bring a pool's price back in line, are MEV too. The kind that hurts your users is the sandwich.
+
+---
+
+### 2. A Sandwich, With Real Arithmetic
+
+A pool holds 100 ETH and 200,000 USDC, so one ETH costs about 2,000 USDC. Esha wants to buy ETH with 20,000 USDC. To keep the numbers clean, ignore fees.
+
+**If nobody interferes:** the product must stay at 100 × 200,000 = 20,000,000. After Esha's payment the pool has 220,000 USDC, so it keeps 20,000,000 / 220,000 = 90.91 ETH. Esha receives **9.09 ETH**.
+
+**Now a bot sees it waiting:**
+
+| Step | Who | What happens | Pool afterwards |
+| :--- | :--- | :--- | :--- |
+| 1 | Bot | Pays 20,000 USDC, gets 9.09 ETH | 90.91 ETH, 220,000 USDC |
+| 2 | Esha | Pays 20,000 USDC, gets only **7.58 ETH** | 83.33 ETH, 240,000 USDC |
+| 3 | Bot | Sells its 9.09 ETH, gets about 23,607 USDC | 92.42 ETH, 216,393 USDC |
+
+The bot put in 20,000 USDC and took out about 23,607. Esha got 1.5 ETH less than expected. The pool worked exactly as designed in all three steps. That is why it's called a **sandwich**: Esha's trade is the filling.
+
+So what did Esha's transaction forget to say? It said "buy ETH with 20,000 USDC". It never said **"but only if I get at least this much"**.
+
+---
+
+### 3. Say Your Limits Out Loud
+
+This tiny pool does only the arithmetic. I removed the real token transfers so you can see the two guards.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract TinyPool {
+    uint256 public ethReserve = 100 ether;
+    uint256 public usdcReserve = 200_000e6; // USDC has 6 decimals
+
+    function quoteEthOut(uint256 usdcIn) public view returns (uint256) {
+        return (ethReserve * usdcIn) / (usdcReserve + usdcIn);
+    }
+
+    function buyEth(uint256 usdcIn, uint256 minEthOut, uint256 deadline)
+        external
+        returns (uint256 ethOut)
+    {
+        require(block.timestamp <= deadline, "Too late");
+
+        ethOut = quoteEthOut(usdcIn);
+        require(ethOut >= minEthOut, "Price moved too far");
+
+        usdcReserve += usdcIn;
+        ethReserve -= ethOut;
+    }
+}
+```
+
+- `minEthOut` is the smallest amount you will accept. The gap between the quote you saw and this minimum is your **slippage tolerance**.
+- `deadline` stops a transaction that has been waiting for hours from running at a price you no longer want.
+
+Esha's app quotes 9.09 ETH, takes off 0.5%, and sends `minEthOut` = 9.045 ETH. When the bot goes first, Esha's trade would give 7.58 ETH, so it reverts. Esha pays a little gas for the failure, and the bot has nothing to sandwich.
+
+Does that make it perfect? No. A bot can still push the price right up to your limit. The limit doesn't remove the attack; it **caps what it can cost you**. A tolerance of 0.5% caps it at 0.5%. A tolerance of 20% is an invitation.
+
+---
+
+### 4. Spot the Mistakes in the AI's Version
+
+Tejas asked an AI tool for a contract that swaps its own USDC on an exchange like Uniswap. The exchange has both guards, and the AI filled in every argument. What went wrong?
+
+```solidity
+function sellAll(uint256 amount) external onlyOwner {
+    router.swapExactTokensForETH(
+        amount,
+        0,                  // minimum out
+        path,
+        address(this),
+        block.timestamp     // deadline
+    );
+}
+```
+
+**Mistake 1: the minimum is 0.** It says "I accept anything, even nothing". The guard is there, switched off.
+
+**Mistake 2: the deadline is `block.timestamp`.** That value is filled in when the transaction finally runs, so "now is not later than now" is always true. A deadline has to be chosen by the person sending the transaction, before it starts waiting.
+
+<MistakeCallout>
+  **The fix that isn't one.** Tell the AI "don't use 0" and it will often ask the pool for a quote **inside the same function** and use that as the minimum. But if a bot went first, the pool's price is already bent, and you are asking the bent ruler to measure itself. The minimum must be worked out beforehand, off-chain, and passed in as an argument.
+</MistakeCallout>
+
+---
+
+### 5. When There Is No Price to Limit
+
+What if the secret itself is the prize? Say a contract pays whoever sends the right answer to a riddle. You send the answer. A bot copies it out of the mempool and gets there first. A minimum amount can't help you here.
+
+The trick is to send it in two steps, like a sealed envelope. This is called **commit and reveal**:
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract Riddle {
+    bytes32 public immutable answerHash;
+    mapping(address => bytes32) public commitment;
+    mapping(address => uint256) public committedAt;
+
+    constructor(bytes32 _answerHash) payable {
+        answerHash = _answerHash;
+    }
+
+    // Step 1: send the sealed envelope
+    function commit(bytes32 sealedAnswer) external {
+        commitment[msg.sender] = sealedAnswer;
+        committedAt[msg.sender] = block.number;
+    }
+
+    // Step 2, in a later block: open it
+    function reveal(string calldata answer, bytes32 salt) external {
+        require(commitment[msg.sender] != bytes32(0), "Commit first");
+        require(block.number > committedAt[msg.sender], "Wait one block");
+        require(
+            keccak256(abi.encode(msg.sender, answer, salt)) == commitment[msg.sender],
+            "Does not match your envelope"
+        );
+        require(keccak256(bytes(answer)) == answerHash, "Wrong answer");
+
+        (bool ok, ) = msg.sender.call{value: address(this).balance}("");
+        require(ok, "Transfer failed");
+    }
+}
+```
+
+The envelope is a hash of your address, your answer and a random **salt**. Without the salt, a bot could hash likely answers until one matched. With your address inside, a copied envelope is useless to anybody else.
+
+When you open it, the bot finally sees the answer. But it has no earlier envelope of its own, so it must commit and wait a block, and by then you should be paid. "Should" is the honest word: if your reveal is delayed for long enough, the bot can still get there, so real designs use separate time windows for committing and revealing. (This also needs an answer that is hard to guess, because `answerHash` is public too.)
+
+---
+
+### 6. Taking a Private Corridor
+
+Some RPC services send your transaction straight to block builders instead of the public mempool. Wallets can use them, and they stop most sandwich bots from seeing you. You are now trusting that service, though, and a builder can still see the transaction.
+
+On many [Layer 2 networks](/learn/track-0/module-3/ethereum-vs-polygon), one company orders the transactions and the waiting line isn't public. Sandwiches are harder there. But it's a policy, not a guarantee, so keep your limits.
+
+<RealityCheck>
+  Read every function in your own contract and ask: "If a stranger saw this call one block early, what would they do?" If the answer is "nothing useful", you're fine. If it's "call it first" or "trade first", you need a limit, a commitment, or a design where being first doesn't pay.
+</RealityCheck>
+
+<LessonChallenge id="front-running-username">
+Sakshi builds a contract where the first person to register a name owns it. Names are cheap, and good ones can be resold. Describe what a bot does when a user registers a great name. Then redesign it using an idea from this lesson, and say what the user has to do differently.
+</LessonChallenge>
+
+<AIAgentPlaybook
+  title="Hunt for Front-Running With Your AI Agent"
+  prompt="Review this Solidity contract for front-running: [paste code]. For every external function, answer: what does a stranger learn by reading the call before it is mined, what could they do first, and what would it cost the user? Check every swap for a minimum output and a deadline that both come from the caller. Flag any minimum that is 0 or is calculated from the same pool in the same transaction, and any deadline set to block.timestamp. Suggest the smallest fix for each problem, and write Foundry tests where another account acts first."
+  watchFor={[
+    "Guards that are present but switched off, such as a minimum of 0.",
+    "A commit-reveal hash that leaves out msg.sender or the salt.",
+    "Claims that a private RPC makes limits unnecessary."
+  ]}
+  deployChecks={[
+    "On your own local test chain, trade against your own pool first and confirm that the user's swap reverts.",
+    "Check that your interface shows the minimum the user will receive, and warns about a high slippage tolerance.",
+    "Try these attacks only on contracts you deployed yourself."
+  ]}
+/>
+
+<LessonQuiz
+  quizId="track-6/module-4/front-running-and-mev"
+  title="Chapter Check: Front-Running & MEV"
+  scope="chapter"
+  trackSlug="track-6"
+  moduleSlug="module-4"
+  lessonSlug="front-running-and-mev"
+  questions={[
+    {
+      question: "Why can a bot act on your swap before it happens?",
+      options: [
+        "It has stolen your private key",
+        "Waiting transactions are usually public, and the order inside a block is not decided by who was first",
+        "The pool contract tells it about new customers"
+      ],
+      correctIndex: 1,
+      explanation: "The bot reads your waiting transaction and pays for a better place in the block. No code is broken.",
+      topic: "Mempool & Ordering"
+    },
+    {
+      question: "What does a sensible minimum output do against a sandwich?",
+      options: [
+        "It hides your transaction",
+        "It makes sandwiches impossible",
+        "It limits how much the attack can cost you, because a worse price reverts"
+      ],
+      correctIndex: 2,
+      explanation: "The price can still be pushed up to your limit. That is why a tight tolerance matters.",
+      topic: "Slippage Limits"
+    },
+    {
+      question: "AI-written code sets the swap deadline to block.timestamp inside the contract. What does that do?",
+      options: [
+        "Nothing useful, because the check passes whenever the transaction runs",
+        "It gives the user exactly one block",
+        "It makes the swap fail every time"
+      ],
+      correctIndex: 0,
+      explanation: "block.timestamp is read at the moment of execution. The sender must choose a real time limit before sending.",
+      topic: "Prompting & AI Setup"
+    }
+  ]}
+/>
