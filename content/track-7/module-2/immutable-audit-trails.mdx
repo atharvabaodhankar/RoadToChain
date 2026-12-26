@@ -1,6 +1,6 @@
 ---
 title: "Audit trails — immutable history on-chain"
-description: "Event logging vs mutable SQL transaction tracking, tamper-evident audit logs, and GraphQL verification."
+description: "Event logging vs database transaction tracking."
 track: 7
 trackName: "Real-World Blockchain Systems"
 trackColor: "#06b6d4"
@@ -9,34 +9,37 @@ moduleName: "Cryptographic Trust Architecture"
 lesson: 2
 difficulty: "advanced"
 estimatedMinutes: 12
-tags: ["audit-trail", "events", "real-code", "chaincure", "civichain"]
+tags: ["audit-trail", "events", "real-code"]
 hasDiagram: false
 hasMistake: true
 hasProject: false
-realProjectSource: "ChainCure, CiviChain & ZeroLeak — immutable multi-party event audit logs"
-heroProjectContribution: "Replaces mutable SQL audit tables with tamper-proof on-chain logs indexed by The Graph."
+realProjectSource: "CiviChain & ChainCure: event-based audit log designs"
+heroProjectContribution: "Replaces an editable audit table with on-chain events that anyone can check."
 ---
 
 # Audit Trails: Immutable History On-Chain
 
-In every traditional enterprise database, there is an `audit_logs` table—and one person (the DBA or cloud admin) who can run:
+Most company databases have a table called `audit_logs`. It records who did what. And usually, somebody can run this:
 
 ```sql
 DELETE FROM audit_logs WHERE actor = 'contractor_42' AND action = 'REJECTED_STEEL';
 ```
 
-When a bridge girder fails inspection in **CiviChain**, or an exam paper leaks at 7:00 AM in **ZeroLeak**, a mutable SQL log is worthless in court because the accused party can claim *"someone edited the database."*
+One line, and the rejected steel was never rejected.
 
-That is the single cleanest superpower of EVM event logs: **append-only, cryptographically ordered, multi-party audit trails** that cost ~375 gas instead of 20,000+ gas `SSTORE` writes.
+You may say: "Our admin would never do that." Probably true. But when a bridge cracks and lawyers arrive, that isn't the question. The question is **can you prove nobody did?** With a table one person controls, you can't, even if everyone was honest.
+
+That is what an on-chain audit trail gives you: not better people, but a record that doesn't depend on them.
 
 ---
 
-### 1. Designing an Audit-Grade Solidity Event Schema
+### 1. Events Are Made for This
 
-Notice how **CiviChain** logs material inspections without dumping multi-megabyte lab PDFs into contract storage:
+In Track 1 you learned that a contract can emit **events**, and in Track 2 you indexed them. Here they do a new job: they are the permanent diary.
+
+Here is a small contract for a project like **CiviChain**, which tracks building materials. It records an inspection:
 
 ```solidity
-// contracts/CiviChainAuditLog.sol
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
@@ -47,127 +50,173 @@ contract CiviChainAuditLog is AccessControl {
 
     enum Verdict { Approved, Rejected, Quarantine }
 
-    // 3 indexed topics = instant filtering by batchId, inspector, or verdict
     event MaterialInspected(
         uint256 indexed batchId,
         address indexed inspector,
         Verdict indexed verdict,
-        bytes32 labReportSha256,
-        string ipfsCid,
-        uint256 timestamp
+        bytes32 reportHash,
+        string reportCid
     );
 
-    constructor(address multisigAdmin) {
-        _grantRole(DEFAULT_ADMIN_ROLE, multisigAdmin);
+    constructor(address adminMultisig) {
+        _grantRole(DEFAULT_ADMIN_ROLE, adminMultisig);
     }
 
     function recordInspection(
         uint256 batchId,
         Verdict verdict,
-        bytes32 labReportSha256,
-        string calldata ipfsCid
+        bytes32 reportHash,
+        string calldata reportCid
     ) external onlyRole(INSPECTOR_ROLE) {
-        emit MaterialInspected(
-            batchId,
-            msg.sender,
-            verdict,
-            labReportSha256,
-            ipfsCid,
-            block.timestamp
-        );
+        emit MaterialInspected(batchId, msg.sender, verdict, reportHash, reportCid);
     }
 }
 ```
 
-Look at what this gives municipal auditors and the public for pennies on Polygon:
-- **Zero deletion:** Not even the contract deployer can erase `MaterialInspected` from Block `#41,200,118`.
-- **Cheap storage:** Storing `ipfsCid` + `labReportSha256` inside an event `data` field costs ~8 gas/byte instead of 20,000 gas per 32-byte storage slot.
-- **Instant Timeline Reconstruction:** A Subgraph (Track 2 / Track 3) indexes every `MaterialInspected`, `ShareReleased` (ZeroLeak), and `UnitVerified` (ChainCure) event into a clean chronological audit feed.
+Why is each piece there?
+
+- **Three `indexed` fields** are the ones people will search by: which batch, which inspector, which verdict. Three is the most a normal event can have.
+- **`msg.sender` is the inspector.** Nobody types in a name. The address that signed is the address recorded.
+- **`reportHash` is the fingerprint of the PDF**, and `reportCid` says where to find it on IPFS. The PDF stays off-chain.
+- **There is no date field.** Every event already belongs to a block, and every block has a time.
+
+Notice what is missing: the contract has no function to edit or delete. If an inspector makes a mistake, they record a **second** inspection that corrects the first. Accountants have worked this way for centuries. You don't rub out a line. You add one.
 
 ---
 
-### 2. Hybrid Caching Without Losing Tamper Evidence
+### 2. What Does It Cost?
 
-Does Radhika's frontend query raw `eth_getLogs` across 5 million blocks every time an auditor opens a batch page? No—remember Track 2!
-1. **The Graph Subgraph** (or your Postgres indexer synced from finalized blocks) serves fast `< 30 ms` audit timelines.
-2. **Cryptographic Verification Button:** Any auditor can click **"Verify On-Chain Receipt"** and compare the `txHash` + `logIndex` against any independent public RPC (`eth_getTransactionReceipt`), proving the cached UI row wasn't tampered with!
+Writing a new storage slot costs about 22,000 gas. Recording the event above costs roughly 3,200 gas for all five fields.
 
-<MistakeCallout>
-  **Logging Sensitive PII in "Private" Audit Events:** Events are cheaper than storage, **not private**. Every `emit` is broadcast in plain hex inside Ethereum transaction receipts forever. Never emit student names, national IDs, medical diagnoses, or unencrypted ZeroLeak share secrets in events—emit only pseudonymous IDs, salted commitments, and encrypted/hashed pointers.
-</MistakeCallout>
+So why not use events for everything? Because there is a catch: **contracts can't read events.** They are for people and indexers. If your contract must check tomorrow whether batch 8841 was rejected, store the verdict in a mapping too. Ask one question: *does the chain need to act on this later, or do people only need to see it?*
+
+---
+
+### 3. Fast Pages That Can Still Be Checked
+
+Nobody wants to wait while your app searches millions of blocks. So an indexer reads the events and fills a normal database, and your page loads from there.
+
+But wait. Didn't we just go back to a table that somebody can edit?
+
+Yes, and that is fine, as long as every row can be **checked**. Store the transaction hash and the log's position with each row. Then add a "Verify" button that fetches the receipt from a different RPC provider and compares it with the row. The database is for speed. The chain is for arguments.
 
 <RealityCheck>
-  **Watch out for chain reorganizations (reorgs) in indexers!** On Polygon PoS or Ethereum before finality (~2 epochs / ~12–15 minutes), a recent block can occasionally reorg. Your audit indexer should either track `blockHash` and roll back unfinalized blocks on reorg, or tag recent events as `Pending Finality` until finalized.
+  A brand new block isn't final. For a short time the network can replace it with another one, which is called a **reorganisation**, or reorg. On Ethereum it takes about 13 to 15 minutes before a block is final. So save the block hash with each row, mark new rows as "pending", and remove them if that block disappears.
 </RealityCheck>
 
+---
+
+### 4. Find the Mistakes in the AI's Version
+
+Manas asked an AI tool for "a simple inspection log". There are **three** problems.
+
+```solidity
+event MaterialInspected(uint256 batchId, string inspectorName, bool passed, string reportUrl);
+
+function recordInspection(
+    uint256 batchId,
+    string calldata inspectorName,
+    bool passed,
+    string calldata reportUrl
+) external {
+    emit MaterialInspected(batchId, inspectorName, passed, reportUrl);
+}
+```
+
+**1. Anyone can write to it.** There is no role check. The contractor can record their own pass.
+
+**2. The inspector's name is typed in by the caller.** So it proves nothing, and it publishes a real person's name at the same time. It should be `msg.sender`.
+
+**3. It stores a link, not a hash.** The file behind a web address can be replaced tonight. The event will stay perfectly unchanged, pointing at a different document.
+
+This version is the reason to be careful with the word "immutable". All three lies would be kept perfectly, for ever.
+
+<MistakeCallout>
+  **Thinking events are private because they are hard to find.** Every event is public, and anyone can decode it. Never emit names, ID numbers, medical results or secrets. A plain hash of a phone number isn't safe either: there are few enough phone numbers that somebody can hash them all and compare.
+</MistakeCallout>
+
+One more honest detail. The chain proves that a record wasn't changed, but it doesn't promise that every node will serve you old receipts. Since 2025, Ethereum nodes have been allowed to drop receipts from before the 2022 Merge. If your trail must last for decades, keep your own copy of the receipts as well as the files.
+
 <AIAgentPlaybook
-  title="Design an Immutable Audit Trail & Subgraph Schema with AI"
-  prompt="Design an audit-trail Solidity event schema and matching The Graph `schema.graphql` entity for [describe workflow, e.g. CiviChain inspections]. Include up to 3 `indexed` fields per event, store only content hashes + IPFS CIDs (zero PII), and add a TypeScript verification helper using `viem.getTransactionReceipt` + `decodeEventLog` so auditors can verify any UI log row directly against an independent RPC."
+  title="Design an Audit Trail Anyone Can Check"
+  prompt="Design an on-chain audit trail for this process: [describe the steps and who does each one]. Give me: (1) one Solidity event per step, with at most three indexed fields, chosen by what people will search for; (2) the role allowed to record each one, using msg.sender as the actor; (3) a hash for every off-chain file; (4) how a mistake is corrected without editing history; (5) a matching subgraph schema that stores the block hash, transaction hash and log index; (6) a viem function that takes one database row and checks it against the receipt from a second RPC provider."
   watchFor={[
-    "Verify the event does NOT exceed 3 `indexed` parameters (Solidity compile error).",
-    "Confirm zero raw PII (emails, names, plain secrets) appears in any event parameter."
+    "A function that records history with no role check.",
+    "Names, emails or other personal data in any event field.",
+    "A verify function that asks the same server that supplied the row."
   ]}
   deployChecks={[
-    "Test `decodeEventLog` in a Vitest/Foundry script against a local Anvil transaction receipt.",
-    "Ensure your off-chain indexer handles block confirmations / reorgs before marking an audit record finalized."
+    "On a testnet, change one row in your database by hand. Your Verify button must notice.",
+    "Show new records as pending until their block is final."
   ]}
 />
 
 <LessonChallenge id="audit-trail-reorg">
-If a CiviChain indexer immediately writes an unconfirmed transaction event from Block `N` into PostgreSQL as "Finalized," and 10 seconds later Block `N` gets orphaned by a 2-block chain reorganization, what happens to your SQL audit table if you never track `blockHash`?
+Your indexer saves an inspection from a new block and marks it final straight away. Ten seconds later, a reorg replaces that block. What does your table say now, and what does the chain say? What should you have stored to notice the difference?
 </LessonChallenge>
 
 <LessonQuiz
-  quizId="track-7/module-2/immutable-audit-trails"
-  title="Module 2 Mastery Check: Cryptographic Trust Architecture"
+  quizId="track-7/module-2"
+  title="Module Check: Cryptographic Trust Architecture"
   scope="module"
   trackSlug="track-7"
   moduleSlug="module-2"
   lessonSlug="immutable-audit-trails"
   questions={[
     {
-      question: "Why do ChainCure and CiviChain emit `MaterialInspected` / `UnitVerified` events instead of storing full history arrays in Solidity `storage`?",
+      question: "A contract must refuse payment for any batch that was rejected. Is the MaterialInspected event enough?",
       options: [
-        "Events are 50x–100x cheaper than `SSTORE` storage writes, cannot be deleted retroactively, and feed fast off-chain indexers like The Graph",
-        "Events are encrypted automatically by the EVM",
-        "Solidity contracts can read past events via `SELECT *`"
+        "No, because contracts can't read events, so the verdict must also be in storage",
+        "Yes, because events are permanent",
+        "Yes, if the verdict field is indexed"
       ],
       correctIndex: 0,
-      explanation: "Events (`LOG` opcodes) provide permanent tamper-evident audit trails at a fraction of `SSTORE` gas cost, ready for Subgraph indexing.",
-      topic: "Immutable Event Logs"
+      explanation: "Events are for people and indexers. Anything the contract must act on later has to be in its storage.",
+      topic: "Events vs Storage"
     },
     {
-      question: "Manas wants to prove to a suspicious auditor that a row shown in CiviChain's Postgres-cached UI wasn't altered by the server admin. How?",
+      question: "An auditor suspects that a row in your database was edited. What is the best answer?",
       options: [
-        "Print a screenshot of the Postgres table",
-        "Include the `txHash` so anyone can fetch `eth_getTransactionReceipt` from an independent RPC and decode the immutable on-chain log",
-        "Disable HTTPS"
+        "Show a screenshot of the table",
+        "Show that only two people have the database password",
+        "Give the transaction hash, so the receipt can be fetched from an independent RPC and compared"
+      ],
+      correctIndex: 2,
+      explanation: "The auditor shouldn't need to trust you or your server. They can check the chain themselves.",
+      topic: "Verifiable Records"
+    },
+    {
+      question: "An inspector records the wrong verdict. What should happen?",
+      options: [
+        "The admin deletes the event",
+        "The inspector records a new inspection that corrects the first, and both stay visible",
+        "The contract is deployed again"
       ],
       correctIndex: 1,
-      explanation: "Because Postgres/Subgraph caches mirror on-chain logs, verifying `txHash` against any public RPC proves the UI matches immutable consensus history.",
-      topic: "Verifiable Caching"
+      explanation: "History is added to, never erased. The correction is part of the story.",
+      topic: "Immutable History"
     },
     {
-      question: "What mistake leaks user privacy even when you avoid `SSTORE` and only emit Solidity events?",
+      question: "An API accepts a wallet address from the request body and shows that person's private records. What is missing?",
       options: [
-        "Emitting raw PII (names, national IDs, GPAs, or unencrypted secrets) in event arguments, since all transaction receipts are permanently public",
-        "Using `uint256` timestamps",
-        "Marking 3 parameters as `indexed`"
+        "A longer address",
+        "Proof that the sender controls the address, such as a signed message with a nonce",
+        "A faster database"
       ],
-      correctIndex: 0,
-      explanation: "Transaction logs are 100% public forever. Only emit salted hashes, CIDs, or non-PII verification metadata.",
-      topic: "Zero-Trust Log Privacy"
-    },
-    {
-      question: "In a zero-trust Web3 architecture, what should an API server NEVER assume about an incoming request from Chrome?",
-      options: [
-        "That an HTTP JSON body like `{ verified: true }` came from your React UI unmodified—always verify cryptographic proofs or signatures server/contract-side",
-        "That the client sent UTF-8 text",
-        "That the client has an IP address"
-      ],
-      correctIndex: 0,
-      explanation: "Any user can craft arbitrary HTTP payloads outside your React app; cryptographic verification is the only real boundary.",
+      correctIndex: 1,
+      explanation: "Addresses are public. Knowing one proves nothing about who is asking.",
       topic: "Zero-Trust Boundaries"
+    },
+    {
+      question: "Why does a hash of the report protect you better than a link to it?",
+      options: [
+        "A hash is shorter",
+        "A link costs more to store",
+        "The file behind a link can change, but a changed file no longer matches its hash"
+      ],
+      correctIndex: 2,
+      explanation: "A link says where. A hash says exactly what.",
+      topic: "Content Integrity"
     }
   ]}
 />

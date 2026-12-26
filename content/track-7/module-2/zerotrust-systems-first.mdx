@@ -1,6 +1,6 @@
 ---
 title: "Zero-trust architecture from first principles"
-description: "Assume hostile actors at every boundary, enforce invariants via math, and eliminate implicit trust."
+description: "Assume hostile actors, enforce rules via math."
 track: 7
 trackName: "Real-World Blockchain Systems"
 trackColor: "#06b6d4"
@@ -13,84 +13,125 @@ tags: ["security", "zero-trust", "diagram"]
 hasDiagram: true
 hasMistake: true
 hasProject: false
-realProjectSource: "ZeroLeak, ZKredential, ProxyShield & ChainCure — trust-boundary architecture"
-heroProjectContribution: "Teaches how to design distributed Web3 systems assuming backends, browsers, and peers may be hostile."
+realProjectSource: "ZeroLeak, ZKredential, ProxyShield & ChainCure: trust-boundary architecture"
+heroProjectContribution: "Teaches how to design systems that still hold when a browser, server or insider turns hostile."
 ---
 
 # Zero-Trust Architecture from First Principles
 
 "Trust the backend." "Trust the database admin." "Trust the pharmacy."
 
-Every single system failure I've ever debugged started with an **implicit trust assumption** someone forgot to write down. **Zero-trust architecture** starts from the opposite premise: **assume every component outside your own cryptographic verifier—network proxies, IPFS gateways, client browsers, and even individual insiders—is compromised or hostile.**
+Every system failure I've debugged started with a sentence like that, and nobody had written it down. It was just assumed. Then one day the backend was wrong, or the admin's laptop was stolen, and the whole design turned out to be resting on it.
 
-Instead of hoping actors behave nicely, you enforce system invariants with **mathematics and smart contracts**.
+**Zero-trust** means you stop assuming. For every message that arrives, you ask: *if the sender is lying, what happens?* If the answer is "something bad", you add a check that doesn't depend on the sender being honest.
 
 ---
 
-### 1. The 4-Layer Trust Boundary Map
+### 1. A Castle or an Airport?
 
-Look at how **ZeroLeak**, **ZKredential**, and **ChainCure** treat every layer in the stack as untrusted:
+The old way to secure a system is a castle. There is one strong wall. Once you are inside, you can walk anywhere.
+
+An airport works differently. You show your boarding pass at security, again at the gate, and your seat is checked on the plane. Nobody says "you got past the first desk, so you must be fine".
+
+A Web3 app has at least four desks. Here they are, using projects you already know:
 
 ```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ 1. CLIENT BROWSER (Potentially compromised / modified DevTools)      │
-│    - Never trust client-submitted booleans ("isVerified: true")      │
-│    - Enforce via: Groth16 ZK proof [ZKredential] / EIP-712 sigs      │
-└───────────────────────────────┬──────────────────────────────────────┘
-                                │
-┌───────────────────────────────▼──────────────────────────────────────┐
-│ 2. API GATEWAY & BACKEND (Behind ProxyShield WAF)                    │
-│    - Never hold plaintext exam PDFs or whole AES keys [ZeroLeak]     │
-│    - Enforce via: AES-256-GCM in-browser + Shamir 3-of-5 shares      │
-└───────────────────────────────┬──────────────────────────────────────┘
-                                │
-┌───────────────────────────────▼──────────────────────────────────────┐
-│ 3. STORAGE & INDEXING (IPFS Gateways, Redis, The Graph)              │
-│    - Treat gateways as untrusted mirrors that could serve fake bytes │
-│    - Enforce via: Content-addressed CIDs + on-chain sha256 hashes    │
-└───────────────────────────────┬──────────────────────────────────────┘
-                                │
-┌───────────────────────────────▼──────────────────────────────────────┐
-│ 4. ON-CHAIN VERIFIER (Solidity State Machine)                        │
-│    - Verify every proof, Merkle leaf, role, and timelock mathematically│
-└──────────────────────────────────────────────────────────────────────┘
+1. BROWSER        Anyone can edit the page or skip it completely
+   Check with:    a signature (EIP-712) or a ZK proof          [ZKredential]
+        │
+        ▼
+2. BACKEND        The server, or one admin, could be taken over
+   Check with:    encryption before upload, and a split key     [ZeroLeak]
+        │
+        ▼
+3. FILES + INDEX  An IPFS gateway or cache could return the wrong bytes
+   Check with:    a hash stored on-chain                        [CiviChain]
+        │
+        ▼
+4. CONTRACT       The last desk. Anyone in the world can call it
+   Check with:    roles, proofs, nonces and time rules          [ChainCure]
 ```
+
+Look at desk 4 again. Even if the first three fail, the contract should still refuse a bad action. That is the test of a good design: **take away any one layer and ask what an attacker gets.**
 
 ---
 
-### 2. Three First-Principles Zero-Trust Rules
+### 2. Three Rules
 
-1. **Never Accept Claims—Verify Proofs:**
-   In **ZKredential**, Sakshi's frontend doesn't send `{ cgpaPassed: true }` to an API. It sends a ~200-byte Groth16 proof. Even if Tejas intercepts the network request with Burp Suite and edits the payload, `Groth16Verifier.verifyProof()` rejects the forged witness immediately.
-2. **Verify Content After Fetching from IPFS / CDN:**
-   Public IPFS gateways or S3 mirrors can theoretically return altered bytes or fail mid-download. In **ZeroLeak**, after downloading and decrypting the exam PDF from IPFS, the browser checks `sha256(decryptedBytes) == onChainPlaintextHash`—catching any subtle corruption or gateway substitution.
-3. **Assume Any Single Admin Key Will Leak (`K-of-N` > `1-of-1`):**
-   - **ZeroLeak** splits the AES key across `3-of-5` trustees via Shamir Secret Sharing.
-   - **ChainCure** splits manufacturing, QA approval, and pharmacy custody across separate `AccessControl` roles backed by multisigs.
+**Rule 1: ask for proof, not for an answer.**
+In ZKredential, Sakshi's browser doesn't send `{ cgpaPassed: true }`. It sends a ZK proof. If somebody changes the mark or the proof on the way, the verifier refuses it. "True" is a claim. A proof is something you can check.
+
+**Rule 2: check what you fetched, not where you fetched it from.**
+An IPFS gateway is somebody else's server. It can send you the wrong bytes by accident or on purpose. So after you download a file, hash it yourself and compare the result with the hash on-chain. If they match, you don't need to care who sent it.
+
+**Rule 3: assume one key will leak.**
+Not "might". Plan for the day it happens. Split the key, the way you did in [Shamir secret sharing](/learn/track-6/module-1/shamir-secret-sharing), so that any 3 of 5 trustees are needed. One stolen laptop gives the thief nothing useful. But the five must really be independent: five shares in one office drawer are one share.
 
 <MistakeCallout>
-  **The "Frontend-Verified" Illusion:** Checking `if (user.cgpa >= 7.5)` in React TypeScript or trusting an unsigned `POST /api/mark-verified` body from the browser provides **zero security**. Any user can open `curl` and send `{ cgpa: 9.9, verified: true }` directly to your API or contract unless cryptographic verification (`ECDSA`, `MerkleProof`, or `verifyProof`) runs at the trust boundary.
+  **The check that runs in the wrong place.** `if (user.cgpa >= 7.5)` in your React code protects nobody. Anyone can skip the page and send their own request with `curl`. A check in the browser is there to help honest users. The check that **protects** you must run on the server or in the contract.
 </MistakeCallout>
 
+---
+
+### 3. Find the Mistakes in the AI's Version
+
+Esha asked an AI tool for an endpoint that gives a badge to students above a pass mark. "Make it zero-trust," the prompt said. This came back:
+
+```typescript
+app.post("/api/claim-badge", async (req, res) => {
+  const { address, signature, cgpaPassed } = req.body;
+
+  const valid = await verifyMessage({
+    address,
+    message: "Claim my badge",
+    signature,
+  });
+
+  if (!valid) return res.status(401).end();
+  if (!cgpaPassed) return res.status(403).end();
+
+  await giveBadge(address);
+  res.json({ ok: true });
+});
+```
+
+It checks a real signature, which is better than most first drafts. There are still **two** holes. Read it as an attacker before you go on.
+
+**Hole 1: the pass mark is only a claim.** The signature proves **who** is asking. It says nothing about the mark. Anyone can sign with their own wallet and send `cgpaPassed: true`.
+
+**Hole 2: the signed message never changes.** It is "Claim my badge" for everyone, for ever. Whoever gets a copy of that signature can send it again tomorrow. This is a replay attack, the one you met in Track 1. The message needs a nonce, an expiry time and the name of your site.
+
+Do you see the pattern? The AI added security to the **first** question, "who are you?", and forgot the second, "is what you say true?". When you review a design, ask both.
+
 <RealityCheck>
-  Zero-trust does **not** mean "make the whole app slow and painful." In **Socio3 V2**, Atharva signs in smoothly with Google OAuth via Privy, and Pimlico sponsors gas—while the smart contract *still* verifies every `UserOperation` signature inside `EntryPoint` without trusting Socio3's backend to forge user actions!
+  Zero-trust doesn't have to feel unpleasant. In **Socio3 V2**, Esha can sign in with Google and post without paying gas. Behind that, her smart account still checks a signature on every action, so Socio3's own backend can't post in her name. The user sees one button. The checks are for us, not for them.
 </RealityCheck>
 
+---
+
+### 4. Where Does Trust End?
+
+Can you remove trust completely? No, and be careful with anyone who says you can. ZKredential still trusts the university to enter the right mark. ZeroLeak still trusts that 3 of its 5 trustees won't work together.
+
+So the honest goal is this: **make every trust assumption small, and write it down.** "We trust that no 3 of these 5 people cheat together" is a sentence a customer can judge. "It's on the blockchain, so it's secure" is not.
+
 <AIAgentPlaybook
-  title="Threat-Model a Web3 Stack from First Principles with AI"
-  prompt="Perform a STRIDE / zero-trust threat model on this Web3 architecture [describe frontend, backend proxy, IPFS, and smart contracts]. For each boundary, assume the upstream caller is malicious: identify any unsigned booleans, single-key admin powers, unverified IPFS reads, or client-trusted checks, and propose the exact cryptographic invariant (ZK proof, EIP-712, hash check, or multisig) to close each gap."
+  title="Threat-Model Your App, One Desk at a Time"
+  prompt="Threat-model this app: [describe the browser, backend, storage, indexer and contracts]. For each layer, assume it is fully controlled by an attacker, and everything else still works. Answer: what can the attacker read, what can they change, and which exact check in another layer stops them? Put the answers in a table. Then list every value that is believed because of who sent it. Finish with the trust assumptions that remain, one plain sentence each."
   watchFor={[
-    "Ensure the AI flags any API endpoint trusting raw wallet addresses in JSON body (`{ address: '0x...' }`) without a verified SIWE / EIP-712 signature or Privy JWT.",
-    "Check that single-EOA `onlyOwner` powers over user funds or batch approvals are flagged for multisig + timelock separation."
+    "Endpoints that accept a wallet address in the request body with no signature. An address is public, so it proves nothing.",
+    "Signatures with no nonce, expiry, site name or chain ID.",
+    "An answer that says nothing is trusted. Something always is. Ask again."
   ]}
   deployChecks={[
-    "Verify every critical state change on-chain validates a cryptographic proof, signature, or role—never a frontend flag.",
-    "Confirm downloaded IPFS files are checked against an on-chain CID or SHA-256 hash before rendering."
+    "Call every endpoint with curl and false data. It should refuse without help from your front end.",
+    "Hash downloaded files and compare them with the stored hash before you show them.",
+    "Check that the holders of a split key or multisig use separate devices and are separate people."
   ]}
 />
 
 <LessonChallenge id="zerotrust-ipfs-gateway">
-Suppose an attacker compromises a third-party IPFS HTTP gateway and swaps a CiviChain steel quality lab PDF with a forged PDF showing higher strength ratings. How does storing the `sha256` hash (or verifiable CIDv1) on-chain defeat that attack automatically?
+An attacker takes over an IPFS gateway and swaps a failed steel report for a forged one that passes. Describe, step by step, how an app can notice. Then name one attack this check does not stop.
 </LessonChallenge>
 
 <LessonQuiz
@@ -102,37 +143,48 @@ Suppose an attacker compromises a third-party IPFS HTTP gateway and swaps a Civi
   lessonSlug="zerotrust-systems-first"
   questions={[
     {
-      question: "What is the core principle of zero-trust architecture in Web3?",
+      question: "An endpoint checks a signature, then trusts isAdult: true from the same request. What is wrong?",
       options: [
-        "Ban all backend servers and put all UI code in Solidity",
-        "Assume every upstream component (browser, API, gateway, single insider) may be compromised, and enforce invariants with cryptographic proofs and role separation",
-        "Never use HTTPS"
+        "Signatures can't be used on a server",
+        "The signature proves who sent it, not that the claim is true",
+        "The value should be a number"
       ],
       correctIndex: 1,
-      explanation: "Zero-trust replaces implicit trust in servers or operators with mathematical verification (signatures, hashes, ZK proofs, K-of-N thresholds) at each boundary.",
-      topic: "Zero-Trust Principles"
+      explanation: "Two questions need two checks: who are you, and is what you say true?",
+      topic: "Proof vs Claim"
     },
     {
-      question: "Why does ZeroLeak verify `sha256(decryptedPdf) == onChainPlaintextHash` after fetching ciphertext from IPFS?",
+      question: "Your app downloads a report from a gateway you have never used. What makes it safe to show?",
       options: [
-        "To compress the PDF before printing",
-        "To guarantee neither the IPFS gateway nor an attacker swapped or corrupted the file bytes",
-        "Because Web Crypto requires SHA-256 after AES-GCM"
+        "The gateway uses HTTPS",
+        "The file opens without an error",
+        "Its hash matches the one stored on-chain"
       ],
-      correctIndex: 1,
-      explanation: "Anchoring the expected digest on-chain ensures any tampered payload fetched from any gateway is immediately detected.",
+      correctIndex: 2,
+      explanation: "HTTPS protects the connection, not the content. A matching hash proves you have the same bytes that were recorded.",
       topic: "Content Integrity"
     },
     {
-      question: "Esha builds a React endpoint `POST /api/claim-badge` that accepts `{ wallet: '0x...', cgpaPassed: true }`. What is broken?",
+      question: "A 3-of-5 key is split between five people, but one IT manager stores all five shares. How many people must be attacked?",
       options: [
-        "The backend blindly trusts a client-asserted boolean without verifying a signature or ZK proof",
-        "JSON cannot pass booleans",
-        "React cannot send POST requests"
+        "One",
+        "Three",
+        "Five"
       ],
       correctIndex: 0,
-      explanation: "Clients are never trusted boundaries. Anyone can forge `{ cgpaPassed: true }` with `curl` unless a server/contract verifies a cryptographic proof.",
-      topic: "Client Trust Trap"
+      explanation: "The number on paper is 3. The number in real life is 1. Independence is what makes a threshold work.",
+      topic: "Key Independence"
+    },
+    {
+      question: "Which is an honest trust statement?",
+      options: [
+        "Nothing needs to be trusted, because it uses a blockchain",
+        "We trust the university to enter correct marks, and nobody else can change them later",
+        "The system is secure by design"
+      ],
+      correctIndex: 1,
+      explanation: "It says who is trusted, for what, and where that trust ends.",
+      topic: "Trust Assumptions"
     }
   ]}
 />
