@@ -1,11 +1,11 @@
 ---
 title: "Spot-the-Bug: Interactive Solidity Audit Lab"
-description: "Hunt down reentrancy, oracle manipulation, precision loss, and access-control bugs in real Solidity snippets."
+description: "Hunt down reentrancy, oracle manipulation, and precision loss in real Solidity snippets."
 track: 7
 trackName: "Real-World Blockchain Systems"
 trackColor: "#06b6d4"
-module: 1
-moduleName: "Problem-First System Design & Audits"
+module: 3
+moduleName: "Audits & Autopsies"
 lesson: 3
 difficulty: "expert"
 estimatedMinutes: 18
@@ -13,56 +13,126 @@ tags: ["audit", "interactive", "security"]
 hasDiagram: true
 hasMistake: true
 hasProject: true
-realProjectSource: "Production smart contract audit playbook"
-heroProjectContribution: "Hands-on vulnerability spotting across real Solidity patterns before deploying to mainnet."
+realProjectSource: "Smart contract review checklist"
+heroProjectContribution: "Hands-on practice at finding bugs in Solidity patterns before deployment."
 ---
 
 # Spot-the-Bug: Interactive Solidity Audit Lab
 
-Reading vulnerability definitions is passive. When Radhika and I review AI-generated Solidity before any deployment, we don't trust "all tests pass"—we scan every external call, arithmetic expression, and price read line by line to trace how an adversary with a flash loan or reentrant fallback can break our assumptions.
+You can read ten lessons about reentrancy and still scroll straight past it in a file. Knowing a bug's name and **seeing** it in code are two different skills. This lesson is for the second one.
+
+When Radhika and I review AI-written Solidity, "all tests pass" doesn't settle anything. We take the code one line at a time and ask what a stranger with bad intentions would do there.
+
+Now it's your turn.
 
 ---
 
-## 1. Interactive Spot-the-Bug Audit Workbench
+### 1. Three Contracts, Three Bugs
 
-Click the **vulnerable line** in each Solidity contract below to verify your diagnosis and inspect the post-mortem + fix:
+Each contract below has one vulnerable line. Before you click, say the bug out loud as a full sentence: **"A stranger could ... because ..."** If you can't finish the sentence, you are guessing.
 
 <AuditLab />
 
+Found all three? Good. Now let's go through why each one is easy to miss.
+
 ---
 
-## 2. Atharva's 4-Point Pre-Deploy Audit Checklist
+### 2. The Vault: Money Out Before the Books Are Updated
 
-Almost every critical mainnet exploit falls into one of these four patterns—especially when an AI coding agent drafts contract logic quickly:
+Every line in `withdraw` is sensible on its own. The bug is the **order**. Line 4 sends ETH, which lets the receiver's code run, while line 6 has not yet set the balance to zero. The receiver calls `withdraw` again and is paid again.
 
-1. **State Updates After External Calls (Reentrancy):**
-   Any `msg.sender.call{value: ...}("")` or ERC-721 `safeMint` / `safeTransferFrom` hands execution control to an untrusted contract hook (`receive()`, `onERC721Received`). Update balances/nonces **first** (Checks-Effects-Interactions) AND add `nonReentrant`.
-2. **Spot Reserve Price Reads (Flash-Loan Oracle Manipulation):**
-   Reading `pair.getReserves()` or `token.balanceOf(pool)` inside the same transaction lets a flash-loan attacker skew pool reserves by 99% for 1 block, borrow against inflated collateral, and repay the flash loan in the same tx. Use **Chainlink price feeds** (with staleness `updatedAt` checks) or **Uniswap V3 TWAPs**.
-3. **Division Before Multiplication (Precision Loss):**
-   Solidity truncates toward zero! Writing `(amount / 10_000) * feeBps` rounds `amount = 5_000` straight down to `0`—giving users **zero-fee swaps** forever. Always **multiply before dividing** (`Math.mulDiv(amount, feeBps, 10_000)`).
-4. **Missing Access Control or Unchecked Return Values:**
-   Never forget `onlyOwner` / `onlyRole(...)` on `initialize()`, `setFee()`, or `mintBatch()`, and always use OpenZeppelin `SafeERC20` (`safeTransfer` / `safeTransferFrom`) for tokens like USDT that return `void` instead of `bool`.
+So when you audit, don't only ask "is this line right?". Ask **"what is still untrue when this line runs?"** At line 4, the books still say the money is there.
+
+---
+
+### 3. The Fee: A Division Too Early
+
+Solidity throws away everything after the decimal point. Put 9,999 through line 3 and you get `9999 / 10000 = 0`. The fee is zero.
+
+Change the order and the answer changes:
+
+| `amount = 5000`, `bps = 30` | Working | Fee |
+| :--- | :--- | :--- |
+| Divide first | `5000 / 10000 = 0`, then `0 * 30` | **0** |
+| Multiply first | `5000 * 30 = 150000`, then `/ 10000` | **15** |
+
+Is this always a disaster? No, and a good auditor says so. If `amount` is in wei, 9,999 wei is almost nothing, and an attacker would pay more gas than they saved. But if the token has few decimals, or the result feeds another calculation, the loss can be real. **How bad a bug is depends on the units.** Always ask what one unit is worth.
+
+---
+
+### 4. The Price: Asking Someone You Can Bribe
+
+`getReserves()` returns how much of each token is in the pool **right now**. You saw in [oracle manipulation](/learn/track-6/module-4/oracle-manipulation) how an attacker can borrow a huge amount, push that price, use it, and pay the loan back, all in one transaction.
+
+Nothing in the function is calculated wrongly. The arithmetic is perfect. The problem is **whose word it trusts**.
+
+---
+
+### 5. Find the Mistakes in the AI's Fix
+
+Tejas pasted the lending bug into an AI tool and asked it to use a Chainlink price feed. It replied: *"Fixed. The price can no longer be manipulated."*
+
+```solidity
+function getCollateralValue(uint256 tokenAmount) public view returns (uint256) {
+    (, int256 price, , , ) = priceFeed.latestRoundData();
+    return (tokenAmount * uint256(price)) / 1e18;
+}
+```
+
+The pool is gone. But there are **two** new problems. Can you see them?
+
+**Mistake 1: it never asks how old the price is.** `latestRoundData` also returns the time of the last update, and the AI threw that away. If the feed stops while the market crashes, the contract keeps lending at yesterday's price.
+
+**Mistake 2: it assumes 18 decimals.** Many Chainlink feeds priced in dollars use 8. Dividing by `1e18` would then make the collateral look ten billion times too small.
+
+Here is a safer version, for a token with 18 decimals:
+
+```solidity
+function getCollateralValue(uint256 tokenAmount) public view returns (uint256) {
+    (, int256 price, , uint256 updatedAt, ) = priceFeed.latestRoundData();
+    require(price > 0, "Bad price");
+    require(block.timestamp - updatedAt <= MAX_PRICE_AGE, "Price too old");
+    return (tokenAmount * uint256(price)) / (10 ** priceFeed.decimals());
+}
+```
+
+`MAX_PRICE_AGE` should match how often that feed promises to update. On a rollup, also check that the network itself isn't recovering from downtime.
+
+**A fix is new code, so it needs a new review.** That is easy to forget when you are relieved that the first bug is gone.
 
 <MistakeCallout>
-  **The "100% Unit Test Pass" Illusion:** Happy-path unit tests only verify what happens when Sakshi calls functions nicely. Real audits write **adversarial invariant tests** (flash-loan price spikes, reentrant receiver contracts, `amount = 1 wei` rounding bounds, and unauthorized callers).
+  **"100% of the tests pass."** Pass at what? If every test has Sakshi using the contract politely, you have proved that polite people are safe. Add the rude ones: a receiver that calls back, an amount of 1, a price that stopped updating, a caller with no role.
 </MistakeCallout>
 
+---
+
+### 6. Four Passes, One Question Each
+
+Looking for everything at once is how you miss things. So read the contract four times, and hunt for one thing each time.
+
+1. **Calls out.** Every `.call`, token transfer and `safeMint`. What has not been saved yet when control leaves?
+2. **Outside facts.** Every price, balance and timestamp. Who could change it, and how old could it be?
+3. **Arithmetic.** Every `/`. Does it come last? Which way does it round, and who gains?
+4. **Doors.** Every `external` and `public` function. Who can call it, and can `initialize` run twice?
+
+These four won't catch everything. Logic bugs, where the code does exactly what it says but not what you meant, need the method in the next lesson.
+
 <AIAgentPlaybook
-  title="Run an Adversarial Solidity Audit Pass with AI"
-  prompt="Audit this Solidity contract [paste code] specifically for: (1) Checks-Effects-Interactions / read-only reentrancy, (2) spot AMM reserve oracle manipulation, (3) integer division-before-multiplication truncation, (4) unchecked ERC-20 return values (`SafeERC20`), and (5) missing access control or initializer locks. For every bug found, output a Foundry PoC exploit test that proves the vulnerability."
+  title="Run Four Separate Audit Passes with AI"
+  prompt="Audit this Solidity contract in four separate passes, one at a time: [paste the contract]. Pass 1: every external call, and which state is not yet updated when it happens. Pass 2: every price, balance or timestamp from outside, who could change it, and how old it could be. Pass 3: every division, its rounding direction, and what one unit is worth. Pass 4: every external or public function and the exact line that limits who can call it. Quote the line for every claim. For each problem, write a Foundry test that fails because of it. If you can't write that test, mark the finding as unproven."
   watchFor={[
-    "Do NOT accept 'looks secure'—force the agent to trace every external `.call`, `safeTransfer`, and division `/` line by line.",
-    "Check that `Math.mulDiv` is used when `a * b` could overflow `uint256` before dividing."
+    "'Looks secure' with no quoted line. Ask which line makes it secure.",
+    "A fix that removes the bug you named and adds another. Review the new code from the start.",
+    "Severity given with no reason. Ask who loses what, and how much."
   ]}
   deployChecks={[
-    "Run `slither .` and `forge test --fuzz-runs 1000` in CI before any testnet/mainnet deploy.",
-    "Verify every external price feed checks `price > 0` and `block.timestamp - updatedAt <= MAX_STALENESS`."
+    "Run Slither and your fuzz tests, and read every result instead of counting them.",
+    "Keep each test that proved a bug, so the same bug can't come back."
   ]}
 />
 
 <LessonChallenge id="audit-lab-mastery">
-In Solidity, why does `amount * feeBps / 10_000` behave differently from `(amount / 10_000) * feeBps` when `amount = 5_000` and `feeBps = 30` (0.3%)?
+Pick one of the three bugs from the lab. Write it up in three sentences: what a stranger can do, which line allows it, and what they gain. Then name one situation where the same bug would matter much less.
 </LessonChallenge>
 
 <LessonQuiz
@@ -74,37 +144,48 @@ In Solidity, why does `amount * feeBps / 10_000` behave differently from `(amoun
   lessonSlug="spot-the-bug-audit-lab"
   questions={[
     {
-      question: "Why is reading `uniswapPair.getReserves()` to price collateral inside a lending contract a critical vulnerability?",
+      question: "What does (amount / 10_000) * bps give when amount is 9,999 and bps is 30?",
       options: [
-        "`getReserves()` costs 500,000 gas",
-        "An attacker can take a flash loan, massively skew the pool's spot reserves in one transaction, exploit the mispriced collateral, and repay the loan atomically",
-        "`getReserves()` only works on Polygon"
+        "0, because the division happens first and drops the remainder",
+        "29, rounded down from 29.997",
+        "It reverts"
       ],
-      correctIndex: 1,
-      explanation: "Spot AMM balances can be manipulated inside a single transaction with zero capital risk using flash loans. Use Chainlink oracles or multi-block TWAPs.",
-      topic: "Oracle Manipulation"
-    },
-    {
-      question: "What happens when `fee = (amount / 10_000) * feeBps;` runs with `amount = 9_999` and `feeBps = 30`?",
-      options: [
-        "Solidity rounds `9_999 / 10_000` to `0.9999`",
-        "Integer truncation makes `9_999 / 10_000 == 0`, so `fee == 0`—letting users evade protocol fees completely",
-        "The transaction reverts with Underflow"
-      ],
-      correctIndex: 1,
-      explanation: "Solidity truncates integer division toward zero. Always multiply before dividing (`(amount * feeBps) / 10_000` or `Math.mulDiv`).",
+      correctIndex: 0,
+      explanation: "9,999 / 10,000 is 0 in Solidity, and 0 times 30 is 0. Multiply first, then divide.",
       topic: "Precision Loss"
     },
     {
-      question: "Which Solidity pattern blocks classic reentrancy even before adding `nonReentrant`?",
+      question: "A lending contract moves from pool reserves to a Chainlink feed, but ignores updatedAt. What can still go wrong?",
       options: [
-        "Checks-Effects-Interactions: validate inputs, update storage state FIRST, and perform external `.call` / `safeTransfer` LAST",
-        "Using `tx.origin` instead of `msg.sender`",
-        "Making state variables `private`"
+        "A flash loan can change the Chainlink price",
+        "Nothing, because the feed is trusted",
+        "It can lend against an old price if the feed stops updating"
+      ],
+      correctIndex: 2,
+      explanation: "A trusted source can still be late. Check the age of every price you use.",
+      topic: "Oracle Safety"
+    },
+    {
+      question: "In the vault, why isn't it enough that every single line is correct?",
+      options: [
+        "Because Solidity runs lines in a random order",
+        "Because the order leaves the balance unchanged while someone else's code is running",
+        "Because the require message is too short"
+      ],
+      correctIndex: 1,
+      explanation: "The bug is in the sequence. Ask what is still untrue at the moment control leaves the contract.",
+      topic: "Reentrancy"
+    },
+    {
+      question: "Your AI tool reports a rounding bug as Critical. What should you ask first?",
+      options: [
+        "What one unit is worth, and whether the gain is bigger than the gas",
+        "Whether the AI used a newer model",
+        "Nothing, because Critical means stop"
       ],
       correctIndex: 0,
-      explanation: "Updating balances/nonces before handing execution flow to an external address ensures a re-entering call sees the already-updated state.",
-      topic: "Reentrancy & CEI"
+      explanation: "The same rounding bug can cost a fraction of a cent or a fortune. Units decide the severity.",
+      topic: "Severity"
     }
   ]}
 />

@@ -1,11 +1,11 @@
 ---
 title: "Problem -> solution mapping framework"
-description: "Trust boundaries, consensus costs, and deciding what belongs on-chain across ChainCure, CiviChain, ZeroLeak, and ZKredential."
+description: "Trust boundaries, consensus costs, immutable values."
 track: 7
 trackName: "Real-World Blockchain Systems"
 trackColor: "#06b6d4"
 module: 1
-moduleName: "Problem-First System Design & Audits"
+moduleName: "Problem-First System Design"
 lesson: 1
 difficulty: "advanced"
 estimatedMinutes: 12
@@ -13,75 +13,115 @@ tags: ["system-design", "framework", "diagram"]
 hasDiagram: true
 hasMistake: true
 hasProject: false
-realProjectSource: "ChainCure, CiviChain, ZeroLeak & ZKredential — system architecture mapping"
-heroProjectContribution: "The exact 4-step decision framework used before writing a single line of Solidity."
+realProjectSource: "ChainCure, CiviChain, ZeroLeak & ZKredential: system architecture mapping"
+heroProjectContribution: "The 4-step decision framework used before writing a single line of Solidity."
 ---
 
 # Problem -> Solution Mapping Framework
 
-When juniors pitch me Web3 hackathon ideas, 80% of them start backwards: *"We want to build an AI + ZK + NFT platform on Ethereum."*
+When juniors pitch me Web3 hackathon ideas, most of them start backwards: *"We want to build an AI + ZK + NFT platform on Ethereum."*
 
-In real engineering, you never start with a chain. You start with a **trust failure**—a place where real-world actors refuse to trust a single company's SQL database. That is how every production system we shipped (**ZKredential**, **ZeroLeak**, **ChainCure**, and **CiviChain**) actually started.
+I ask one question back: **who is cheating whom today?** If there is no answer, there is no project yet, only a list of tools.
+
+You now know most of those tools. You can write a contract, index its events, hide a seed phrase, prove something without revealing it. That makes this the most dangerous point in the course, because every problem starts to look like a place to use them. So this track works the other way round: you start from a problem and make each tool earn its place.
 
 ---
 
-### 1. The 4-Step Problem -> Primitive Mapping Framework
+### 1. The Four Questions
 
-Before writing one line of Solidity, Tejas and I map every feature through four questions:
+In Track 0 you used a filter to decide **whether** to use a blockchain. This one goes further. It tells you **which tool** fits which part of the problem.
 
 ```text
-1. WHO ARE THE WRITERS?
-   └─ Single org? ───────────────────────────> Use PostgreSQL (0 gas, <1ms, private)
-   └─ Multiple mutually-untrusted orgs? ──────> Continue to Step 2
+1. WHO WRITES THE DATA?
+   ├─ One organisation ──────────────────────> PostgreSQL. Stop here.
+   └─ Several that don't trust each other ───> Go to question 2
 
-2. WHAT IS THE EXACT TRUST BOUNDARY?
-   ├─ "Hide data while proving a rule" ───────> ZK-SNARK (Circom + Poseidon) [ZKredential]
-   ├─ "Prevent early insider decryption" ─────> AES-GCM + Shamir + Timelock [ZeroLeak]
-   ├─ "Track multi-party custody handoffs" ───> Role-gated State Machine + Events [ChainCure / CiviChain]
-   └─ "Sponsor UX without seed phrases" ──────> Embedded Wallet + ERC-4337 Paymaster [Socio3 V2]
+2. WHAT EXACTLY DON'T THEY TRUST?
+   ├─ "You might see my private data" ───────> Zero-knowledge proof   [ZKredential]
+   ├─ "You might open it too early" ─────────> Encryption + split key [ZeroLeak]
+   ├─ "You might deny the handover" ─────────> Roles, states, events  [ChainCure]
+   └─ "You might swap the file later" ───────> Hash on-chain, file off [CiviChain]
 
-3. WHAT MUST BE PUBLICLY VERIFIABLE ON-CHAIN?
-   └─ ONLY: commitments (hashes), state transitions, permissions, balances.
-   └─ NEVER: raw PDFs, student transcripts, high-res images, UI feed sorting.
+3. WHAT IS THE LEAST THAT MUST BE PUBLIC?
+   ├─ Yes: hashes, states, permissions, balances
+   └─ No:  names, marks, PDFs, photos, search results
 
-4. WHERE DO READS & QUERIES LIVE?
-   └─ The Graph Subgraph + Redis Cache + Next.js/Express Proxy (Behind ProxyShield WAF).
+4. HOW WILL PEOPLE READ IT?
+   └─ Through an indexer and a cache, not straight from the chain
 ```
+
+Question 2 is the one people skip. "They don't trust each other" is too vague to build from. Make it a sentence with a verb: *the contractor might replace the failed lab report*. Now you know what to build, because you know what it must stop.
+
+That sentence marks a **trust boundary**: the line where one party's word stops being good enough for another.
 
 ---
 
-### 2. How Four Real Systems Mapped Problem -> Architecture
+### 2. Four Problems, Four Different Shapes
 
-| Real System | Physical-World Problem | Why a Single SQL DB Fails | Minimal On-Chain Primitive | What Stays Off-Chain |
+These are projects I built. They run on testnets today. Each row shows the design I would choose now, and the first versions didn't always get it right. Read across and notice how little ends up on-chain.
+
+| Project | What goes wrong in real life | Who won't trust whom | On-chain | Off-chain |
 | :--- | :--- | :--- | :--- | :--- |
-| **ChainCure** | Fake medicine batches entering pharmacies | No distributor wants a rival company owning the master DB | 5-role batch state machine + custody events | Batch photos, lab PDFs (IPFS + Postgres) |
-| **CiviChain** | Forged cement/steel quality certificates on public infra sites | Contractors & inspectors have conflicting financial incentives | Material batch hash + inspector attestation registry | Full lab test reports & site telemetry |
-| **ZeroLeak** | Exam papers leaked by insiders before 9 AM | Central server admin can download plaintext PDFs early | Exam timelock timestamp + trustee release events | AES-256-GCM ciphertext (IPFS) & Shamir shares |
-| **ZKredential** | Students exposing full transcripts to prove `CGPA >= 7.5` | Plaintext DB leaks PII; public chain leaks grades forever | Issuer Poseidon commitment + `Groth16Verifier` + ERC-5192 | Raw `cgpa`, `studentId`, `secretSalt` (browser only) |
+| **ChainCure** | Fake medicine enters pharmacies | Rival companies in one supply chain | Batch state, who holds it, one hash for all its boxes | Photos, lab PDFs |
+| **CiviChain** | Forged steel and cement certificates | Contractor and inspector | Report hash, inspector's verdict | The full lab report |
+| **ZeroLeak** | Exam papers leak before the exam | Nobody trusts one server admin | Release time, a record of each key share released | The encrypted paper, the shares themselves |
+| **ZKredential** | Students show a full transcript to prove one mark | Student and employer | Credential commitment, proof verifier | The marks, which stay on the student's device |
+
+Why are the four designs so different, if they are all "blockchain projects"? Because the answer to question 2 is different each time.
+
+---
+
+### 3. Walk One Through: Forged Steel
+
+Say Radhika runs bridge inspections for a city. A contractor sends a steel sample to a lab. It fails. Two weeks later, the file in the project folder says it passed.
+
+1. **Who writes?** The lab, the contractor and the city. Three parties who want different things. Continue.
+2. **What don't they trust?** The city fears the report will be swapped after the test.
+3. **What is the least that must be public?** The hash of the report, the verdict, the batch number and the inspector's address. Not the report.
+4. **How will people read it?** An indexer builds a page for each batch.
+
+Look at what we did **not** need: no token, no NFT, no ZK proof. And if everyone involved already accepted the city's own records, we would have stopped at question 1.
 
 <MistakeCallout>
-  **The "Put the Whole App On-Chain" Trap:** Whenever an architecture diagram stores user emails, full PDFs, or searchable product descriptions directly inside Solidity structs, you've added 100x cost, 12-second write latency, and permanent GDPR violations—while getting **zero** extra truth guarantees on off-chain reality.
+  **Putting the whole app on-chain.** The moment a diagram has user emails, full PDFs or product descriptions inside a Solidity struct, you are paying for every byte and publishing it to the world. You also can't delete it when somebody asks, and privacy laws such as the GDPR may require that. And what did you gain? Nothing: the PDF is no more true on-chain than off it.
 </MistakeCallout>
 
 <RealityCheck>
-  **The Oracle / Physical Bridge Boundary:** Blockchain guarantees that *once* Radhika signs a medicine batch handoff on-chain, nobody can alter history. It does **not** magically stop Radhika from scanning an empty box and claiming it's full—which is why physical security (tamper-evident seals, NFC/scratch-off codes, multi-party sign-off) must pair with the on-chain state machine.
+  Once Radhika signs a handover on-chain, nobody can quietly change it. But nothing stops her scanning an empty box and calling it full. The chain protects the **record**, not the **box**. That gap needs something physical: sealed packages, scratch-off codes, or a second person who signs too.
 </RealityCheck>
 
+---
+
+### 4. Find the Mistakes in the AI's Plan
+
+Esha asked an AI tool to design a system for tracking blood donations between three hospitals. It answered:
+
+> *Store each donation on-chain with the donor's name, blood type and test result, so the data is transparent. Mint an NFT for each bag. The app reads all the bags from the contract and filters them by blood type.*
+
+Find three problems before you read on.
+
+1. **Names and test results become public for good.** This is medical data. "Transparent" is the wrong goal here.
+2. **The NFT has no job.** What does it stop anyone from doing? A batch number and a state do the same work.
+3. **Every page load reads every bag.** You met this in Track 2. It works with 20 bags and freezes with 20,000.
+
+There is a bigger hole too. The plan never names a problem. Which hospital is afraid of what? Without that sentence, you can't even tell whether the sensible parts are needed.
+
 <AIAgentPlaybook
-  title="Run a Problem-First Architecture Review with AI"
-  prompt="Act as a principal distributed-systems architect. Evaluate this product idea [describe problem and actors]. Produce: (1) an Actor & Trust-Boundary table showing who can cheat whom, (2) a strict split between minimal on-chain state/events vs off-chain Postgres/IPFS/Redis, and (3) a critique listing which features should NOT use blockchain at all."
+  title="Run a Problem-First Design Review with AI"
+  prompt="Review this product idea before any code: [describe the problem and the people in it]. (1) Make a table of every actor, what they could gain by cheating, and who would be hurt. (2) For each row, say whether a normal database run by one party would solve it, and why or why not. (3) Only for the rows that remain, list the smallest data that must be on-chain, and what stays off-chain. (4) List the features that should NOT use a blockchain. Do not suggest a token or NFT unless you can name the cheating it prevents."
   watchFor={[
-    "Reject any AI output that puts PII strings, large blobs, or UI pagination arrays into Solidity storage.",
-    "Ensure the AI identifies the physical-to-digital oracle gap ('garbage in, garbage out') and proposes multi-party checks."
+    "Vague trust claims. 'Improves transparency' is not a problem. 'The contractor could replace the failed report' is.",
+    "Personal data in on-chain storage or events, including hashes of easy-to-guess values such as a phone number.",
+    "A design that ignores who types the data in. The chain can't tell whether the first entry was honest."
   ]}
   deployChecks={[
-    "Verify every on-chain state variable actually requires multi-party consensus rather than an admin-only DB row.",
-    "Confirm read paths hit The Graph / Redis instead of unbounded `for` loops over RPC."
+    "For every on-chain field, name the party who could otherwise change it unfairly.",
+    "Check that pages read from an indexer or cache, not from a loop over the contract."
   ]}
 />
 
 <LessonChallenge id="problem-mapping-civichain">
-In **CiviChain** (authenticating steel and concrete batches for public highway construction), why does a shared multi-party registry on Polygon beat a private database hosted by the winning construction contractor?
+The winning contractor on a highway project offers to host the database of steel certificates for free. Write the one sentence that explains what could go wrong, with a verb in it. Then name the least data you would put on a shared chain to stop it.
 </LessonChallenge>
 
 <LessonQuiz
@@ -93,37 +133,48 @@ In **CiviChain** (authenticating steel and concrete batches for public highway c
   lessonSlug="problem-solution-mapping"
   questions={[
     {
-      question: "What is the first question you should answer before choosing a blockchain over PostgreSQL?",
+      question: "One university issues, stores and checks its own library fines. Students accept its records. What should it use?",
       options: [
-        "Which meme token logo looks best",
-        "Are there multiple writers who do NOT trust a single central administrator to control the ledger?",
-        "Can we store 4K videos in Solidity?"
+        "A contract with one role for each librarian",
+        "A normal database, because there is one writer and nobody disputes its records",
+        "A zero-knowledge proof for each fine"
       ],
       correctIndex: 1,
-      explanation: "If one trusted organization controls all writes and reads, PostgreSQL is faster, cheaper, and private. Blockchain only earns its cost across untrusted trust boundaries.",
+      explanation: "The filter stops at question 1. One trusted writer means a database is cheaper, faster and private.",
       topic: "Trust Boundaries"
     },
     {
-      question: "In ZeroLeak, why did we NOT store the exam PDF or AES key directly on-chain?",
+      question: "Which sentence is clear enough to design from?",
       options: [
-        "Everything written to public blockchains is permanently readable by anyone; only the timelock and release audit events belong on-chain",
-        "Polygon rejects PDFs",
-        "Smart contracts delete files after 1 hour"
+        "The industry needs more transparency",
+        "The parties don't trust each other",
+        "The distributor could deny receiving a batch that later goes missing"
       ],
-      correctIndex: 0,
-      explanation: "On-chain state is public. Encrypted PDFs belong on IPFS, keys stay split off-chain via Shamir Secret Sharing, and the contract enforces the release timelock.",
-      topic: "On-Chain vs Off-Chain Split"
+      correctIndex: 2,
+      explanation: "It names who, and what they could do. That tells you to record signed handovers.",
+      topic: "Trust Boundaries"
     },
     {
-      question: "What can a blockchain NOT guarantee on its own in a physical supply-chain system like ChainCure or CiviChain?",
+      question: "Why should an app like ZeroLeak keep its key shares off-chain until the exam starts?",
       options: [
-        "That an event emitted in Block #500 cannot be silently deleted later",
-        "That the human scanning a physical crate at the factory didn't lie about what was inside the box ('garbage in, garbage out')",
-        "That only addresses with the `MANUFACTURER_ROLE` can call `mintBatch`"
+        "Anything written to a public chain can be read by anyone straight away",
+        "Shares are too long to fit in a transaction",
+        "A contract would delete them after an hour"
       ],
-      correctIndex: 1,
-      explanation: "Smart contracts enforce digital authorization and immutability after write, but physical-to-digital honesty requires multi-party custody checks and tamper-evident hardware/QR seals.",
-      topic: "Physical-Digital Oracle Gap"
+      correctIndex: 0,
+      explanation: "A contract can check the time, but it can't hide data it already holds. Secrets must stay off-chain until they are allowed to be public.",
+      topic: "On-Chain vs Off-Chain"
+    },
+    {
+      question: "What can a blockchain not promise in a supply chain?",
+      options: [
+        "That a recorded handover wasn't changed later",
+        "That only an allowed address recorded it",
+        "That the box really contained what the person typed in"
+      ],
+      correctIndex: 2,
+      explanation: "The record is protected. The box is not. You need seals, codes or a second witness for that.",
+      topic: "Physical-Digital Gap"
     }
   ]}
 />
