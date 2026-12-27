@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { ArrowUpRight, ChevronDown, RotateCcw, Search } from "lucide-react";
 import { MistakesPixelBanner } from "@/components/ui/TabAmbientEffect";
@@ -37,24 +37,42 @@ interface Mistake {
 
 const mistakes: Mistake[] = [
   {
+    id: "pimlico-bill",
+    track: "Track 4 · The Death of Traditional Web3 UX",
+    module: "Module 4 · Paymasters & Gasless UX",
+    lesson: "What Pimlico actually does",
+    lessonUrl: "/learn/track-4/module-4/what-pimlico-does",
+    title: "I got a $512 bill for an API key",
+    story: "I got a bill from Pimlico, the service that covers gas fees for my users. It was around $512. My API key had leaked, and I didn't know how. I still don't. It was a mess, and I was really frightened. I emailed the Pimlico team. Look at how small the cause can be: one line of text that the wrong person copies. The easiest way for that to happen is also a very common beginner mistake. If a web page uses a key, the key is in the page's JavaScript, and any visitor can read it. So please treat keys like this one as dangerous from the first day, not from the first bill.",
+    lessonLearned: "An API key is a payment card. Whoever has it spends your money. Keep every key that can cost money on your own server. Before you launch, set a spending limit, and an alert if your provider has one. Cover only calls to your own contracts and functions. Use a separate key for testing. If a key truly must be in a browser, restrict it as far as the provider allows.",
+    severity: "Architectural",
+    layoutType: "timeline",
+    timelineSteps: [
+      { label: "If it happens to you: 1. Replace the key", desc: "Make a new key and turn off the old one, before anything else. Until the old key stops working, the bill can keep growing." },
+      { label: "2. Read the usage logs", desc: "When did the extra use start? What was called, how often, and what did it cost? Save what you find." },
+      { label: "3. Write to the company's support", desc: "Do it quickly, and send facts: your account, the dates, the amounts, and the fact that the old key is already off." },
+      { label: "4. Close the hole", desc: "Deleting the key from your code isn't enough. Your Git history and old builds of your website still contain it. Move the new key to a server, and set a limit before you switch anything back on." }
+    ],
+    detailsAddendum: "On Pimlico, sponsorship policies can limit the total, the amount per user and the amount per operation, and a webhook lets your own server approve or refuse each request. You can also restrict a key by IP address, website or user agent. Pimlico's guide warns that a script can fake the last two, so they are an extra fence, not the lock."
+  },
+  {
     id: "db-misconception",
     track: "Track 1 · Solidity Systems",
     module: "Module 4 · Evolutionary Voting",
     lesson: "Blockchain is NOT your database — hybrid design rules",
     lessonUrl: "/learn/track-1/module-4/blockchain-is-not-your-database",
-    title: "Storing a paragraph cost me $140 in gas",
-    story: "When building my first voting contract, I stored long string descriptions (sometimes multiple paragraphs) directly in a state variable mapping. When a user tried to submit a proposal during a congested network hour, they were hit with a $140 gas bill. Some transactions failed completely because they exceeded the block gas limit.",
-    lessonLearned: "Permanent state storage is the most expensive operation in the EVM (SSTORE costs 20,000 gas per 32-byte slot). For large text, metadata, or media, use off-chain decentralized storage like IPFS or Arweave, and store only the resulting 32-byte content hash (IPFS CID) on-chain.",
+    title: "I tried to keep too much data on the blockchain",
+    story: "ChainElect, my first voting app, worked with me and a few test accounts. Then I asked a lot of my friends to try it, and it broke: MetaMask showed errors, and parts of the page kept retrying and never worked. It wasn't a bug in the code. I was trying to keep too much data on the blockchain. Sometimes it worked and sometimes it failed, and I didn't know yet that big data belongs somewhere else.",
+    lessonLearned: "A blockchain never says 'disk full'. Every new 32 bytes cost about 22,000 gas, and one transaction may use only so much gas, so a small entry fits and a big one fails. Keep large text, photos and files off-chain, for example on IPFS, and store only a short fingerprint of them in the contract.",
     severity: "Architectural",
     simulatorId: "gas",
     simulatorName: "Gas Simulator",
     layoutType: "timeline",
     timelineSteps: [
-      { label: "1. Raw String Input", desc: "User inputs a detailed 3-paragraph proposal description on the frontend." },
-      { label: "2. SSTORE Explosion", desc: "EVM executes SSTORE once for every 32-byte chunk, consuming 20,000 gas per slot." },
-      { label: "3. Out of Gas Revert", desc: "Gas required spikes past the Block Gas Limit during congestion; tx fails and burns fees." }
-    ],
-    detailsAddendum: "Edit: It turns out gas costs on mainnet had spiked to 180 gwei that morning. The same transaction would cost around $4 today, but the architectural vulnerability remains exactly the same."
+      { label: "1. A short entry (pass)", desc: "One 32-byte value needs one new slot. The whole transaction costs about 45,000 gas." },
+      { label: "2. A bigger entry (expensive)", desc: "10 KB needs about 320 new slots, and more than 7 million gas. It still fits." },
+      { label: "3. Too big (fails)", desc: "30 KB needs more than 21 million gas. One Ethereum transaction may use 16,777,216, so it can never fit." }
+    ]
   },
   {
     id: "redis-need",
@@ -62,19 +80,19 @@ const mistakes: Mistake[] = [
     module: "Module 4 · Why Redis Suddenly Appeared",
     lesson: "Why we added Redis — IPFS was too slow",
     lessonUrl: "/learn/track-2/module-4/why-we-added-redis",
-    title: "I rebuilt Redis badly, three times",
-    story: "Our IPFS gateway fetches took 3-5 seconds per image. The admin panel took over 8 seconds to load, leading to a massive 60% user drop-off. I realized that querying IPFS directly on every page load was killing our system usability.",
-    lessonLearned: "IPFS public gateways are slow and rate-limited. To build high-performance web applications, you must cache the immutable IPFS metadata (JSON structure, image links) in a fast in-memory database like Redis on the backend. This drops feed loading times to under 80ms.",
+    title: "Every page load asked IPFS the same question",
+    story: "Socio3, my social app, made about 20 requests to an IPFS gateway for one page, and each took between 0.8 and 3 seconds. The page was ready after 3 to 8 seconds. Then you pressed reload, and it did all of it again, because nothing had been remembered.",
+    lessonLearned: "IPFS public gateways are slow and rate-limited. To build high-performance web applications, you must cache the immutable IPFS metadata (JSON structure, image links) in a fast in-memory database like Redis on the backend. In Socio3, a repeat load took about 65 milliseconds after that.",
     severity: "Technical",
     simulatorId: "architecture",
     simulatorName: "Architecture Explorer",
     layoutType: "code-diff",
     codeDiff: {
-      before: `// Direct gateway query on render (Took ~4s)
+      before: `// Direct gateway query on render (can take seconds)
 const res = await fetch(\`https://ipfs.io/ipfs/\${cid}\`);
 const metadata = await res.json();
 return metadata;`,
-      after: `// Cache hit with background sync (Takes ~40ms)
+      after: `// Cache hit with background sync (milliseconds on a hit)
 let cached = await redis.get(cid);
 if (!cached) {
   cached = await fetchFromGateway(cid);
@@ -82,7 +100,7 @@ if (!cached) {
 }
 return JSON.parse(cached);`
     },
-    detailsAddendum: "Note: The first version of my custom cache had a race condition that served stale metadata to users during bulk mints. Sticking to simple Redis EX set commands solved it."
+    detailsAddendum: "An IPFS file can't change without getting a new address, so an old copy is never wrong. Don't copy that habit to vote counts or likes: those change all the time, and need a cache that lasts seconds."
   },
   {
     id: "graph-need",
@@ -91,7 +109,7 @@ return JSON.parse(cached);`
     lesson: "Why blockchain needs indexers — the sort/filter problem",
     lessonUrl: "/learn/track-2/module-5/why-blockchain-needs-indexers",
     title: "Without The Graph, every page load was a full chain scan",
-    story: "The PM asked for a leaderboard sorted by votes. I quickly realized there is no 'ORDER BY' or 'WHERE' in Solidity. I tried to solve this by fetching all dynamic data from the contract directly in JS and sorting it in the client. Once we hit 1,000 items, the RPC node timed out and the browser froze.",
+    story: "The PM asked for a leaderboard sorted by votes. I quickly realized there is no 'ORDER BY' or 'WHERE' in Solidity. I tried to solve this by fetching all dynamic data from the contract directly in JS and sorting it in the client. That works for a short list. With a long one, the RPC node times out and the browser freezes.",
     lessonLearned: "Solidity has no native query engine. For filtering, sorting, or pagination, you must use an indexing service like The Graph. It compiles contract events (like 'VoteCast') into an off-chain queryable GraphQL database, removing load from RPC nodes.",
     severity: "Architectural",
     simulatorId: "architecture",
@@ -105,17 +123,17 @@ return JSON.parse(cached);`
     module: "Module 4 · Evolutionary Voting",
     lesson: "How I broke my first voting system — a gas disaster",
     lessonUrl: "/learn/track-1/module-4/how-i-broke-my-first-voting-system",
-    title: "A simple loop that bricked our hackathon at 714 votes",
-    story: "I designed a naive Solidity voting engine using simple arrays and looped over all voter addresses on-chain to compute results. It worked perfectly in my local unit tests with 10 voters. But when voter count scaled to 714 in production, the transaction gas cost to run the tally loop exceeded the block gas limit, rendering the contract frozen forever.",
+    title: "A loop in my voting contract grows with every voter",
+    story: "ChainElect's contract has a second limit, and it is easy to miss because voters never run it. To reset an election, it loops over everyone who voted. Each voter makes the reset cost more, until one day it no longer fits in a single transaction. Put the same kind of loop inside the vote itself, as our practice contract does, and it blocks the voters too. The numbers below are measured on that practice contract.",
     lessonLearned: "Gas limit is the absolute cap of computation in a block. Never design smart contracts with loops that grow dynamically with the number of users (O(n) storage iteration). Use O(1) mappings or tally votes incrementally on-chain whenever a vote is cast.",
     severity: "Technical",
     simulatorId: "gas",
     simulatorName: "Gas Simulator",
     layoutType: "timeline",
     timelineSteps: [
-      { label: "1. Hardhat Tests (Pass)", desc: "Testing with 5 voters runs in under 0.05ms, using negligible gas." },
-      { label: "2. Loop Growth (O(N))", desc: "Each new vote appends an address, forcing the tally loop to traverse a larger list." },
-      { label: "3. Gas Exhaustion (Revert)", desc: "714th vote exceeds the 30M EVM block gas limit. Function becomes permanently locked." }
+      { label: "1. A few test accounts (pass)", desc: "With 1 earlier voter, a vote in our practice contract costs about 58,600 gas." },
+      { label: "2. A crowd arrives (slower)", desc: "Each earlier voter adds about 2,500 gas. With 400 earlier voters, one vote costs about 1.05M gas." },
+      { label: "3. The wall (revert)", desc: "At around 6,700 voters, a vote needs more than the 16.7M gas that one Ethereum transaction may use. Nobody can vote again." }
     ]
   },
   {
@@ -124,8 +142,8 @@ return JSON.parse(cached);`
     module: "Module 1 · Why Web3 UX Failed",
     lesson: "Why MetaMask UX fails at consumer scale",
     lessonUrl: "/learn/track-4/module-1/why-metamask-confusion",
-    title: "Onboarding took 9 minutes out of a 10-minute demo",
-    story: "I spent my entire college hackathon demo helping the judges install the MetaMask extension, configure the Polygon RPC network, write down 12-word seed phrases, and get MATIC faucet tokens. We ran out of time and couldn't show our core features because onboarding took 9 out of our 10 minutes.",
+    title: "Our whole demo went into installing MetaMask",
+    story: "I spent my entire college hackathon demo helping the judges install the MetaMask extension, configure the Polygon RPC network, write down 12-word seed phrases, and get MATIC faucet tokens. We ran out of time before anyone saw a single feature.",
     lessonLearned: "Forcing mainstream users through standard EOA/MetaMask extension setups is conversion suicide. Modern consumer applications must utilize embedded wallets (like Privy) for social OAuth logins and sponsor all gas fees under the hood via Account Abstraction.",
     severity: "UX & Product",
     simulatorId: "signing",
@@ -146,15 +164,55 @@ return JSON.parse(cached);`
     simulatorName: "Architecture Explorer",
     layoutType: "code-diff",
     codeDiff: {
-      before: `// Standard faucet transfer (Enforces strict 2300 gas limit)
-payable(smartAccountAddress).transfer(amount);`,
-      after: `// Sponsor user ops directly using Pimlico Paymaster
-const txHash = await paymaster.sponsorUserOperation({
-  userOp,
-  entryPoint
-});`
+      before: `// A plain transfer with a small fixed gas limit.
+// It reverts when the receiver is a smart account.
+await faucet.sendTransaction({
+  to: smartAccountAddress,
+  value: amount,
+  gas: 25_000n
+});`,
+      after: `// Send to the user's own key address (EOA).
+// A plain transfer there needs only 21,000 gas.
+await faucet.sendTransaction({
+  to: ownerAddress,
+  value: amount,
+  gas: 25_000n
+});
+// Then one click moves it to the smart account.`
     },
-    detailsAddendum: "Edit: Hardhat's default local EVM network does not enforce strict gas caps on address.transfer() like mainnet or public testnets do, which is why this vulnerability wasn't caught during early local integration testing."
+    detailsAddendum: "The coins aren't lost when this happens. The transfer is undone, and only the sender's gas is spent."
+  },
+  {
+    id: "report-system",
+    track: "Track 3 · Blockchain System Design",
+    module: "Module 5 · Architecture Autopsies",
+    lesson: "Socio3 autopsy",
+    lessonUrl: "/learn/track-3/module-5/socio3-autopsy",
+    title: "We built a report button we didn't fully understand",
+    story: "In Socio3, anyone could report a bad post, and enough reports would remove it. The rule was meant to compare reports with likes, so that a popular post was safe. We had a setting for that ratio, and comments that described it. But the contract never looked at the likes. Three reports removed any post. And we had missed something simpler: people couldn't delete their own posts. Many of our teachers asked the same question: if someone can't delete their own post, what is the use of that social media app?",
+    lessonLearned: "Reporting and deleting are product decisions. Settle them in plain words before you deploy a contract you can't edit. Then read the code, not the comments, and test the rule with a real case: a post with a thousand likes and three reports.",
+    severity: "UX & Product",
+    layoutType: "code-diff",
+    codeDiff: {
+      before: `// Simplified from our contract
+uint256 reportsPerLike = 2; // never read!
+
+// "low engagement" (likes not checked)
+if (reportCount[id] >= 3) {
+  isRemoved[id] = true;
+}`,
+      after: `// What was missing: the author's choice.
+// It hides the post in the app. The old
+// record stays on the blockchain.
+function hideMyPost(uint256 id) external {
+  require(
+    msg.sender == posts[id].author,
+    "Not your post"
+  );
+  isRemoved[id] = true;
+}`
+    },
+    detailsAddendum: "Even a delete button has limits here. What was written on the blockchain stays in its history, and a file stays on IPFS while anyone keeps it pinned. Tell people that before they post. Socio3 V2 has other problems too, so we are retiring it and building a better version 3."
   },
   {
     id: "version-mismatch",
@@ -306,13 +364,13 @@ export default function MistakesPage() {
         <MistakesPixelBanner />
         <div className="relative z-10 mx-auto max-w-6xl space-y-4">
           <span className="inline-block font-sans text-sm font-semibold text-accent">
-            Production failure log
+            Failure log
           </span>
           <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-text leading-[1.04]">
             Mistakes Hub
           </h1>
           <p className="max-w-2xl text-base sm:text-lg leading-relaxed text-muted">
-            The things nobody tells you. Real failures from shipped Web3 apps so you know what to catch when your AI agent writes them.
+            The things nobody tells you. Real failures from apps I built, so you know what to catch when your AI agent writes them.
           </p>
         </div>
       </section>
@@ -373,8 +431,8 @@ export default function MistakesPage() {
               return (
                 <motion.article
                   key={m.id}
-                  initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-                  whileInView={{ opacity: 1, y: 0 }}
+                  initial={prefersReduced ? false : { y: 12 }}
+                  whileInView={{ y: 0 }}
                   viewport={{ once: true, amount: 0.1 }}
                   transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
                   className={isExpanded ? "bg-bg2/40" : "bg-bg"}
@@ -429,23 +487,16 @@ export default function MistakesPage() {
                     </span>
                   </button>
 
-                  <AnimatePresence initial={false}>
-                    {isExpanded && (
+                  {/* Closed entries stay in the page, so search engines can read them. */}
                       <motion.div
-                        initial={
-                          prefersReduced ? false : { height: 0, opacity: 0 }
-                        }
-                        animate={{ height: "auto", opacity: 1 }}
-                        exit={
-                          prefersReduced
-                            ? undefined
-                            : { height: 0, opacity: 0 }
-                        }
+                        initial={false}
+                        animate={{ height: isExpanded ? "auto" : 0 }}
+                        inert={!isExpanded}
                         transition={{
-                          duration: 0.24,
+                          duration: prefersReduced ? 0 : 0.24,
                           ease: [0.16, 1, 0.3, 1],
                         }}
-                        className="overflow-hidden border-t border-border"
+                        className={`overflow-hidden ${isExpanded ? "border-t border-border" : ""}`}
                       >
                         <div className="px-2 sm:px-4 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
                           {/* Left Sticky Summary & Architectural Rule */}
@@ -526,8 +577,6 @@ export default function MistakesPage() {
                           </div>
                         </div>
                       </motion.div>
-                    )}
-                  </AnimatePresence>
                 </motion.article>
               );
             })}
