@@ -1,0 +1,296 @@
+---
+title: "How to run an audit, from scope to report"
+description: "A repeatable way to review a contract with AI beside you, and how to write findings people can act on."
+track: 7
+trackName: "Real-World Blockchain Systems"
+trackColor: "#06b6d4"
+module: 3
+moduleName: "Audits & Autopsies"
+lesson: 4
+difficulty: "expert"
+estimatedMinutes: 14
+tags: ["audit", "security", "process"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: ""
+heroProjectContribution: "A repeatable review process, from scope to a written finding."
+---
+
+# How to Run an Audit, From Scope to Report
+
+Open a contract you have never seen and tell yourself "find the bugs". What do you do first?
+
+Most people start at line 1 and read down. After 200 lines they feel tired, nothing has jumped out, and they decide it is probably fine. That isn't an audit. It is reading with a nervous feeling.
+
+An audit is a process. You decide what must **never** happen, and then you try to make it happen. Here are the six steps, on a small contract you can hold in your head.
+
+---
+
+### 1. The Contract
+
+Radhika organises events. Guests pay a fixed price, and can get a refund until a deadline.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract EventTickets {
+    address public immutable organiser;
+    uint256 public immutable price;
+    uint256 public immutable refundDeadline;
+    mapping(address => uint256) public paid;
+
+    constructor(uint256 ticketPrice, uint256 refundPeriod) {
+        organiser = msg.sender;
+        price = ticketPrice;
+        refundDeadline = block.timestamp + refundPeriod;
+    }
+
+    function buy() external payable {
+        require(paid[msg.sender] == 0, "Already bought");
+        require(msg.value == price, "Wrong amount");
+        paid[msg.sender] = msg.value;
+    }
+
+    function refund() external {
+        require(block.timestamp < refundDeadline, "Too late");
+        uint256 amount = paid[msg.sender];
+        require(amount > 0, "No ticket");
+        paid[msg.sender] = 0;
+        (bool ok, ) = msg.sender.call{value: amount}("");
+        require(ok, "Refund failed");
+    }
+
+    function withdraw() external {
+        require(msg.sender == organiser, "Only the organiser");
+        (bool ok, ) = msg.sender.call{value: address(this).balance}("");
+        require(ok, "Withdraw failed");
+    }
+}
+```
+
+There is a real bug in it. Try your eye now, then see whether the process finds it.
+
+---
+
+### 2. Step 1: Scope
+
+Write down exactly what you are reviewing: which files, which commit, which compiler version, which network. Write what you are **not** reviewing too, such as the website.
+
+Why so strict? Because code changes. If somebody edits one line after your review, your report is about a contract that no longer exists.
+
+Confirm permission as well. Audit code you own, or code whose owner has asked you. Reading public code is fine. Testing an attack on somebody's live contract is not.
+
+---
+
+### 3. Step 2: Threat Model
+
+Before reading the code closely, ask three questions:
+
+1. **What is worth stealing?** The ETH from ticket sales.
+2. **Who is involved, and what could each one do?** Guests, the organiser, and complete strangers.
+3. **What must always be true?** This is the important one. These promises are called **invariants**.
+
+For this contract, I would write:
+
+- Only the organiser can withdraw.
+- Nobody gets back more than they paid.
+- **Until the deadline, every guest can get a refund.**
+
+You haven't found a bug yet. But now you know what one would look like.
+
+---
+
+### 4. Step 3: Read With the Promises Beside You
+
+Take each promise and look for a way to break it.
+
+*Only the organiser can withdraw?* There is a `require`. It compares the right things. Holds.
+
+*Nobody gets back more than they paid?* `paid` is set to zero before the ETH goes out. Holds.
+
+*Every guest can get a refund until the deadline?* `refund` checks the date. But refunds are paid from the contract's balance. Who else can touch that balance? `withdraw`. And when can it be called? **At any time.**
+
+There it is. Each function is fine alone. Together, they break a promise.
+
+---
+
+### 5. Step 4: Tools and AI
+
+Now bring in help. A scanner such as **Slither** knows hundreds of common patterns and never gets tired. Fuzz tests try inputs you wouldn't think of. An AI model can read the whole contract and suggest ideas.
+
+Manas ran the contract through an AI tool, and this came back:
+
+> **Critical: reentrancy in `refund()`.** It makes an external call to `msg.sender`, so an attacker can drain the contract.
+>
+> **`withdraw()`: no issues.** Access is limited to the organiser.
+
+Both answers are wrong. Can you say why?
+
+**The first is a false alarm.** There is an external call, but `paid` is already zero when it happens. A second call stops at "No ticket". The AI saw the shape of a famous bug and didn't check the order.
+
+**The second misses the real bug.** The AI asked *who* can call `withdraw`, but not *when*. It couldn't know that refunds were promised, because nobody had told it. Your list of promises is exactly what it was missing, so **give it the list**.
+
+---
+
+### 6. Step 5: Reproduce It
+
+A suspicion is not a finding yet. Write a test that shows the problem happening:
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "forge-std/Test.sol";
+import "../src/EventTickets.sol";
+
+contract EventTicketsTest is Test {
+    function test_WithdrawBlocksRefunds() public {
+        address organiser = makeAddr("organiser");
+        address esha = makeAddr("esha");
+
+        vm.prank(organiser);
+        EventTickets tickets = new EventTickets(1 ether, 7 days);
+
+        vm.deal(esha, 1 ether);
+        vm.prank(esha);
+        tickets.buy{value: 1 ether}();
+
+        vm.prank(organiser);
+        tickets.withdraw();
+
+        vm.prank(esha);
+        vm.expectRevert("Refund failed");
+        tickets.refund();
+    }
+}
+```
+
+Read it as a story: Esha buys a ticket. The organiser withdraws. Esha asks for a refund on day one, and it fails. `vm.prank` means "make the next call as this person".
+
+If you can't write this test, be honest and label the finding "unproven". Often you will discover that you had misread the code, and that is a good result too.
+
+---
+
+### 7. Step 6: Write It Up
+
+Somebody busy has to read your finding, believe it and fix it. Give them five things:
+
+```text
+[H-1] Organiser can withdraw money that is still owed as refunds
+
+Severity:  High (impact: high, likelihood: medium)
+
+Impact:    Guests can lose the full ticket price. After withdraw() is
+           called, every refund fails until somebody sends ETH back.
+
+Cause:     withdraw() sends the whole balance and does not check
+           refundDeadline.
+
+Proof:     test_WithdrawBlocksRefunds. Esha buys a ticket, the organiser
+           withdraws, and Esha's refund reverts before the deadline.
+
+Fix:       Add to withdraw():
+           require(block.timestamp >= refundDeadline, "Refunds still open");
+           Then run the test again. withdraw() should now revert.
+```
+
+**Severity** combines two things: how much damage it does, and how likely it is. Here the damage is a full loss for guests. Only the organiser can cause it, but it needs no attack at all. An honest organiser who withdraws early to pay for the hall does it by accident.
+
+Is "High" the only right answer? No. Another reviewer might say Medium. That is why you write the reason beside the word.
+
+After the fix, **look again**. Run every test, and re-read the functions that changed. A fix is new code.
+
+<MistakeCallout>
+  **Reporting thirty findings to look thorough.** If twenty-eight are style notes, the two that matter get lost. Put the dangerous ones first, keep small notes in a separate list, and remove anything you can't explain.
+</MistakeCallout>
+
+<RealityCheck>
+  A review by you and an AI tool **does not replace a professional audit**. Before a contract holds other people's money, get independent specialists to look at it. Even then, an audit says "we looked for this long and found these things". It never says "there are no bugs". So keep limits, monitoring and a response plan as well.
+</RealityCheck>
+
+<AIAgentPlaybook
+  title="Use AI as a Second Reviewer, Not the Judge"
+  prompt="You are the second reviewer of this contract, which I own: [paste the contract]. These promises must always hold: [paste your list of invariants]. For each promise, try to break it with any sequence of calls by any person at any time, including the admin acting honestly but early or late. For each problem, give: title, severity with your reasoning, impact, cause with the exact line quoted, a Foundry test that proves it, and the smallest fix. List separately anything you suspect but can't prove. Then list the promises you could not break and say what you tried."
+  watchFor={[
+    "Famous bug names with no path to a loss. Ask for the exact calls, in order.",
+    "Functions called safe because an admin controls them. Ask what happens if the admin acts at the wrong time.",
+    "A test that passes without showing anyone losing anything."
+  ]}
+  deployChecks={[
+    "Run the proof yourself before and after the fix. Don't accept a description of the result.",
+    "Check that the code you deploy is the same commit you reviewed.",
+    "Get an independent professional audit before real users' money is at risk."
+  ]}
+/>
+
+<LessonChallenge id="how-to-run-an-audit-finding">
+Go back to a contract from any earlier track. Write three promises it must always keep, then try to break one. Write up what you found in five parts: severity, impact, cause, proof and fix. If nothing broke, write what you tried.
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-7/module-4"
+  title="Module Check: Audits & Autopsies"
+  scope="module"
+  trackSlug="track-7"
+  moduleSlug="module-4"
+  lessonSlug="how-to-run-an-audit"
+  questions={[
+    {
+      question: "Why write the invariants before reading the code closely?",
+      options: [
+        "So the report looks longer",
+        "So you know what a bug would look like, including bugs where every line seems fine",
+        "Because Slither needs them"
+      ],
+      correctIndex: 1,
+      explanation: "Code can do exactly what it says and still break a promise. You can only notice that if you wrote the promise down.",
+      topic: "Audit Process"
+    },
+    {
+      question: "An AI tool reports Critical reentrancy, but the balance is set to zero before the external call. What do you do?",
+      options: [
+        "Report it anyway, to be safe",
+        "Stop using AI for reviews",
+        "Try to prove it with a test, and drop it if no path leads to a loss"
+      ],
+      correctIndex: 2,
+      explanation: "An external call alone isn't a bug. The order decides, and a test settles the argument.",
+      topic: "Checking AI Findings"
+    },
+    {
+      question: "In The DAO, which single change would have stopped the repeated payments?",
+      options: [
+        "Updating the balance before sending the ETH",
+        "A longer voting period",
+        "A higher gas price"
+      ],
+      correctIndex: 0,
+      explanation: "The next call would have found a balance of zero.",
+      topic: "Reentrancy"
+    },
+    {
+      question: "A V2 contract adds a new parent contract with one variable. What must you check before upgrading a live proxy?",
+      options: [
+        "That the new variable has a good name",
+        "That no old variable moved to a different slot",
+        "That V2 works when deployed on its own"
+      ],
+      correctIndex: 1,
+      explanation: "Inherited variables come first and can push everything else down. Compare the compiler's layouts.",
+      topic: "Storage Collisions"
+    },
+    {
+      question: "Your team passed a professional audit last month. Yesterday somebody changed two lines. What is true?",
+      options: [
+        "The audit still covers the contract, because the change is small",
+        "Two lines can't contain a serious bug",
+        "The audit covered a different version, so the change needs its own review"
+      ],
+      correctIndex: 2,
+      explanation: "A report covers one commit. The DAO's bug was about the position of a single line.",
+      topic: "Audit Scope"
+    }
+  ]}
+/>

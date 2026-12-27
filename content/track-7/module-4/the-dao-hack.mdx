@@ -1,0 +1,228 @@
+---
+title: "The DAO hack — a full autopsy"
+description: "In 2016 one misplaced line let an attacker drain millions of ETH. Follow the code, the attack, and the split that followed."
+track: 7
+trackName: "Real-World Blockchain Systems"
+trackColor: "#06b6d4"
+module: 3
+moduleName: "Audits & Autopsies"
+lesson: 1
+difficulty: "advanced"
+estimatedMinutes: 13
+tags: ["autopsy", "reentrancy", "history"]
+hasDiagram: false
+hasMistake: true
+hasProject: false
+realProjectSource: "Public record of The DAO attack, June and July 2016"
+heroProjectContribution: "Shows how one ordering mistake became a decision for a whole network."
+---
+
+# The DAO Hack: A Full Autopsy
+
+Imagine you are part of a club with thousands of strangers. Together you have put in about 12 million ETH. There is no bank and no manager. The rules are a smart contract, and the rules are the point: *no person can take the money, because only the code decides.*
+
+One morning you look at the balance, and it is falling. Nobody has stolen a key. Nobody has broken any encryption. Somebody is calling a function that anyone may call, and **the code is saying yes**.
+
+Then it says yes again. And again. What do you do?
+
+This happened on 17 June 2016. By the time it stopped, roughly 3.6 million ETH had moved. Let's find out why the code said yes, and then look at the harder part: what people did next.
+
+---
+
+### 1. What The DAO Was
+
+**DAO** stands for decentralised autonomous organisation: a group that makes its decisions through a smart contract. *The* DAO was one particular group, launched on Ethereum in 2016. Members sent ETH and got tokens. With the tokens, they voted on which projects to fund.
+
+What if you disagreed with the others and wanted your money back? There was a way out called a **split**. You could leave and take your share of the ETH into a new "child" DAO.
+
+That exit is where the bug was.
+
+---
+
+### 2. The Code
+
+The real contract was long, and the mistake was spread over several functions. Below is a **simplified teaching version in modern Solidity**. It is not the original code, but it has the same flaw.
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+// SIMPLIFIED AND VULNERABLE: for study only, never deploy
+contract SimplifiedDAO {
+    mapping(address => uint256) public balances;
+
+    function join() external payable {
+        balances[msg.sender] += msg.value;
+    }
+
+    function transfer(address to, uint256 amount) external {
+        require(balances[msg.sender] >= amount, "Not enough");
+        balances[msg.sender] -= amount;
+        balances[to] += amount;
+    }
+
+    function split() external {
+        uint256 share = balances[msg.sender];
+        require(share > 0, "Nothing to split");
+
+        (bool ok, ) = msg.sender.call{value: share}("");
+        require(ok, "Payment failed");
+
+        balances[msg.sender] = 0;
+    }
+}
+```
+
+Stop at `split` and use the question from your first reading lesson: what changes, and **when**?
+
+It reads your share. It pays you. *Then* it writes down that you have been paid. You have seen this before in [reentrancy explained](/learn/track-1/module-5/reentrancy-explained), and you know who runs between those last two steps: the receiver.
+
+---
+
+### 3. The Attack, Step by Step
+
+Say the DAO holds 100 ETH, and the attacker's contract joined with 10 of its own.
+
+| Step | What happens | Attacker's balance in the books | ETH left |
+| :--- | :--- | :--- | :--- |
+| 1 | The attacker calls `split` | 10 | 100 |
+| 2 | The DAO sends 10 ETH, which wakes the attacker's contract | 10 | 90 |
+| 3 | That contract calls `split` again, before the first call has finished | 10 | 90 |
+| 4 | The DAO checks the books, still sees 10, and pays again | 10 | 80 |
+| 5 | The same again, and again | 10 | falling |
+| 6 | The attacker stops, and every waiting call finishes | 0 | nearly empty |
+
+Look at the third column. It never moves until the end. Picture a cashier who hands you the money first and writes it in the book afterwards. You keep saying "sorry, could I have my 10?" before the pen touches the paper.
+
+**The fix is to move one line.** Set `balances[msg.sender] = 0` before sending the ETH. The second call then finds a balance of 0, and the whole trick collapses.
+
+---
+
+### 4. Find the Mistake in the AI's Fix
+
+Radhika pasted `split` into an AI tool and asked it to stop reentrancy. It said: *"Fixed with OpenZeppelin's ReentrancyGuard."*
+
+```solidity
+function split() external nonReentrant {
+    uint256 share = balances[msg.sender];
+    require(share > 0, "Nothing to split");
+
+    (bool ok, ) = msg.sender.call{value: share}("");
+    require(ok, "Payment failed");
+
+    balances[msg.sender] = 0;
+}
+```
+
+Now `split` can't be entered twice. Is the money safe? Look at the rest of the contract before you answer.
+
+**It isn't, because of `transfer`.** The order is still wrong. While the attacker's contract is receiving its 10 ETH, the books still say it owns 10. It can't call `split` again, but it **can** call `transfer` and move those 10 to a friend's address. Then `split` finishes and sets the attacker's balance to 0, which it already is. The friend now has a balance of 10, and calls `split`.
+
+They have been paid twice, and they can keep swapping roles.
+
+A lock on one door doesn't help when the room has two. **Fix the order first, then add the guard** as a second layer, on every function that touches the same balances.
+
+<MistakeCallout>
+  **"The compiler protects us now."** Since version 0.8, Solidity stops numbers going below zero. That would break some versions of this attack by accident. It does nothing here, because `= 0` never goes below zero. Don't count on luck. Get the order right.
+</MistakeCallout>
+
+---
+
+### 5. The Month That Split Ethereum
+
+The stolen ETH didn't go straight to the attacker. It landed in a child DAO, and that DAO's own rules kept it locked for about four weeks. So the community had something unusual after a theft: time, and a deadline.
+
+What would you have voted for?
+
+- **Do nothing.** The code ran as written. If people can undo a result they don't like, what was the point of a blockchain?
+- **Freeze it.** A **soft fork** would make nodes refuse transactions that move the stolen ETH. This was the first plan. Then, in late June, researchers found that it would let attackers flood the network cheaply, so it was dropped.
+- **Move it back.** A **hard fork** changes the rules in a way that old software doesn't accept. It would move The DAO's ETH into a new contract where members could withdraw it.
+
+On 20 July 2016, at block 1,920,000, the hard fork went ahead, and about 12 million ETH was moved to the recovery contract.
+
+But nobody can force a person to run new software. Some people kept the old chain going, where the attack had never been undone. That chain is still running today. It is called **Ethereum Classic (ETC)**, and the chain that forked is the one we call Ethereum.
+
+<RealityCheck>
+  Was Ethereum "hacked"? No. The network did exactly what it was told. One application on it had a bug. And did the fork prove that blockchains can be edited? Only when enough people choose to run the edited version, in public, and the people who disagree can keep the original.
+</RealityCheck>
+
+---
+
+### 6. What to Take With You
+
+1. **The bug was in the order, not in any single line.** That is why clever people missed it.
+2. **Public warnings count.** People were discussing this kind of bug in the days before the attack. A known risk with no one assigned to it is still a risk.
+3. **Have a plan before you need one.** The DAO had no quick way to stop. The lock on the child DAO, which nobody had designed as a rescue, is what bought everyone time.
+
+<AIAgentPlaybook
+  title="Reproduce the Bug, Then Prove the Fix"
+  prompt="Here is a deliberately vulnerable teaching contract: [paste SimplifiedDAO]. In a local Foundry project only: (1) write a test where a helper contract re-enters split and ends with more ETH than it put in; (2) write a second test where split has nonReentrant but the order is unchanged, and the helper uses transfer during the payment so that a second account can split too; (3) fix the order, add nonReentrant to split and transfer, and show that both tests now fail to take extra ETH. Explain each test in two sentences."
+  watchFor={[
+    "A fix that adds a guard but leaves the balance update after the payment.",
+    "Tests with a normal wallet as the receiver. It has no code to call back, so the bug never shows.",
+    "Claims that this is The DAO's original code. It is a simplified version."
+  ]}
+  deployChecks={[
+    "Keep the vulnerable contract on your own machine. Never deploy it or test it on somebody else's contract.",
+    "For your own contracts, list every function that reads or changes the same balances, and check them together."
+  ]}
+/>
+
+<LessonChallenge id="the-dao-hack-fork-vote">
+It is July 2016 and you have a vote: do nothing, or hard fork? Choose one and give your best reason. Then write the strongest argument against your own choice.
+</LessonChallenge>
+
+<LessonQuiz
+  quizId="track-7/module-4/the-dao-hack"
+  title="Chapter Check: The DAO Hack"
+  scope="chapter"
+  trackSlug="track-7"
+  moduleSlug="module-4"
+  lessonSlug="the-dao-hack"
+  questions={[
+    {
+      question: "Why did the contract keep paying the attacker?",
+      options: [
+        "The attacker had stolen an admin key",
+        "It sent the ETH before it recorded that the attacker had been paid",
+        "Ethereum's encryption was broken"
+      ],
+      correctIndex: 1,
+      explanation: "Each new call found the old balance still in the books, so it looked like a fresh, valid request.",
+      topic: "Reentrancy"
+    },
+    {
+      question: "split has nonReentrant, but still updates the balance last. How can an attacker still win?",
+      options: [
+        "By using more gas",
+        "By waiting for the next block",
+        "By calling transfer during the payment, to move the balance before it is set to zero"
+      ],
+      correctIndex: 2,
+      explanation: "The guard covers one function. Any other function that uses the same balances is still open while the books are wrong.",
+      topic: "Cross-Function Reentrancy"
+    },
+    {
+      question: "What is Ethereum Classic?",
+      options: [
+        "The chain that continued without the hard fork",
+        "An older version of MetaMask",
+        "The child DAO that held the stolen ETH"
+      ],
+      correctIndex: 0,
+      explanation: "Some people did not accept the change and kept running the original rules. That chain is still running.",
+      topic: "Forks & Governance"
+    },
+    {
+      question: "Why did the community have weeks to decide what to do?",
+      options: [
+        "The attacker agreed to wait",
+        "The stolen ETH was in a child DAO whose rules delayed withdrawals",
+        "The police froze the account"
+      ],
+      correctIndex: 1,
+      explanation: "It was luck, not planning. A good design includes its own delay or pause.",
+      topic: "Incident Response"
+    }
+  ]}
+/>
