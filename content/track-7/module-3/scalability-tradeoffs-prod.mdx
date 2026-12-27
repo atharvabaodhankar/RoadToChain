@@ -1,129 +1,197 @@
 ---
 title: "Scalability tradeoffs in production"
-description: "Throughput, block gas limits, L2 migration costs, Merkle batching, and real production numbers."
+description: "Throughput, block sizes, and L2 migrative costs."
 track: 7
 trackName: "Real-World Blockchain Systems"
 trackColor: "#06b6d4"
-module: 3
-moduleName: "Production Case Studies"
+module: 4
+moduleName: "Case Studies & Capstone"
 lesson: 2
 difficulty: "expert"
 estimatedMinutes: 13
-tags: ["scaling", "performance", "production"]
+tags: ["scaling", "performance"]
 hasDiagram: false
 hasMistake: true
-hasProject: true
-realProjectSource: "ChainCure, CiviChain, ZeroLeak, ZKredential & Socio3 V2 — production metrics"
-heroProjectContribution: "Synthesizes the full production stack: L2 settlement, Merkle batching, Redis + Subgraph reads, and AA UX."
+hasProject: false
+realProjectSource: "ChainCure, CiviChain and Socio3 V2 architecture decisions"
+heroProjectContribution: "Connects the full stack: cheaper writes, batching, indexed reads and the cost of moving chains."
 ---
 
 # Scalability Tradeoffs in Production
 
-You have reached the final lesson of the curriculum. By now you've seen how smart contracts, Account Abstraction, ZK circuits, security gateways, and multi-actor registries work individually.
+"Will it scale?" Somebody will ask you this about every design. It sounds like one question, but it is at least three:
 
-In production, **every architecture choice is a tradeoff between cost, latency, decentralization, and developer complexity.** You never get maximum throughput, zero cost, and L1 security for free in the same layer.
+- Can more people **write** at the same time?
+- Can more people **read** at the same time?
+- Can you still **afford** it?
 
----
-
-### 1. The Production Scaling Matrix
-
-| Architecture Lever | What It Scales | Concrete Gain (From Our Builds) | Tradeoff You Accept |
-| :--- | :--- | :--- | :--- |
-| **L2 / Sidechain (Polygon / Base)** | Write cost & confirmation speed | $5–$30 L1 tx -> **< $0.01** on Polygon/Base (~2s blocks) | Sequencer centralization or 7-day L1 bridge exit window |
-| **Merkle Root Batching** | On-chain per-item storage | **50,000 ChainCure boxes** -> 1 `bytes32` root (20k gas total) | Client/API must supply Merkle proof array at claim time |
-| **Poseidon over SHA-256** | Client ZK proving speed | **30,000+ -> 904 constraints** (15s -> **0.4s** in browser) | Must match `circomlib` Poseidon parameters off-chain |
-| **The Graph + Redis Cache** | Feed & dashboard read latency | **8.3s RPC freeze -> 80ms** cached GraphQL queries | Eventual consistency (1–2s indexer lag + reorg handling) |
-| **ERC-4337 + Paymaster** | Mainstream user conversion | **0 seed phrases**, batched multi-calls in 1 click | Requires ProxyShield WAF + Redis limits to stop gas drain |
+Each has a different answer and a different tool. Teams waste months because they fix one while their users are suffering from another. So before you choose a tool, find out which question you are really being asked.
 
 ---
 
-### 2. When to Migrate or Batch Instead of Rewriting Everything
+### 1. Why Can't We Just Make Blocks Bigger?
 
-Suppose **ChainCure** grows from 100 pharmacy batches/day to 50,000 unit claims/day:
-1. **Batch Write Operations:** Never call `mintUnit()` 50,000 times. Generate the Merkle tree off-chain in Node.js and submit **one** `registerBatch(batchId, unitMerkleRoot)` transaction.
-2. **Rollup / L2 Settlement:** Deploy high-frequency registries on Base, Arbitrum, or Polygon PoS, and optionally anchor daily state checkpoints to Ethereum L1 if enterprise auditors demand L1 finality.
-3. **Cache Immutable Reads Aggressively:** Because IPFS CIDs and confirmed block events never change, cache them in Redis with long TTLs—hitting the blockchain RPC only for live state transitions.
+Let's start with the obvious idea. A block has a gas limit, so only so much work fits in it. Why not raise the limit to ten times more?
+
+Remember who has to check each block: every node, run by ordinary people as well as companies. Ten times more work means ten times more to download, run and store. Home computers fall behind and drop out. You end up with a fast network run by a few data centres, which is close to the thing you were trying to avoid.
+
+Limits do get raised, carefully, as software and hardware improve. But the trade never disappears: **more work per block means fewer people who can check it.**
+
+That is why most scaling today happens somewhere else: do the work elsewhere, and bring back only a short proof or summary.
+
+---
+
+### 2. Four Tools, and What Each One Costs You
+
+| Tool | What it makes easier | What you give up |
+| :--- | :--- | :--- |
+| **A Layer 2 such as Base** | Cheaper, faster writes | Usually one company orders the transactions, and withdrawals to Ethereum can take days |
+| **Batching with a Merkle root** | Thousands of items in one write | Somebody must keep the full list and supply a proof for each item |
+| **An indexer and a cache** | Fast pages and search | Data can be a few seconds old, and you have another service to run |
+| **Sponsored gas (ERC-4337)** | Users don't need ETH | You pay, so you need limits to stop abuse |
+
+Read the last column twice. An AI tool will happily tell you about the middle one.
+
+---
+
+### 3. Feel the Difference: 50,000 Boxes
+
+**ChainCure** registers a batch of 50,000 medicine boxes. Compare two designs.
+
+**One entry per box.** Each new storage slot costs about 22,000 gas. Times 50,000, that is **1.1 billion gas**. That is far more than one Ethereum block can hold.
+
+**One Merkle root.** One slot, about 22,000 gas, whatever the number of boxes.
+
+So where did the work go? It didn't vanish. It moved:
+
+- The factory builds the tree on its own computer.
+- Somebody stores the list, and must keep it available.
+- Each patient's claim carries a proof of 16 hashes, because 50,000 items need a tree 16 levels deep.
+
+If the factory loses the list, no one can claim anything, even though the root is safe on-chain for ever. **Scaling nearly always means moving work. Always ask where it went, and who looks after it now.**
+
+---
+
+### 4. Fix the Right Bottleneck
+
+Radhika's **CiviChain** records 200 inspections a day. The public opens its pages 50,000 times a day. A developer offers to spend three weeks making the contract use less gas. Good idea?
+
+Look at the numbers. There are 250 reads for every write. Even if each write became free, the 50,000 visitors would notice nothing. An indexer and a cache would help all of them.
+
+When Socio3's feed was slow, the same was true. The chain wasn't the problem. We were asking it to do a database's job. An indexer and a cache fixed the feed.
+
+But read the last column of the table once more. Each tool we added was also one more **copy** of the same data. In the end, Socio3 V2 had likes in two places and posts in four, and no rule for which one was right. That is one of the reasons we are retiring V2 and building a new version. Scaling tools solve a real problem and bring a new one. So give every piece of data **one owner**, the place that is always right, and treat everything else as a copy you could delete and rebuild.
 
 <MistakeCallout>
-  **Optimizing the Wrong Bottleneck:** Teams often spend three weeks packing `uint128` variables in Solidity to save 2,000 gas ($0.0001 on Base/Polygon), while leaving an uncached `eth_getLogs` loop in React that crashes users' browsers at 1,000 records! Always profile **end-to-end latency and cost** (browser -> ProxyShield -> Redis/Subgraph -> RPC -> EVM) before micro-optimizing opcodes.
+  **Optimising what you enjoy instead of what hurts.** Packing two variables into one slot is satisfying. It takes an afternoon, and you get a number that goes down. Meanwhile, your home page reads 1,000 events on every visit. Measure the whole journey first, from the click to the result, and start with the slowest part.
 </MistakeCallout>
 
+---
+
+### 5. "We'll Just Move to Another Chain Later"
+
+Solidity runs on any EVM chain, so moving sounds easy. Deploy the contracts again and change the RPC URL. What is the hard part?
+
+Everything that isn't code:
+
+- **The data stays behind.** Balances, roles and history are on the old chain. You need a snapshot, a way to load it, and a way for users to check that you copied it honestly.
+- **Signatures stop working.** An EIP-712 domain contains the chain ID and the contract address. Both have changed.
+- **The tokens may not be the same.** USDC on one chain is a different contract from USDC on another, and some versions are bridged copies.
+- **Smart accounts may not exist there yet.** The same address on the new chain can be empty, with no code behind it.
+- **Your indexer, alerts, price feeds and multisig** all need setting up again.
+- **For a while, you run both.**
+
+So choose your chain before you have real users. It is one of the few decisions in this course that is truly hard to undo.
+
+---
+
+### 6. Find the Mistakes in the AI's Scaling Plan
+
+Tejas asked an AI tool: "Our app is slow with 10,000 users. How do we scale?" The app is a feed that reads posts straight from the contract on Base.
+
+> *Migrate to a faster L2 to reduce latency. Move posts into a Merkle tree, so only the root is on-chain and reads become instant. Cache the feed in Redis for 24 hours.*
+
+Which parts would help?
+
+1. **A faster chain doesn't fix slow reads.** The app would still fetch every post in the browser.
+2. **A Merkle root isn't a list.** You can't read posts out of it. You can only check a post that you already have. This makes the reading problem worse.
+3. **A cache is right, but 24 hours is wrong** for a social feed. New posts would appear tomorrow.
+
+What did the plan miss? An indexer, the one tool made for this.
+
 <RealityCheck>
-  **L2 migration isn't free if your contracts are already live with user state.** Moving a production protocol from Ethereum L1 (or Polygon PoS) to Base requires snapshot migration scripts, bridge liquidity/token mapping, updating `chainId` in every EIP-712 domain separator, redeploying Subgraphs, and running dual-chain UI support during the transition window. Choose your settlement chain carefully *before* onboarding real users.
+  Fees, block limits and withdrawal times change often. Optimistic rollups were known for a wait of about seven days to withdraw to Ethereum, and in 2026 Base shortened its own. Before you promise a number to a customer, look it up in the network's current documentation, not in a lesson or an AI answer.
 </RealityCheck>
 
 <AIAgentPlaybook
-  title="Profile & Optimize a Full-Stack dApp Architecture with AI"
-  prompt="Review this end-to-end dApp architecture [describe contracts, RPCs, indexing, and frontend reads]. Identify the top 3 scaling bottlenecks under 10,000 daily active users, calculate approximate gas cost on Ethereum L1 vs Base/Polygon, and propose concrete optimizations using Merkle batching, The Graph + Redis caching, and ERC-4337 UserOp batching."
+  title="Find the Real Bottleneck Before You Scale"
+  prompt="Here is my app: [describe the contracts, chain, indexer, cache and pages]. Here are my numbers: [writes per day, reads per day, the slowest page and its load time]. (1) Decide whether my problem is writes, reads or cost, and show the arithmetic. (2) Suggest the single change with the biggest effect, and say where the work moves and who looks after it. (3) List what gets worse because of that change. (4) List two popular optimisations that would NOT help me, and why. Don't suggest changing chains unless the arithmetic shows that writes are the problem."
   watchFor={[
-    "Make sure the AI distinguishes **write scaling** (L2s, Merkle batching, UserOp batching) from **read scaling** (The Graph, Redis, fallback RPCs).",
-    "Confirm any proposed L2 migration accounts for `chainId` changes in EIP-712 signatures and `Subgraph` network configs."
+    "A chain migration offered as the answer to a slow page.",
+    "Exact fees or speeds with no date and no source.",
+    "A benefit with no cost next to it. Every tool in the table has one."
   ]}
   deployChecks={[
-    "Load-test your API gateway and GraphQL endpoints with realistic concurrent reads before launch.",
-    "Verify fallback RPC health checks and Redis cache hit rates in staging on testnet."
+    "Measure the slowest page before and after the change, with the same data.",
+    "Turn the cache and the indexer off in a test environment. Know what your users would see."
   ]}
 />
 
 <LessonChallenge id="prod-scaling-tradeoffs">
-Radhika's startup **CiviChain** logs 200 steel batch certifications per day and serves 50,000 public audit reads per day. Where should she spend her optimization time first: packing 2 variables in Solidity to save 2,100 gas, or adding a Subgraph + Redis cache in front of her RPC? Why?
+An app has 40,000 writes and 2,000 reads a day, and its users complain about fees. Is the problem writes, reads or cost? Choose one tool from the table, say where the work moves, and name what gets worse.
 </LessonChallenge>
-
-<HeroProject name="ChainCure + CiviChain" track="7">
-  Across **Tracks 0–7**, you moved from understanding double-spend mechanics to designing full production architectures: **ChainElect**, **ProofChain**, **Socio3 V2**, **ZKredential**, **ZeroLeak**, **ProxyShield**, **ChainCure**, and **CiviChain**—knowing exactly what belongs on-chain, what stays off-chain, and how to prove every boundary.
-</HeroProject>
 
 <LessonQuiz
   quizId="track-7/module-3/scalability-tradeoffs-prod"
-  title="Module 3 Mastery Check: Production Case Studies"
-  scope="module"
+  title="Chapter Check: Scalability Tradeoffs"
+  scope="chapter"
   trackSlug="track-7"
   moduleSlug="module-3"
   lessonSlug="scalability-tradeoffs-prod"
   questions={[
     {
-      question: "How does Merkle root batching allow ChainCure to authenticate 50,000 medicine boxes without running out of gas?",
+      question: "What is the main cost of making blocks much bigger?",
       options: [
-        "It stores 50,000 strings inside an L1 array",
-        "It commits a single 32-byte Merkle root per batch on-chain and verifies individual box claims lazily via `MerkleProof.verify`",
-        "It turns off EVM gas metering"
+        "Wallets can't show big blocks",
+        "Fewer people can afford to run a node and check the chain",
+        "Solidity must be rewritten"
       ],
       correctIndex: 1,
-      explanation: "Merkle batching compresses arbitrarily many unit commitments into one 32-byte `SSTORE` while keeping per-claim verification `O(log N)`.",
-      topic: "Batching & Compression"
+      explanation: "Every node repeats the work. Heavier blocks push out smaller operators.",
+      topic: "Throughput"
     },
     {
-      question: "Why does adding Redis + The Graph fix 8-second dApp load times even on fast L2 chains?",
+      question: "ChainCure puts one Merkle root on-chain for 50,000 boxes. What must not be lost?",
       options: [
-        "EVM nodes lack SQL `ORDER BY` / filtering indexes and rate-limit direct `eth_getLogs` calls; Subgraphs + Redis serve pre-indexed reads in ~80ms",
-        "Redis mines blocks faster than Polygon",
-        "The Graph lowers Solidity `SSTORE` gas"
+        "The off-chain list needed to build each box's proof",
+        "The factory's website",
+        "The block number"
       ],
       correctIndex: 0,
-      explanation: "L2s speed up block writes, not complex historical queries. Read scaling still requires event indexers and caching.",
+      explanation: "The root can check a proof, but it can't produce one. The work moved off-chain, and so did the responsibility.",
+      topic: "Batching"
+    },
+    {
+      question: "An app has 250 reads for every write, and its pages are slow. What do you fix first?",
+      options: [
+        "Pack the storage variables",
+        "Move to a chain with faster blocks",
+        "Add an indexer and a cache"
+      ],
+      correctIndex: 2,
+      explanation: "The users are waiting on reads. Cheaper or faster writes wouldn't change what they see.",
       topic: "Read vs Write Scaling"
     },
     {
-      question: "What tradeoff do you accept when moving a high-frequency dApp from Ethereum L1 to an Optimistic Rollup like Base?",
+      question: "You redeploy the same contracts on a new chain. Why do users' saved EIP-712 signatures fail?",
       options: [
-        "Solidity stops working",
-        "Dramatically lower gas and faster UX, in exchange for sequencer dependency and a ~7-day challenge window on native L1 withdrawals",
-        "Proofs become readable only by admins"
+        "The private keys change",
+        "The chain ID and contract address in the signed domain are different",
+        "Signatures expire after a day"
       ],
       correctIndex: 1,
-      explanation: "Optimistic Rollups trade L1 direct-inclusion and instant native L1 exits for sub-cent fees and fast L2 confirmations.",
-      topic: "L1 vs L2 Tradeoffs"
-    },
-    {
-      question: "What is the biggest mistake when planning a production migration from one EVM chain to another?",
-      options: [
-        "Forgetting to update `chainId` in EIP-712 domain separators, Subgraph manifests, fallback RPCs, and user state migration snapshots",
-        "Using `viem` instead of `web3.js`",
-        "Adding a ProxyShield rate limiter"
-      ],
-      correctIndex: 0,
-      explanation: "Chain migrations touch EIP-712 domains, indexers, RPC endpoints, and live contract state—all of which must migrate cleanly together.",
-      topic: "Production Migrations"
+      explanation: "The domain ties a signature to one contract on one chain. That protects users, and it means they must sign again.",
+      topic: "Chain Migration"
     }
   ]}
 />

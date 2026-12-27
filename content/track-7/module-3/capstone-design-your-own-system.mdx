@@ -1,0 +1,235 @@
+---
+title: "Capstone — design your own system"
+description: "Take one real problem from idea to design document, using everything from Tracks 0 to 7."
+track: 7
+trackName: "Real-World Blockchain Systems"
+trackColor: "#06b6d4"
+module: 4
+moduleName: "Case Studies & Capstone"
+lesson: 3
+difficulty: "expert"
+estimatedMinutes: 30
+tags: ["capstone", "architecture", "design"]
+hasDiagram: false
+hasMistake: true
+hasProject: true
+realProjectSource: ""
+heroProjectContribution: "A complete design document that you can build from or show to others."
+---
+
+# Capstone: Design Your Own System
+
+At the start of this course, you may not have known what a block was. Now somebody could describe a messy real-world problem to you, and you could say which part needs a blockchain, which part needs a database, and which part needs a phone call.
+
+Let's prove it. In this last lesson there is nothing new to learn. **You** are going to design something.
+
+You won't write a contract today. Why not? Because an AI tool can write the contract in a minute. Deciding **what it should do, what it must never do, and whether it should exist** is the part that is still yours.
+
+---
+
+### 1. Your Brief
+
+Choose one real problem and write a design document of about two pages. Somebody who has never met you should be able to read it and start building.
+
+The best problem is one you have seen yourself. Think about your college, your family's business, your town. **Where do people argue about what really happened?** That is usually where a shared record helps.
+
+Nothing comes to mind? Borrow one of these:
+
+- **Second-hand laptops.** Buyers can't tell whether a laptop was stolen or repaired.
+- **Charity donations.** Donors want to see that money reached the project they chose.
+- **Shared farm equipment.** Ten farmers own one tractor and disagree about who used it and who pays for repairs.
+
+Before you start, make peace with one possibility: **your answer may be "this doesn't need a blockchain".** If you can show why, and design the simpler system, you have passed. It may be the most valuable document you ever write.
+
+---
+
+### 2. The Template
+
+Copy this and fill it in. Short sentences are fine. If a section is hard to write, don't skip it. That is the section telling you something.
+
+```markdown
+# [Name of the system]
+
+## 1. The problem
+Who is hurt today, and how? Write one sentence with a verb:
+"[Person] could [do something unfair], and [other person] pays for it."
+
+## 2. The people
+| Actor | What they want | How they could cheat | Who they don't trust |
+
+## 3. Does it need a blockchain?
+Who writes the data? Is there one party everybody accepts?
+What would the version with a normal database look like, and where does it fail?
+
+## 4. What goes where
+| Data | On-chain / off-chain | Why | Who can read it |
+
+## 5. The rules
+The states, and who can move from one to the next.
+Three to five promises that must ALWAYS hold.
+
+## 6. The user's first five minutes
+What do they see, click and pay? When do they meet a wallet, if ever?
+
+## 7. Reading the data
+Which pages exist? Where does each one load from? How old can the data be?
+
+## 8. What could go wrong
+| What happens | Who notices, and how | What we do in the first hour |
+Include: a stolen key, a bug, a service that is down, and a lie typed in by a person.
+
+## 9. Who holds the power
+Every admin key and role. Who holds it, and what is the worst they could do?
+
+## 10. What we still have to trust
+Plain sentences. No "trustless".
+
+## 11. The smallest first version
+What will we test first, on a testnet, with whom?
+```
+
+Section 10 is the one that people who know their subject write well. You learned why in the zero-trust lesson: something is always trusted, and an honest design says what.
+
+---
+
+### 3. When You Get Stuck
+
+Each track has one lesson that answers a question in the template. Go back to it when you need it.
+
+| Section | The question | Go back to |
+| :--- | :--- | :--- |
+| 3 | Should this be on a blockchain at all? | [Where blockchain should not be used](/learn/track-0/module-1/where-not-to-use-blockchain) |
+| 5 | Who can call this, and what stops them? | [How to read a smart contract](/learn/track-1/module-1/how-to-read-a-smart-contract) |
+| 7 | How do pages load quickly? | [Why blockchain needs indexers](/learn/track-2/module-5/why-blockchain-needs-indexers) |
+| 4 | What goes on-chain, and what doesn't? | [On-chain boundaries](/learn/track-3/module-1/onchain-boundaries) |
+| 6 | How do I avoid scaring new users? | [Progressive onboarding](/learn/track-4/module-5/progressive-onboarding) |
+| 4 | Must something stay private? | [When to use ZK](/learn/track-5/module-3/when-to-use-zk) |
+| 8, 9 | Who holds the keys? What if it goes wrong? | [Multisigs and timelocks](/learn/track-6/module-3/multisigs-and-timelocks), [Monitoring and incident response](/learn/track-6/module-3/monitoring-and-incident-response) |
+| 5, 8 | How would somebody break my promises? | [How to run an audit](/learn/track-7/module-4/how-to-run-an-audit) |
+
+---
+
+### 4. Practise on Somebody Else's Mistakes
+
+It is easier to see holes in a design that isn't yours. Here is part of an AI-written design for the shared tractor. Find **four** problems.
+
+> *Each farmer gets an NFT that proves ownership. Farmers record their own hours on-chain after using the tractor. The contract divides the repair bill by hours used. The admin can correct any record. Because it uses blockchain, the system is fully trustless.*
+
+1. **Farmers record their own hours.** This is the very thing they argue about. The chain would store the lie perfectly. Could the next farmer confirm the meter reading at each handover?
+2. **The admin can correct any record.** Who is the admin? If it is one of the ten farmers, the other nine are back where they started.
+3. **The NFT has no job.** NFTs can be sold. Did anybody want a stranger to own a tenth of the tractor? A list of ten addresses would do.
+4. **"Fully trustless."** They still trust the person who reads the meter. Say so.
+
+And the biggest question of all: ten neighbours who meet every week may only need a shared spreadsheet and a photo of the meter. Would you have dared to write that?
+
+---
+
+### 5. Review Your Own Design
+
+Leave it for a day if you can. Then read it as if somebody you don't like had written it.
+
+- [ ] The problem is one sentence with a person and a verb.
+- [ ] I described the version without a blockchain, and said fairly where it fails.
+- [ ] Every on-chain field has a reason. No personal data is on-chain, not even as a hash that could be guessed.
+- [ ] I know who types in the first piece of data, and what happens if they lie.
+- [ ] Every promise in section 5 has something that enforces it.
+- [ ] No single person, laptop or company can break a promise alone.
+- [ ] A new user can do something useful before learning what gas is.
+- [ ] If the indexer, RPC provider or price feed stops, I know what users see.
+- [ ] The first party to join gets something out of it, even alone.
+- [ ] I can say what is still trusted.
+
+If you can't tick one, you have found your next hour of work.
+
+<MistakeCallout>
+  **Designing the system you want to build, not the one they need.** You have just spent weeks learning ZK proofs and smart accounts, and you will feel a strong wish to use them. For every tool in your document, finish this sentence: "Without it, ___ could cheat by ___." If you can't, take the tool out.
+</MistakeCallout>
+
+<AIAgentPlaybook
+  title="Ask AI to Attack Your Design"
+  prompt="You are a senior engineer who has been asked to reject this design if you honestly can. Here it is: [paste your design document]. Don't praise it and don't rewrite it. (1) Argue as strongly as you can that a normal database would be enough. (2) For each actor, describe the most profitable way to cheat, step by step. (3) For each promise in section 5, say which exact rule enforces it, or say 'nothing does'. (4) Name every person or company that could break a promise alone. (5) List every place where a false input would be accepted. (6) Finish with the three questions I must answer before writing code, the hardest one first."
+  watchFor={[
+    "Polite feedback. If it only suggests small improvements, ask it to defend the 'no blockchain' version again.",
+    "New tools added to fix every problem. Often the better fix is to remove something.",
+    "Critique that would fit any project. Ask which line of your document it refers to."
+  ]}
+  deployChecks={[
+    "Show the design to one real person who has the problem. Their objections matter more than the AI's.",
+    "Build the smallest version on a testnet, with no real money or personal data.",
+    "Before real users' money is involved, get an independent professional audit."
+  ]}
+/>
+
+<LessonChallenge id="capstone-design-your-own-system">
+Write section 1 and section 10 of your design here: the problem in one sentence with a verb, and what your system still has to trust. Then add one line on why a normal database is or is not enough.
+</LessonChallenge>
+
+<HeroProject name="ChainCure + CiviChain" track="7">
+  You started with two people who couldn't agree on who had paid whom. Since then you have read contracts, broken a voting system, made slow pages fast, hidden seed phrases, proved things without revealing them and taken a famous hack apart. The tools will change. The question won't: **who has to trust whom, and can we make that smaller?**
+</HeroProject>
+
+<LessonQuiz
+  quizId="track-7/module-3"
+  title="Module Check: Case Studies & Capstone"
+  scope="module"
+  trackSlug="track-7"
+  moduleSlug="module-3"
+  lessonSlug="capstone-design-your-own-system"
+  questions={[
+    {
+      question: "Your capstone shows that a normal database is enough. What should you do?",
+      options: [
+        "Add a token so the blockchain has a purpose",
+        "Write down why, and design the simpler system",
+        "Choose a different problem, because this one fails the course"
+      ],
+      correctIndex: 1,
+      explanation: "Knowing when not to use a blockchain is the first skill you learned and one of the most useful.",
+      topic: "When Not to Use Blockchain"
+    },
+    {
+      question: "Which line belongs in a good design document?",
+      options: [
+        "The system is fully trustless",
+        "The data is safe because it is on-chain",
+        "We trust the workshop to read the meter correctly, and the next user confirms it"
+      ],
+      correctIndex: 2,
+      explanation: "It names who is trusted, for what, and how that trust is checked.",
+      topic: "Trust Assumptions"
+    },
+    {
+      question: "A design uses a 4-of-7 multisig. What do you ask first?",
+      options: [
+        "Who holds the seven keys, and how many are really independent",
+        "Whether 5-of-9 would look better",
+        "Which wallet brand they use"
+      ],
+      correctIndex: 0,
+      explanation: "Ronin had nine validators, but one company could reach five. Count the people, not the keys.",
+      topic: "Key Independence"
+    },
+    {
+      question: "A shared platform gives members value only after everybody has joined. Which failure does this repeat?",
+      options: [
+        "The DAO",
+        "TradeLens",
+        "A storage collision"
+      ],
+      correctIndex: 1,
+      explanation: "Working technology isn't enough if the parties have no reason to take part.",
+      topic: "Governance & Incentives"
+    },
+    {
+      question: "Pages are slow because the app reads all its records from the contract. Which change fits?",
+      options: [
+        "An indexer, with a short cache in front of it",
+        "A Merkle root in place of the records",
+        "A chain with faster blocks"
+      ],
+      correctIndex: 0,
+      explanation: "It is a reading problem, so it needs a reading tool.",
+      topic: "Read vs Write Scaling"
+    }
+  ]}
+/>

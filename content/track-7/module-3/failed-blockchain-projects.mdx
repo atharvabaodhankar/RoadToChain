@@ -1,11 +1,11 @@
 ---
 title: "Failed blockchain projects — what went wrong"
-description: "Analyzing real-world anti-patterns, governance deadlocks, custodial bridge hacks, and overengineering traps."
+description: "Analyzing standard anti-patterns and overengineering."
 track: 7
 trackName: "Real-World Blockchain Systems"
 trackColor: "#06b6d4"
-module: 3
-moduleName: "Production Case Studies"
+module: 4
+moduleName: "Case Studies & Capstone"
 lesson: 1
 difficulty: "expert"
 estimatedMinutes: 14
@@ -13,68 +13,121 @@ tags: ["case-study", "failures", "mistake"]
 hasDiagram: false
 hasMistake: true
 hasProject: false
-realProjectSource: "Industry postmortems (TradeLens, Ronin/Wormhole patterns) & Socio3/ChainElect V1 lessons"
-heroProjectContribution: "Teaches builders to spot fatal incentive, governance, and overengineering failures before launch."
+realProjectSource: "Public reports on TradeLens, Ronin, Harmony and Wormhole, plus lessons from Socio3, ChainElect and ZKredential V1"
+heroProjectContribution: "Teaches builders to spot incentive, key and overengineering failures before launch."
 ---
 
 # Failed Blockchain Projects: What Went Wrong
 
-Most blockchain projects don't fail because someone broke SHA-256 or elliptic curve math. They fail because engineers ignored **human incentives, key custody, and system boundaries**—shipping complex architectures that collapsed under real-world contact.
+When a blockchain project dies, people ask: "Was it hacked? Was the code bad?" Sometimes, yes. But in many of the failures worth studying, the code did what it was built to do, and the project died anyway.
 
-Let's dissect four failure patterns I study before greenlighting any new build—including mistakes we made ourselves in early versions of **Socio3** and **ChainElect**.
-
----
-
-### 1. The Enterprise Consortium Trap (e.g., TradeLens)
-
-IBM and Maersk spent years building **TradeLens** to put global shipping containers on a permissioned blockchain. Technically, the Hyperledger system worked. Business-wise, it shut down in 2022.
-
-Why? **Misaligned incentives + governance asymmetry.**
-- Competing shipping lines (MSC, CMA CGM) didn't want to feed commercial data into a platform initiated and controlled by their #1 rival, Maersk.
-- If a consortium still requires everyone to trust one dominant corporate operator, you've rebuilt a slower, more expensive SaaS database—and competitors won't join.
-
-**Lesson:** Decentralization isn't a marketing badge. Either neutral, permissionless settlement actually solves multi-party distrust, or actors will reject the system regardless of how clean your smart contracts are.
+So let's ask a better question for each story below: **what did they believe that turned out not to be true?** Four beliefs, four ways to fail. The last one is mine.
 
 ---
 
-### 2. The "1-of-1" or "Weak Multisig" Custodial Bridge Failure
+### 1. "If We Build It, the Whole Industry Will Join"
 
-Across 2021–2023, billions of dollars were drained from cross-chain bridges (Ronin, Harmony Horizon) not from subtle Solidity math bugs, but from **compromised validator/signer keys**:
-- **Ronin Bridge (2022):** 5-of-9 validator threshold where 4 keys belonged to one team (Sky Mavis) and 1 temporary allowlisted DAO validator key was never revoked—letting attackers sign fake withdrawals in one sweep.
-- **Lesson for ZeroLeak & ChainCure:** A `3-of-5` Shamir threshold or `3-of-5` Safe multisig is **fake security** if Atharva holds 3 of the 5 hardware keys on the same laptop! True threshold security requires **independent operators, separate devices, and key rotation**.
+In 2018, the shipping company Maersk and IBM launched **TradeLens**, a blockchain platform for shipping documents. A container passes through carriers, ports and customs offices, each with its own records. Run it through your four questions from the start of this track: many writers, not much trust. It looks like a perfect match.
+
+And it grew. Two of Maersk's biggest rivals, MSC and CMA CGM, joined it. So why did Maersk and IBM announce in November 2022 that they were closing it?
+
+Their own explanation was that the platform worked, but **"the need for full global industry collaboration has not been achieved"**, and that it had not become viable as a business.
+
+Think about what it asked of a rival. *Put your shipping data on a platform started by your biggest competitor.* Reports at the time described exactly that worry. A shared ledger can stop Maersk changing the records. It can't stop people asking who makes the rules, who sees what, and who profits.
+
+**What to check in your design:** for each party, what do they gain in the **first month**, before everybody else has joined? If the answer is "nothing until all the others are in", you have a problem no contract can fix.
 
 ---
 
-### 3. Overengineering V1: Putting Databases & UX Friction On-Chain
+### 2. "We Have Nine Signers, So We Are Decentralised"
 
-Look at our own early failures from Tracks 1–4 before we learned system boundaries:
-- **ChainElect V1:** Stored voter arrays in Solidity and looped on-chain -> hit the Block Gas Limit when voter counts grew.
-- **Socio3 V1:** Required MetaMask + 12-word seed phrases + raw `eth_getLogs` reads from the browser -> froze at 1,000 posts and lost 90% of non-crypto testers at onboarding.
-- **ZKredential V1:** Used SHA-256 inside Circom -> 30,000+ constraints crashed mobile browsers.
+A **bridge** lets people use coins from one chain on another. It locks the coins on the first chain, so it ends up holding a huge amount of money. Somebody must approve each withdrawal.
+
+The **Ronin** bridge had nine validators, and any five could approve. That sounds strong. In March 2022, attackers took 173,600 ETH and 25.5 million USDC. How did they get five?
+
+- **Four** of the nine were run by one company, Sky Mavis. Breaking into one company gave four signatures.
+- **The fifth** came from a permission that should have been gone. Months earlier, the Axie DAO had let Sky Mavis sign for it during a busy period. The arrangement ended, but nobody removed the access.
+
+On paper, the attackers had to break into five places. In real life, one was enough. And nobody noticed for six days, until a user couldn't withdraw.
+
+Harmony's Horizon bridge lost about 100 million dollars three months later. There, **two** stolen keys were enough.
+
+**What to check:** don't count the keys. Count the separate people, companies and machines you would have to break into. And give every temporary permission an end date.
+
+---
+
+### 3. "The Check Is There, So We Are Safe"
+
+Not every bridge fell to stolen keys. In February 2022, an attacker minted 120,000 wrapped ETH on **Wormhole** without any ETH behind it, and no key was stolen. The Solana side of the bridge did check signatures. But it didn't properly verify that the check it relied on had really been run, so the attacker handed it a fake result.
+
+Does that sound familiar? It is the zero-trust lesson again: the code believed a claim instead of asking for proof.
+
+**What to check:** for every security check, ask "who tells me that this passed?"
+
+---
+
+### 4. "Everything Should Be On-Chain"
+
+This belief was mine. You have met these projects along the way. Look at them side by side:
+
+| Project | What V1 did | What happened | What fixed it |
+| :--- | :--- | :--- | :--- |
+| **ChainElect** | Tried to keep too much data on the blockchain | Small entries fit in a transaction and big ones don't, so it failed only sometimes | Big data off-chain, only votes and short references on-chain |
+| **Socio3 V1** | Read every post straight from the contract | Every new post made the feed slower, until a long one freezes the browser | An indexer and a cache |
+| **ZKredential** | Used SHA-256 inside the circuit | Over 30,000 constraints and painfully slow proofs. A circuit that heavy can run a phone's browser out of memory | Poseidon, a hash made for circuits |
+
+Three projects, three technologies, and one mistake: **I put heavy work in the most expensive place available.** Each time, it worked with a little test data. Small numbers hide bad designs.
+
+#### Then I fixed it, and made a new problem
+
+Look at the Socio3 row again. The fix worked. Version 2 got an indexer, a server with a cache, and wallets that ordinary people can use. Every part had a reason. So we kept adding.
+
+After a while, the parts began to contradict each other. Likes lived in Firebase **and** in the contract. Posts lived in the contract, the indexer, the cache and Firebase. When two copies disagree, which one is right? We had never decided.
+
+We also built a system for reporting bad posts without fully understanding how it worked. And people couldn't delete their own posts. Many of our teachers asked the same question: *if I can't delete my own post, what is the use of this app?*
+
+So we didn't fix V2 piece by piece. We are retiring it and building a better V3. That isn't a defeat. Sometimes the cheapest repair is to stop, keep what you learned, and start again with fewer parts.
+
+**What to check:** before you add a part, name the problem it solves and what you will remove in exchange. And for every piece of data, name the **one** place that is right when the copies disagree.
 
 <MistakeCallout>
-  **The Sunk-Cost Blockchain Fallacy:** Never force a problem onto a smart contract after discovering a regular backend + signed receipts solves it cleanly. Deleting unnecessary Solidity contracts before launch is senior engineering—shipping bloated on-chain bloat just to say "100% on-chain" is a guaranteed postmortem.
+  **"We've already written the contract, so let's keep it."** Suppose halfway through you notice that a normal backend with signed receipts solves the problem. The contract you spent three weeks on is now the hardest thing to delete and the best thing to delete. Keeping it means auditing it, paying for it and explaining it, for years.
 </MistakeCallout>
 
+---
+
+### 5. Find the Weak Points in the AI's Plan
+
+Sakshi wants to share patient vaccination records between rival clinics. An AI tool suggested this:
+
+> *Use a 3-of-5 multisig for admin actions. The founder holds three keys on separate hardware wallets for extra safety. Clinics pay a monthly fee to join, and the network becomes useful once most clinics in the city have joined. Store the records on a permissioned chain, so patient data is safe.*
+
+Use the beliefs above and find three problems.
+
+1. **One person holds three keys.** Separate devices help against a broken laptop. They don't help if the founder is tricked, threatened or dishonest. This is a 1-of-1.
+2. **The first clinic pays and gets nothing.** That is the TradeLens problem, with a monthly bill attached.
+3. **"Permissioned" doesn't mean private.** Every clinic with access may be able to read every patient. And a record that can't be deleted is the wrong place for health data.
+
 <RealityCheck>
-  **A working Web3 product is 90% boring Web2 reliability + 10% surgical cryptography.** When Sakshi and I shipped Socio3 V2, ZKredential, and ZeroLeak, user adoption only clicked once we hid seed phrases (Privy), sponsored gas (ERC-4337 Paymasters), cached reads (Redis + The Graph), and kept only minimal proofs on-chain.
+  Be careful with tidy stories about failure, including these. From outside, we see the announcement and the post-mortem, not the meetings. Use them to find questions for your own design, not to feel clever about somebody else's.
 </RealityCheck>
 
 <AIAgentPlaybook
-  title="Run a Pre-Mortem Failure Analysis on Your Design with AI"
-  prompt="Assume it is 6 months after launching this Web3 project [describe project] and it has completely failed or been shut down. Write a brutal engineering postmortem identifying the 5 most likely root causes across: (1) incentive/adoption friction, (2) custodial key concentration, (3) on-chain gas/storage bottlenecks, (4) RPC/indexer outages, and (5) unnecessary blockchain complexity that should have been off-chain."
+  title="Write the Post-Mortem Before You Launch"
+  prompt="It is one year after the launch of this project, and it has shut down: [describe the project, the people in it, and who holds which keys]. Write five different post-mortems, one for each cause: (1) the parties had no reason to join early; (2) one person or company secretly held enough keys; (3) a design that worked with 20 users failed with 20,000; (4) an outside service such as an RPC provider or a price feed failed; (5) a normal database would have been enough. For each one, give the first warning sign we could have noticed, and one change we can make this week."
   watchFor={[
-    "Don't let the AI only list 'Solidity reentrancy'—make sure it catches UX drop-off, single-operator key centralization, and RPC/query scaling traps.",
-    "Check every multisig or Shamir setup for hidden single points of failure (same cloud region, same admin, unrevoked temporary signers)."
+    "Five post-mortems that are all about Solidity bugs. Ask again about people, money and keys.",
+    "Real companies used as examples, with facts you haven't checked. AI tools often get dates and amounts wrong."
   ]}
   deployChecks={[
-    "Verify every role in `AccessControl` or Safe Multisig is held by genuinely independent signers.",
-    "Confirm there are zero unbounded loops over user/batch arrays in any deployed contract."
+    "List who physically controls each key. Count people and companies, not keys.",
+    "List every temporary permission and the date it will be removed.",
+    "Test with a thousand times more data than you have today."
   ]}
 />
 
 <LessonChallenge id="failed-projects-multisig">
-Why is a `3-of-5` Gnosis Safe multisig where 3 keys sit on one founder's AWS KMS account and 2 keys sit with teammates effectively just a `1-of-1` single point of failure?
+A multisig needs 3 of 5 keys. Three are in one company's cloud account, and two are with partners. How many break-ins does an attacker need? Redesign the key holders so that the honest answer is three.
 </LessonChallenge>
 
 <LessonQuiz
@@ -86,37 +139,59 @@ Why is a `3-of-5` Gnosis Safe multisig where 3 keys sit on one founder's AWS KMS
   lessonSlug="failed-blockchain-projects"
   questions={[
     {
-      question: "Why did major enterprise consortium blockchains like TradeLens fail despite working code?",
+      question: "What did Maersk and IBM give as a reason for closing TradeLens?",
       options: [
-        "Hyperledger couldn't compute SHA-256",
-        "Incentive and governance failure—rivals refused to share sensitive commercial workflows on a network initiated and controlled by a direct competitor",
-        "Polygon gas fees were too high"
+        "The blockchain was hacked",
+        "The platform worked, but full industry collaboration was not achieved and it was not viable as a business",
+        "Gas fees were too high"
       ],
       correctIndex: 1,
-      explanation: "Technology alone cannot overcome misaligned incentives or centralized governance distrust among competitors.",
+      explanation: "The technology was not the reason they gave. Getting a whole industry to take part was the hard part.",
       topic: "Governance & Incentives"
     },
     {
-      question: "What common key-management mistake turned supposedly 'decentralized' multi-sig bridges into nine-figure hacks?",
+      question: "Ronin needed 5 of 9 validators. Why was breaking into one company enough?",
       options: [
-        "Concentrating multiple threshold keys under one operator or forgetting to revoke temporary access—making the true threshold much smaller than advertised",
-        "Using OpenZeppelin `ECDSA.recover`",
-        "Using EIP-712 domain separators"
+        "The company ran four of them and still had access to sign for a fifth",
+        "Any single validator could approve a withdrawal",
+        "The signatures were never checked"
       ],
       correctIndex: 0,
-      explanation: "A K-of-N threshold only gives real security when the N signers are truly independent organizations and devices.",
-      topic: "Key Custody Concentration"
+      explanation: "Count independent parties, not keys, and remove temporary access when it ends.",
+      topic: "Key Independence"
     },
     {
-      question: "Looking at our own ChainElect V1 and ZKredential V1 mistakes, what pattern caused both systems to choke?",
+      question: "ChainElect failed only sometimes, Socio3's feed got slower with every post, and ZKredential's first proofs were painfully slow. What did the three designs share?",
       options: [
-        "Putting expensive work (unbounded loops / SHA-256 bit math) inside the constrained execution environment (EVM / R1CS) instead of keeping it lightweight",
-        "Using Redis for caching",
-        "Testing on Polygon Amoy first"
+        "They all used the same RPC provider",
+        "They all had stolen keys",
+        "They put heavy work in an expensive place, and small test data hid it"
+      ],
+      correctIndex: 2,
+      explanation: "ChainElect stored too much on-chain, Socio3 V1 read every post, and ZKredential ran a heavy hash inside a circuit. Test with the size you hope to reach.",
+      topic: "Overengineering"
+    },
+    {
+      question: "Socio3 V2 fixed V1's slow feed. Why is the author retiring it?",
+      options: [
+        "The indexer made the feed slower than before",
+        "So many parts were added that they contradicted each other, and basics like deleting your own post were missing",
+        "Polygon stopped supporting the contract"
+      ],
+      correctIndex: 1,
+      explanation: "Each part solved something, but nobody had decided which copy of the data was right. Name one owner for each piece of data.",
+      topic: "Overengineering"
+    },
+    {
+      question: "Your network becomes useful only after most of the city joins. What should you change first?",
+      options: [
+        "Find something useful it can do for the very first member",
+        "Add a token so that people will wait",
+        "Move to a faster chain"
       ],
       correctIndex: 0,
-      explanation: "Respecting execution-layer constraints—O(1) storage on EVM, Poseidon in Circom, indexing off-chain—is what separates prototypes from production.",
-      topic: "Overengineering Anti-Patterns"
+      explanation: "Nobody can be the early member of something that gives early members nothing.",
+      topic: "Governance & Incentives"
     }
   ]}
 />
