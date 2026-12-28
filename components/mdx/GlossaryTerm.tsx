@@ -49,13 +49,21 @@ export default function GlossaryTerm({ term, children }: GlossaryTermProps) {
           <span className="block text-[11px] text-amber-950 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 rounded-md p-2 mb-2">
             Gotcha: {entry.gotcha}
           </span>
-          <Link
-            href={entry.lessonUrl}
-            className="inline-flex items-center gap-1 font-mono text-[10px] text-accent hover:underline"
-          >
-            <span>Read deep dive</span>
-            <ArrowUpRight className="w-3 h-3" />
-          </Link>
+          <span className="flex items-center gap-4">
+            <Link
+              href={entry.lessonUrl}
+              className="inline-flex items-center gap-1 font-mono text-[10px] text-accent hover:underline"
+            >
+              <span>Read deep dive</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </Link>
+            <Link
+              href={`/glossary#${entry.slug}`}
+              className="font-mono text-[10px] text-muted hover:text-text hover:underline"
+            >
+              See in glossary
+            </Link>
+          </span>
         </span>
       )}
     </span>

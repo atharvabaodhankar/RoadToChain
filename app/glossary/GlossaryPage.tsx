@@ -16,7 +16,12 @@ const CATEGORIES: Array<"All" | GlossaryEntry["category"]> = [
   "Security",
 ];
 
-export default function GlossaryPage() {
+export default function GlossaryPage({
+  lessonTitles,
+}: {
+  /** Lesson title by address, so each link says where it goes. */
+  lessonTitles: Record<string, string>;
+}) {
   const [query, setQuery] = useState("");
   const [category, setCategory] =
     useState<"All" | GlossaryEntry["category"]>("All");
@@ -140,7 +145,8 @@ export default function GlossaryPage() {
             {filtered.map((entry, idx) => (
               <motion.article
                 key={entry.slug}
-                initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+                id={entry.slug}
+                initial={prefersReduced ? false : { y: 12 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.1 }}
                 transition={{
@@ -148,11 +154,13 @@ export default function GlossaryPage() {
                   delay: (idx % 4) * 0.04,
                   ease: [0.16, 1, 0.3, 1],
                 }}
-                className="group rounded-2xl border border-border bg-bg p-6 sm:p-7 space-y-5 hover:border-border2 transition-colors motion-reduce:transition-none"
+                className="group scroll-mt-24 target:border-accent rounded-2xl border border-border bg-bg p-6 sm:p-7 space-y-5 hover:border-border2 transition-colors motion-reduce:transition-none"
               >
                 <div className="flex items-baseline justify-between gap-4">
                   <h2 className="font-mono text-lg sm:text-xl font-bold tracking-tight text-text group-hover:text-accent transition-colors motion-reduce:transition-none">
-                    {entry.term}
+                    <a href={`#${entry.slug}`} className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded">
+                      {entry.term}
+                    </a>
                   </h2>
                   <span className="font-mono text-xs text-muted shrink-0">
                     {entry.category}
@@ -177,7 +185,7 @@ export default function GlossaryPage() {
                     href={entry.lessonUrl}
                     className="group/link inline-flex items-center gap-1.5 font-sans text-sm font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg py-0.5"
                   >
-                    <span>Open related lesson</span>
+                    <span>Lesson: {lessonTitles[entry.lessonUrl] ?? "open it"}</span>
                     <ArrowUpRight className="w-4 h-4 transition-transform motion-reduce:transition-none group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5" />
                   </Link>
                 </div>
