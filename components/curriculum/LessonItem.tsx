@@ -11,6 +11,8 @@ interface LessonItemProps {
   moduleSlug: string;
   lessonIndex: number;
   trackColor: string;
+  /** Off while the module is collapsed, so hidden links download nothing. */
+  prefetch?: boolean;
 }
 
 export default function LessonItem({
@@ -18,12 +20,14 @@ export default function LessonItem({
   trackSlug,
   moduleSlug,
   lessonIndex,
+  prefetch = true,
 }: LessonItemProps) {
   const lessonNumber = String(lessonIndex + 1).padStart(2, "0");
 
   return (
     <Link
       href={`/learn/${trackSlug}/${moduleSlug}/${lesson.slug}`}
+      prefetch={prefetch ? undefined : false}
       className="group flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 sm:px-6 py-4 bg-bg hover:bg-bg2 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
     >
       <div className="flex items-start gap-4 min-w-0">

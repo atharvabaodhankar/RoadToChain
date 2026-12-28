@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Module } from "@/lib/curriculum";
+import { Module, lessonModuleSlug } from "@/lib/curriculum";
 import LessonItem from "./LessonItem";
 import { ChevronDown } from "lucide-react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 
 interface ModuleAccordionProps {
   module: Module;
@@ -20,7 +19,6 @@ export default function ModuleAccordion({
   defaultOpen = false,
 }: ModuleAccordionProps) {
   const [isOpen, setIsOpen] = useState(defaultOpen);
-  const prefersReduced = useReducedMotion();
 
   const totalMinutes = module.lessons.reduce(
     (sum, lesson) => sum + (lesson.estimatedMinutes || 0),
@@ -62,43 +60,39 @@ export default function ModuleAccordion({
               : "border-border bg-bg text-muted group-hover:border-border2 group-hover:text-text"
           }`}
         >
-          <motion.span
-            animate={prefersReduced ? undefined : { rotate: isOpen ? 180 : 0 }}
-            transition={{ duration: 0.2 }}
-            className="inline-flex"
-          >
-            <ChevronDown className="h-4 w-4" />
-          </motion.span>
+          <ChevronDown
+            className={`h-4 w-4 transition-transform duration-200 motion-reduce:transition-none ${
+              isOpen ? "rotate-180" : ""
+            }`}
+          />
         </span>
       </button>
 
-      <AnimatePresence initial={false}>
-        {isOpen && (
-          <motion.div
-            initial={prefersReduced ? false : { height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={prefersReduced ? undefined : { height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="overflow-hidden border-t border-border"
-          >
-            <div className="divide-y divide-border">
-              {module.lessons.map((lesson, index) => {
-                const moduleSlug = `module-${module.number.split(".")[1]}`;
-                return (
-                  <LessonItem
-                    key={lesson.slug}
-                    lesson={lesson}
-                    trackSlug={trackSlug}
-                    moduleSlug={moduleSlug}
-                    lessonIndex={index}
-                    trackColor={trackColor}
-                  />
-                );
-              })}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Always rendered, so search engines and readers without JavaScript get every lesson link. */}
+      <div
+        className={`grid transition-[grid-template-rows,visibility] duration-200 ease-out motion-reduce:transition-none ${
+          isOpen ? "visible grid-rows-[1fr]" : "invisible grid-rows-[0fr]"
+        }`}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <div className="divide-y divide-border border-t border-border">
+            {module.lessons.map((lesson, index) => {
+              const moduleSlug = lessonModuleSlug(module, lesson);
+              return (
+                <LessonItem
+                  key={lesson.slug}
+                  lesson={lesson}
+                  trackSlug={trackSlug}
+                  moduleSlug={moduleSlug}
+                  lessonIndex={index}
+                  trackColor={trackColor}
+                  prefetch={isOpen}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

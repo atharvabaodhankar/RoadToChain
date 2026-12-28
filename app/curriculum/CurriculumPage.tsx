@@ -19,6 +19,11 @@ export default function CurriculumPage({ tracks }: CurriculumPageProps) {
   const [activeTrackId, setActiveTrackId] = useState<number>(0);
   const [selectedPathId, setSelectedPathId] = useState<string>("all");
   const prefersReduced = useReducedMotion();
+  const totalHours = tracks.reduce((sum, t) => sum + t.estimatedHours, 0);
+  const totalLessons = tracks.reduce(
+    (sum, t) => sum + t.modules.reduce((n, m) => n + m.lessons.length, 0),
+    0
+  );
 
   const activePath =
     LEARNING_PATHS.find((p) => p.id === selectedPathId) || LEARNING_PATHS[0];
@@ -105,7 +110,7 @@ export default function CurriculumPage({ tracks }: CurriculumPageProps) {
             </h1>
             
             <p className="max-w-md text-sm text-muted leading-relaxed font-sans">
-              The evolution from a confused beginner to a production-grade systems engineer. <strong className="text-text font-semibold">Every track centres around a shipped, deployed product</strong> &mdash; not a toy demo.
+              A free blockchain course in order, from your first question to designing your own system. <strong className="text-text font-semibold">Each track is built around one project.</strong>
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -134,8 +139,8 @@ export default function CurriculumPage({ tracks }: CurriculumPageProps) {
             <div className="pt-6 grid grid-cols-4 gap-4 border-t border-border">
               {[
                 { label: "FOUNDATIONS", value: "T0" },
-                { label: "SHIPPED PROJECTS", value: "12" },
-                { label: "HOURS CONTENT", value: "~70h" },
+                { label: "LESSONS", value: String(totalLessons) },
+                { label: "HOURS CONTENT", value: `~${totalHours}h` },
                 { label: "EXPERT SYSTEMS", value: "T7" },
               ].map((stat) => (
                 <div key={stat.label} className="space-y-1">
@@ -360,7 +365,7 @@ export default function CurriculumPage({ tracks }: CurriculumPageProps) {
 
               {/* Right Scrollable Module Accordions */}
               <motion.div
-                initial={prefersReduced ? false : { opacity: 0, y: 18 }}
+                initial={prefersReduced ? false : { y: 18 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.1 }}
                 transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
