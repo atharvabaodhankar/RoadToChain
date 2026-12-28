@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import PixelBlast from "@/components/hero/PixelBlast";
+import dynamic from "next/dynamic";
 import LivingNetworkCanvas from "@/components/hero/LivingNetworkCanvas";
+
+// Pulls in three.js, so only the desktop Mistakes banner downloads it.
+const PixelBlast = dynamic(() => import("@/components/hero/PixelBlast"), { ssr: false });
 
 function useThemeMode() {
   const [theme, setTheme] = useState<"light" | "dark">("dark");

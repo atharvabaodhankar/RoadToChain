@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { gsap } from "gsap";
 import "./TextLoop.css";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -172,18 +171,26 @@ const TextLoop: React.FC<TextLoopProps> = ({
       typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (prefersReduced || speed <= 0) return undefined;
 
-    const state = { offset: 0 };
-    const tween = gsap.to(state, {
-      offset: direction === "reverse" ? -length : length,
-      duration: length / speed,
-      ease: "none",
-      repeat: -1,
-      onUpdate: () => apply(state.offset),
+    const root = rootRef.current;
+    // Hidden with CSS (phones): don't download or run the animation.
+    if (!root || root.getClientRects().length === 0) return undefined;
+
+    let cancelled = false;
+    let tween: { kill: () => void; pause: () => void; resume: () => void } | undefined;
+    import("gsap").then(({ gsap }) => {
+      if (cancelled) return;
+      const state = { offset: 0 };
+      tween = gsap.to(state, {
+        offset: direction === "reverse" ? -length : length,
+        duration: length / speed,
+        ease: "none",
+        repeat: -1,
+        onUpdate: () => apply(state.offset),
+      });
     });
 
-    const root = rootRef.current;
-    const pause = () => tween.pause();
-    const resume = () => tween.resume();
+    const pause = () => tween?.pause();
+    const resume = () => tween?.resume();
 
     if (pauseOnHover && root) {
       root.addEventListener("pointerenter", pause);
@@ -191,7 +198,8 @@ const TextLoop: React.FC<TextLoopProps> = ({
     }
 
     return () => {
-      tween.kill();
+      cancelled = true;
+      tween?.kill();
       if (pauseOnHover && root) {
         root.removeEventListener("pointerenter", pause);
         root.removeEventListener("pointerleave", resume);

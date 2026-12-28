@@ -15,34 +15,39 @@ interface ConfusionCard {
 
 const CONFUSION_CARDS: ConfusionCard[] = [
   {
-    topic: "AI Code Gen",
-    question: "Can AI just vibe-code my smart contract?",
-    assumption: "If it compiles, it's safe to deploy.",
-    reality: "AI agents still ship reentrancy, missing nonces, and bad storage layouts.",
-  },
-  {
-    topic: "UX & Onboarding",
-    question: "Why do most Web3 apps lose 95% of users?",
-    assumption: "Everyone will write down 12 seed words.",
-    reality: "Embedded smart accounts and paymasters remove wallet friction.",
-  },
-  {
-    topic: "Storage",
+    topic: "Wallets",
     question: "Where are coins actually stored?",
-    assumption: "Inside my MetaMask extension.",
-    reality: "On-chain ledger mappings; wallets only store your signing keys.",
+    assumption: "Inside my wallet app.",
+    reality:
+      "On the blockchain, a shared record of who owns what. Your wallet only holds the key that lets you move them.",
   },
   {
-    topic: "Gas Cost",
-    question: "Why does a reverted tx still charge gas?",
+    topic: "The network",
+    question: "Who runs a blockchain?",
+    assumption: "One company with a lot of servers.",
+    reality:
+      "Thousands of computers around the world. They keep matching copies and check every change, so no single company is in charge.",
+  },
+  {
+    topic: "Recovery words",
+    question: "What if I lose my wallet's recovery words?",
+    assumption: "I'll just reset it, like a password.",
+    reality:
+      "Most wallets have no reset button. Lose both the app and the words, and nobody can open that wallet again.",
+  },
+  {
+    topic: "Fees",
+    question: "Why do I pay when a transaction fails?",
     assumption: "Nothing changed, so it should be free.",
-    reality: "Validators executed the opcodes up to the revert point.",
+    reality:
+      "The network did the work before your transaction failed. The fee, called gas, pays for that work.",
   },
   {
-    topic: "Network",
-    question: "Who runs the blockchain?",
-    assumption: "Central servers owned by a company.",
-    reality: "Thousands of independent nodes verifying identical state.",
+    topic: "AI and code",
+    question: "Can AI just write my blockchain app?",
+    assumption: "If the code runs, it's safe.",
+    reality:
+      "AI can write code that runs and still lets a stranger take the money. You need to know what to check.",
   },
 ];
 
@@ -53,7 +58,7 @@ export default function HeroSection() {
 
   const track0LessonCount = tracks[0]
     ? tracks[0].modules.reduce((sum, m) => sum + m.lessons.length, 0)
-    : 22;
+    : 0;
 
   useEffect(() => {
     const updateTheme = () => {
@@ -128,29 +133,30 @@ export default function HeroSection() {
               style={{ fontSize: "clamp(2.8rem, 6.2vw, 5.2rem)" }}
             >
               Web3
-            </span>
+            </span>{" "}
 
             <span className="hero-reveal hero-delay-1 font-serif font-light italic text-[42px] md:text-[72px] text-accent pl-3 leading-[1.08]">
               explained
-            </span>
+            </span>{" "}
 
             <span
               className="hero-reveal hero-delay-2 font-light text-muted leading-[1.12]"
               style={{ fontSize: "clamp(1.6rem, 3.4vw, 2.9rem)" }}
             >
               by someone who
-            </span>
+            </span>{" "}
 
             <span
               className="hero-reveal hero-delay-3 font-bold tracking-tight text-text leading-[1.05] pb-1"
-              style={{ fontSize: "clamp(2.8rem, 6.6vw, 5.2rem)" }}
+              style={{ fontSize: "clamp(2.6rem, 4.8vw, 4.4rem)" }}
             >
-              recently <span className="text-accent">got it.</span>
+              recently{" "}
+              <span className="text-accent whitespace-nowrap">got it.</span>
             </span>
           </h1>
 
           <p className="hero-reveal hero-delay-2 mt-6 text-base sm:text-lg leading-relaxed text-muted max-w-md">
-            Mental models, failure labs, and audit checks so your AI agent ships safe architecture.
+            Start from zero. Learn how blockchain works, one idea at a time, then learn to direct and check the AI that writes the code.
           </p>
 
           <div className="hero-reveal hero-delay-3 mt-8 flex flex-wrap items-center gap-6">
@@ -166,16 +172,16 @@ export default function HeroSection() {
               href="/curriculum"
               className="group inline-flex items-center gap-2 text-base font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl py-2"
             >
-              <span>Explore curriculum</span>
+              <span>See all the lessons</span>
               <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
             </Link>
           </div>
 
           <div className="hero-reveal hero-delay-4 mt-6 space-y-1 text-sm text-muted">
             <p className="tabular-nums">
-              {track0LessonCount} lessons in Track 0, free to start.
+              Track 0 has {track0LessonCount} short lessons. It&apos;s free to start.
             </p>
-            <p>Works with Cursor, Claude Code, Antigravity, Kiro</p>
+            <p>Use the AI tool you like: Cursor, Claude Code, Antigravity or Kiro.</p>
           </div>
         </div>
 
@@ -204,7 +210,7 @@ export default function HeroSection() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-5 border-t border-border">
                 <div className="space-y-1.5">
                   <div className="text-sm font-semibold text-danger">
-                    Assumption
+                    What people assume
                   </div>
                   <p className="text-sm text-muted leading-relaxed">
                     &ldquo;{currentCard.assumption}&rdquo;
@@ -212,7 +218,7 @@ export default function HeroSection() {
                 </div>
                 <div className="space-y-1.5">
                   <div className="text-sm font-semibold text-success">
-                    Reality
+                    What really happens
                   </div>
                   <p className="text-sm text-text leading-relaxed">
                     {currentCard.reality}
