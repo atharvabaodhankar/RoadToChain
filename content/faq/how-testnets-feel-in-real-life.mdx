@@ -23,7 +23,7 @@ I want to save you two hours of silent rage.
 
 Because when I first tried to get Sepolia ETH to deploy my first contract, nobody warned me about what was about to happen.
 
-**"How tf does a normal student even get test ETH?"**
+**"How does a normal student even get test ETH?"**
 
 I asked myself this out loud at 1am, staring at my fourth faucet website of the night, still empty-handed.
 
@@ -69,10 +69,6 @@ YOUR METAMASK WALLET ADDRESS:  0x71C7656EC7ab88b098defB751B7401B5f6d8976F
          Chain ID: 1                                Chain ID: 11155111
          Cost: Real money                           Cost: FREE (worthless coins)
 ```
-
-> [!TIP]
-> **VISUAL TRIGGER FOR FRONTEND:**
-> Animate this as a toggle switch between two parallel universe ledger views. The address stays the same (highlight in both). The balance numbers and contract lists change completely. This makes the "wrong network" mistake visually intuitive.
 
 ---
 
@@ -139,7 +135,7 @@ Visit `sepolia.etherscan.io` and paste your address. You should see the faucet t
 
 <MistakeCallout>
   **The Wrong Network Mistake (Almost Universal):**
-  If your contract interaction fails with "execution reverted" or "transaction failed" on a freshly deployed contract, check your MetaMask network *before* debugging your code. At least 40% of early contract errors are simply the user being on the wrong network. The contract exists on Sepolia. MetaMask is on Mainnet. The call goes to a void.
+  If your contract interaction fails with "execution reverted" or "transaction failed" on a freshly deployed contract, check your MetaMask network *before* debugging your code. Being on the wrong network is one of the most common causes. The contract exists on Sepolia. MetaMask is on Mainnet. The call goes to a void.
 </MistakeCallout>
 
 ---

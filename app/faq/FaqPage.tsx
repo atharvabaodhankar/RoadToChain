@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
 import Link from "next/link";
 import { Search, HelpCircle, ArrowUpRight } from "lucide-react";
 import { ReferenceDotField } from "@/components/ui/TabAmbientEffect";
@@ -10,8 +10,11 @@ export interface FaqItem {
   title: string;
   description: string;
   category: string;
-  relatedUrl: string;
-  body: string;
+  related: { href: string; label: string };
+  /** Lower-case text of the answer, for the search box. */
+  searchText: string;
+  /** The answer, already rendered from Markdown on the server. */
+  body: ReactNode;
 }
 
 export default function FaqPage({ items }: { items: FaqItem[] }) {
@@ -24,7 +27,7 @@ export default function FaqPage({ items }: { items: FaqItem[] }) {
       (item) =>
         item.title.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q) ||
-        item.body.toLowerCase().includes(q) ||
+        item.searchText.includes(q) ||
         item.category.toLowerCase().includes(q)
     );
   }, [items, query]);
@@ -52,6 +55,7 @@ export default function FaqPage({ items }: { items: FaqItem[] }) {
           <Search className="w-4 h-4 text-dim absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
+            aria-label="Search questions"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search questions (e.g. gas, testnet, faucet, RPC, indexer)..."
@@ -63,7 +67,8 @@ export default function FaqPage({ items }: { items: FaqItem[] }) {
           {filtered.map((item) => (
             <div
               key={item.slug}
-              className="rounded-xl border border-border bg-bg2/30 p-5 space-y-3"
+              id={item.slug}
+              className="scroll-mt-20 rounded-xl border border-border bg-bg2/30 p-5 space-y-3"
             >
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-base font-bold text-text">{item.title}</h2>
@@ -74,15 +79,15 @@ export default function FaqPage({ items }: { items: FaqItem[] }) {
               {item.description && (
                 <p className="text-xs text-muted font-medium">{item.description}</p>
               )}
-              <p className="text-xs text-text/90 leading-relaxed whitespace-pre-line">
+              <div className="prose prose-sm dark:prose-invert max-w-none prose-p:text-text/90 prose-code:font-mono prose-table:text-xs">
                 {item.body}
-              </p>
+              </div>
               <div className="pt-2 border-t border-border/40 flex justify-end">
                 <Link
-                  href={item.relatedUrl}
+                  href={item.related.href}
                   className="inline-flex items-center gap-1 font-mono text-xs text-accent hover:underline"
                 >
-                  <span>Explore related track</span>
+                  <span>{item.related.label}</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
