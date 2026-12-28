@@ -54,7 +54,7 @@ const PRESET_REPOS: Record<string, Omit<RepoStats, "name" | "stars" | "forks" | 
   },
   ChainElect: {
     category: "Governance",
-    description: "Transparent commit-reveal on-chain voting mechanics designed to prevent premature vote bias.",
+    description: "A voting app: votes are counted by a Solidity contract, and voter profiles are kept off-chain in Supabase.",
     contracts: ["Local devnet deployment"],
     networkName: "Ethereum Devnet",
     primaryLang: "JavaScript",
@@ -169,7 +169,7 @@ export default function GithubMetrics() {
               href={repo.url}
               target="_blank"
               rel="noopener noreferrer"
-              initial={prefersReduced ? false : { opacity: 0, y: 14 }}
+              initial={prefersReduced ? false : { y: 14 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.2 }}
               transition={{
