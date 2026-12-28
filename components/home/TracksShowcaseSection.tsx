@@ -13,6 +13,26 @@ import {
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { tracks } from "@/lib/curriculum";
 
+// Landing-page wording: what a learner can do after each track, in plain words.
+const TRACK_OUTCOMES: Record<string, string> = {
+  "track-0":
+    "Explain what a blockchain is, what a wallet really holds, and why every transaction costs a fee. You start with no crypto knowledge at all.",
+  "track-1":
+    "Read a smart contract, which is a program that lives on a blockchain, and say what it does. Then find the common mistakes when AI writes one.",
+  "track-2":
+    "Build a voting website that talks to a blockchain. When it gets slow, find out why and fix it.",
+  "track-3":
+    "Decide what belongs on a blockchain and what belongs in an ordinary database. You'll take real apps apart to see how they chose.",
+  "track-4":
+    "Let people sign in with Google or email and use your app without buying crypto first. You'll learn how an app can pay its users' fees.",
+  "track-5":
+    "Let someone prove a fact, such as holding a degree, without showing the private details behind it. Learn when that's worth the effort.",
+  "track-6":
+    "Find the ways attackers take money from an app, and close them before launch. Then keep the app running when something breaks.",
+  "track-7":
+    "Learn from famous failures, review code for hidden bugs, and design a blockchain system of your own.",
+};
+
 interface MeasuredStop {
   pinX: number;
   pinY: number;
@@ -243,10 +263,10 @@ export default function TracksShowcaseSection() {
               The road
             </span>
             <h2 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-text leading-[1.03]">
-              8 tracks from shipped production systems
+              {tracks.length} tracks, from zero to your own system
             </h2>
             <p className="text-base sm:text-lg text-muted leading-relaxed">
-              Follow the road from first-principles mental models to gasless smart accounts, zero-knowledge proofs, and live security audits.
+              Take them in order. Each track uses what the one before it taught you, so you never have to guess where to go next.
             </p>
           </div>
 
@@ -254,7 +274,7 @@ export default function TracksShowcaseSection() {
             href="/curriculum"
             className="group inline-flex items-center gap-2 font-sans text-sm font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl py-1 shrink-0"
           >
-            <span>Explore full curriculum map</span>
+            <span>See every lesson</span>
             <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
           </Link>
         </div>
@@ -387,7 +407,7 @@ export default function TracksShowcaseSection() {
                       isEndReached ? "fill-accent" : "fill-muted"
                     }`}
                   >
-                    Mainnet ready
+                    Your own system
                   </text>
                 </g>
 
@@ -459,7 +479,7 @@ export default function TracksShowcaseSection() {
                     }`}
                   >
                     <motion.div
-                      initial={prefersReduced ? false : { opacity: 0, y: 16 }}
+                      initial={prefersReduced ? false : { y: 16 }}
                       whileInView={{ opacity: 1, y: 0 }}
                       viewport={{ once: true, amount: 0.35 }}
                       transition={{
@@ -482,7 +502,7 @@ export default function TracksShowcaseSection() {
                       </span>
 
                       <p className="font-mono text-xs text-muted tabular-nums">
-                        {track.modules.length} mod &middot; {actualLessons} lessons &middot; {track.estimatedHours}h
+                        {actualLessons} lessons &middot; about {track.estimatedHours} hours
                       </p>
                     </motion.div>
                   </div>
@@ -510,7 +530,7 @@ export default function TracksShowcaseSection() {
                     ref={(el) => {
                       cardRefs.current[idx] = el;
                     }}
-                    initial={prefersReduced ? false : { opacity: 0, y: 12 }}
+                    initial={prefersReduced ? false : { y: 12 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, amount: 0.25 }}
                     transition={{
@@ -557,16 +577,16 @@ export default function TracksShowcaseSection() {
                             {track.name}
                           </h3>
                           <p className="text-sm text-muted leading-relaxed">
-                            {track.description}
+                            {TRACK_OUTCOMES[track.slug] ?? track.description}
                           </p>
                         </div>
 
                         <div className="pt-4 border-t border-border flex items-center justify-between gap-3">
                           <span className="md:hidden font-mono text-xs text-muted tabular-nums">
-                            {track.modules.length} mod &middot; {actualLessons} lessons &middot; {track.estimatedHours}h
+                            {actualLessons} lessons &middot; {track.estimatedHours} hours
                           </span>
                           <span className="hidden md:inline font-sans text-xs text-muted truncate">
-                            Capstone: {track.heroProject.name}
+                            Project: {track.heroProject.name.split(" — ")[0]}
                           </span>
 
                           <span className="inline-flex items-center gap-1 font-sans text-sm font-semibold text-text group-hover:text-accent transition-colors motion-reduce:transition-none shrink-0">
