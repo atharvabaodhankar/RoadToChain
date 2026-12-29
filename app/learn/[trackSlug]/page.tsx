@@ -1,15 +1,17 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { tracks } from "@/lib/curriculum";
+import { tracks, lessonModuleSlug } from "@/lib/curriculum";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Star, Clock } from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, Star, Clock } from "lucide-react";
 import fs from "fs";
 import path from "path";
 import TrackProgressBar from "@/components/layout/TrackProgressBar";
 import LessonStatusBadge from "@/components/layout/LessonStatusBadge";
 import ContentGating from "@/components/layout/ContentGating";
 import JsonLd from "@/components/seo/JsonLd";
-import { courseSchema } from "@/lib/seo";
+import { breadcrumbSchema, courseSchema } from "@/lib/seo";
+import { pageMeta, trackSearch } from "@/lib/seo/page-meta";
+import Breadcrumbs from "@/components/layout/Breadcrumbs";
 import ChapterQuiz from "@/components/quiz/ChapterQuiz";
 import { getModuleQuiz } from "@/lib/quizzes";
 
@@ -19,6 +21,8 @@ interface Props {
     trackSlug: string;
   }>;
 }
+
+export const dynamicParams = false;
 
 export async function generateStaticParams() {
   return tracks.map((track) => ({
@@ -36,50 +40,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://roadtochain.tech";
-  const canonicalUrl = `${siteUrl}/learn/${trackSlug}`;
-  const ogImage = `${siteUrl}/api/og?title=${encodeURIComponent(track.name)}&track=${encodeURIComponent("Track " + track.number)}`;
-
-  return {
-    title: `${track.name} \u2014 RoadToChain`,
-    description: track.description,
-    keywords: [
-      track.name,
-      ...track.modules.flatMap((m) => m.lessons.map((l) => l.title)),
-      "web3 course",
-      "blockchain tutorial",
-      "learn ethereum",
-      "roadtochain",
-    ],
-    alternates: {
-      canonical: canonicalUrl,
-    },
-    openGraph: {
-      type: "website",
-      title: `${track.name} \u2014 RoadToChain`,
-      description: track.description,
-      url: canonicalUrl,
-      siteName: "RoadToChain",
-      images: [
-        {
-          url: ogImage,
-          width: 1200,
-          height: 630,
-          alt: `${track.name} \u2014 RoadToChain Web3 Engineering`,
-        },
-      ],
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: `${track.name} \u2014 RoadToChain`,
-      description: track.description,
-      images: [ogImage],
-      creator: "@atharvabaodhankar",
-      site: "@roadtochain",
-    },
-  };
+  return pageMeta({
+    path: `/learn/${trackSlug}`,
+    ...trackSearch(track),
+    imageLabel: `Track ${track.id}`,
+  });
 }
-
 
 export default async function TrackPage({ params }: Props) {
   const { trackSlug } = await params;
@@ -93,20 +59,28 @@ export default async function TrackPage({ params }: Props) {
   const nextTrack = trackIndex < tracks.length - 1 ? tracks[trackIndex + 1] : null;
   const prevTrack = trackIndex > 0 ? tracks[trackIndex - 1] : null;
 
+  const skillUrl = `/skills/roadtochain-${track.slug}/SKILL.md`;
+  const hasSkill = fs.existsSync(path.join(process.cwd(), "public", skillUrl));
+
   return (
     <div className="min-h-screen bg-bg text-text pb-24">
-      <JsonLd schema={courseSchema(track)} />
+      <JsonLd
+        schema={[
+          courseSchema(track),
+          breadcrumbSchema([
+            { name: "Curriculum", path: "/curriculum" },
+            { name: track.name, path: `/learn/${track.slug}` },
+          ]),
+        ]}
+      />
       {/* ── Top Navigation Bar ──────────────────────────────────── */}
       <div className="border-b border-border bg-bg2 px-4 py-3 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-5xl items-center justify-between">
-          <Link
-            href="/curriculum"
-            className="inline-flex items-center gap-1.5 font-mono text-xs text-muted hover:text-text transition-colors"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to Curriculum
-          </Link>
-          <div className="font-mono text-xs text-dim">
-            Track {trackIndex + 1} of 8
+          <Breadcrumbs
+            items={[{ name: "Curriculum", path: "/curriculum" }, { name: track.name }]}
+          />
+          <div className="shrink-0 font-mono text-xs text-dim">
+            {trackIndex + 1} of {tracks.length}
           </div>
         </div>
       </div>
@@ -176,6 +150,21 @@ export default async function TrackPage({ params }: Props) {
             totalLessons={track.lessonCount}
             trackColor={track.color}
           />
+          {hasSkill && (
+            <div className="mt-6 flex flex-col gap-3 border-t border-border/30 pt-6 sm:flex-row sm:items-center sm:justify-between">
+              <p className="max-w-xl text-sm leading-relaxed text-muted">
+                <strong className="font-semibold text-text">Learn with your own AI tool.</strong>{" "}
+                This skill file makes it teach this track in order, quiz you, and check AI-written code with you.
+              </p>
+              <a
+                href={skillUrl}
+                download="SKILL.md"
+                className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold text-text transition-colors hover:border-border2 hover:bg-bg3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" /> Download skill
+              </a>
+            </div>
+          )}
         </div>
       </header>
 
@@ -220,7 +209,7 @@ export default async function TrackPage({ params }: Props) {
       )}
 
       {/* ── Modules List ────────────────────────────────────────── */}
-      <main className="px-4 py-6 sm:px-6 lg:px-8">
+      <div className="px-4 py-6 sm:px-6 lg:px-8">
         <ContentGating
           trackId={track.id}
           trackNumber={track.number}
@@ -230,16 +219,16 @@ export default async function TrackPage({ params }: Props) {
         >
           <div className="mx-auto max-w-4xl space-y-12">
             {track.modules.map((mod) => (
-              <div key={mod.id} id={`module-${mod.number.split(".")[1]}`} className="relative scroll-mt-20">
+              <div key={mod.id} id={mod.slug} className="relative scroll-mt-20">
                 {/* Module Header */}
                 <div className="flex items-start gap-4 border-b border-border pb-4">
                   <div className="font-mono text-sm font-bold text-accent">
                     {mod.number}
                   </div>
                   <div>
-                    <h3 className="font-sans text-base font-semibold tracking-tight text-text">
+                    <h2 className="font-sans text-base font-semibold tracking-tight text-text">
                       {mod.name}
-                    </h3>
+                    </h2>
                     <p className="mt-1 text-xs leading-relaxed text-muted">
                       {mod.description}
                     </p>
@@ -249,7 +238,7 @@ export default async function TrackPage({ params }: Props) {
                 {/* Module Lessons Grid */}
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   {mod.lessons.map((lesson) => {
-                    const moduleSlug = `module-${mod.number.split(".")[1]}`;
+                    const moduleSlug = lessonModuleSlug(mod, lesson);
                     // Check dynamically if the MDX file exists on disk
                     const filePath = path.join(
                       process.cwd(),
@@ -269,9 +258,9 @@ export default async function TrackPage({ params }: Props) {
                         className="group relative rounded-xl border p-4 transition-all duration-200 border-border bg-bg2 hover:border-border2 hover:bg-bg3 cursor-pointer block"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <h4 className="font-sans text-xs font-semibold text-text group-hover:text-[#a78bfa] transition-colors leading-snug">
+                          <h3 className="font-sans text-xs font-semibold text-text group-hover:text-[#a78bfa] transition-colors leading-snug">
                             {lesson.title}
-                          </h4>
+                          </h3>
                           {isImplemented ? (
                             <LessonStatusBadge
                               trackSlug={track.slug}
@@ -304,7 +293,7 @@ export default async function TrackPage({ params }: Props) {
                   })}
                 </div>
                 {(() => {
-                  const moduleSlug = `module-${mod.number.split(".")[1]}`;
+                  const moduleSlug = mod.slug;
                   const moduleQuiz = getModuleQuiz(track.slug, moduleSlug);
                   return moduleQuiz.length > 0 ? (
                     <ChapterQuiz
@@ -321,7 +310,7 @@ export default async function TrackPage({ params }: Props) {
             ))}
           </div>
         </ContentGating>
-      </main>
+      </div>
 
       {/* ── Navigation Footer ────────────────────────────────────── */}
       <section className="mt-16 border-t border-border px-4 py-12 sm:px-6 lg:px-8 bg-bg2">

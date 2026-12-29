@@ -77,7 +77,7 @@ export default function AIAgentPlaybook({
 
       <div
         className={`grid grid-cols-1 items-start ${
-          watchFor.length > 0
+          watchFor.length > 0 && deployChecks.length > 0
             ? "md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border"
             : ""
         }`}
@@ -101,26 +101,28 @@ export default function AIAgentPlaybook({
           </div>
         )}
 
-        <div
-          className={`${
-            watchFor.length > 0 ? "pt-6 md:pt-0 md:pl-6" : ""
-          } space-y-2`}
-        >
-          <h4 className="flex items-center gap-2 font-sans text-sm font-semibold text-text">
-            <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-hidden="true" />
-            <span>Verify before you trust it</span>
-          </h4>
-          <ul className="space-y-2 text-sm text-muted leading-relaxed">
-            {deployChecks.map((item, idx) => (
-              <li key={idx} className="flex items-start gap-2">
-                <span className="text-dim select-none shrink-0" aria-hidden="true">
-                  &ndash;
-                </span>
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {deployChecks.length > 0 && (
+          <div
+            className={`${
+              watchFor.length > 0 ? "pt-6 md:pt-0 md:pl-6" : ""
+            } space-y-2`}
+          >
+            <h4 className="flex items-center gap-2 font-sans text-sm font-semibold text-text">
+              <span className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" aria-hidden="true" />
+              <span>Verify before you trust it</span>
+            </h4>
+            <ul className="space-y-2 text-sm text-muted leading-relaxed">
+              {deployChecks.map((item, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <span className="text-dim select-none shrink-0" aria-hidden="true">
+                    &ndash;
+                  </span>
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </section>
   );

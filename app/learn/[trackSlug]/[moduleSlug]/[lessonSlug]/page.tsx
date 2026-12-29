@@ -2,7 +2,7 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getLessonData } from "@/lib/content";
-import { tracks } from "@/lib/curriculum";
+import { tracks, findLesson, lessonModuleSlug } from "@/lib/curriculum";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Clock, Tag, Compass, AlertCircle, ChevronRight } from "lucide-react";
 import { MDXRemote } from "next-mdx-remote/rsc";
@@ -11,10 +11,12 @@ import remarkGfm from "remark-gfm";
 import fs from "fs";
 import path from "path";
 import JsonLd from "@/components/seo/JsonLd";
-import { lessonSchema, breadcrumbSchema, faqSchema } from "@/lib/seo";
+import { lessonSchema, breadcrumbSchema } from "@/lib/seo";
+import { lessonSearch, pageMeta } from "@/lib/seo/page-meta";
+import { publicImage } from "@/lib/public-image";
+import Breadcrumbs from "@/components/layout/Breadcrumbs";
 
 // Import custom MDX components
-import Diagram from "@/components/mdx/Diagram";
 import RealityCheck from "@/components/mdx/RealityCheck";
 import MistakeCallout from "@/components/mdx/MistakeCallout";
 import HeroProject from "@/components/mdx/HeroProject";
@@ -22,8 +24,6 @@ import LessonChallenge from "@/components/mdx/LessonChallenge";
 import KeyConfusion from "@/components/mdx/KeyConfusion";
 import CodeBlock from "@/components/mdx/CodeBlock";
 import LessonImage from "@/components/mdx/LessonImage";
-import LiveProjectExample from "@/components/mdx/LiveProjectExample";
-import LiveCodeBlock from "@/components/mdx/LiveCodeBlock";
 import GlossaryTerm from "@/components/mdx/GlossaryTerm";
 import AIAgentPlaybook from "@/components/mdx/AIAgentPlaybook";
 import LessonQuiz from "@/components/mdx/LessonQuiz";
@@ -37,27 +37,31 @@ import LessonNotesDrawer from "@/components/layout/LessonNotesDrawer";
 import ChapterQuiz from "@/components/quiz/ChapterQuiz";
 import { getLessonQuiz, getModuleQuiz } from "@/lib/quizzes";
 
-// Interactive simulator components
-import GasSimulator from "@/components/simulators/GasSimulator";
-import TransactionVisualizer from "@/components/simulators/TransactionVisualizer";
-import WalletSigningSimulator from "@/components/simulators/WalletSigningSimulator";
-import DeploymentSimulator from "@/components/simulators/DeploymentSimulator";
-import ArchitectureExplorer from "@/components/simulators/ArchitectureExplorer";
-import VisualBlockchainSimulator from "@/components/simulators/VisualBlockchainSimulator";
-import CalldataDecoder from "@/components/simulators/CalldataDecoder";
-import StorageSlotPacker from "@/components/simulators/StorageSlotPacker";
-import AuditLab from "@/components/simulators/AuditLab";
-// Track 0 interactive diagram system
-import TrustProblemDiagram from "@/components/diagrams/TrustProblemDiagram";
-import DoubleSpendSimulator from "@/components/diagrams/DoubleSpendSimulator";
-import TransactionJourneyVisualizer from "@/components/diagrams/TransactionJourneyVisualizer";
-import WhereIsBlockchainStored from "@/components/diagrams/WhereIsBlockchainStored";
-import MainnetVsTestnetExplorer from "@/components/diagrams/MainnetVsTestnetExplorer";
-import WalletRealityCheck from "@/components/diagrams/WalletRealityCheck";
-import RPCPhoneLineDiagram from "@/components/diagrams/RPCPhoneLineDiagram";
-import GasCostVisualizer from "@/components/diagrams/GasCostVisualizer";
-import ZKConstraintVisualizer from "@/components/diagrams/ZKConstraintVisualizer";
-import EIP712Inspector from "@/components/diagrams/EIP712Inspector";
+// Interactive widgets: each script is downloaded only by the lessons that use it
+import {
+  Diagram,
+  LiveProjectExample,
+  LiveCodeBlock,
+  GasSimulator,
+  TransactionVisualizer,
+  WalletSigningSimulator,
+  DeploymentSimulator,
+  ArchitectureExplorer,
+  VisualBlockchainSimulator,
+  CalldataDecoder,
+  StorageSlotPacker,
+  AuditLab,
+  TrustProblemDiagram,
+  DoubleSpendSimulator,
+  TransactionJourneyVisualizer,
+  WhereIsBlockchainStored,
+  MainnetVsTestnetExplorer,
+  WalletRealityCheck,
+  RPCPhoneLineDiagram,
+  GasCostVisualizer,
+  ZKConstraintVisualizer,
+  EIP712Inspector,
+} from "@/components/mdx/lazy";
 import React from "react";
 
 import LessonNavigationShortcuts from "@/components/layout/LessonNavigationShortcuts";
@@ -96,7 +100,9 @@ const slugify = (text: string): string => {
 const cleanMarkdown = (text: string): string => {
   return text
     .replace(/\*\*|__/g, "")
-    .replace(/\*|_/g, "")
+    .replace(/\*/g, "")
+    // _emphasis_ only: underscores inside words or code are part of the heading's id
+    .replace(/(^|\s)_([^_]+)_(?=\s|$)/g, "$1$2")
     .replace(/`([^`]+)`/g, "$1");
 };
 
@@ -145,7 +151,10 @@ const mdxComponents = {
   GasCostVisualizer,
   ZKConstraintVisualizer,
   EIP712Inspector,
-  LessonImage,
+  // Adds the file's real size and a content version (see lib/public-image.ts)
+  LessonImage: (props: React.ComponentProps<typeof LessonImage>) => (
+    <LessonImage {...props} {...publicImage(props.src)} />
+  ),
   // Live GitHub integration components
   LiveProjectExample,
   LiveCodeBlock,
@@ -216,15 +225,17 @@ const mdxComponents = {
   },
 };
 
+// Every lesson is built ahead of time, so any other address is a real 404.
+export const dynamicParams = false;
+
 export async function generateStaticParams() {
   const paths: Array<{ trackSlug: string; moduleSlug: string; lessonSlug: string }> = [];
   for (const track of tracks) {
     for (const mod of track.modules) {
-      const moduleSlug = `module-${mod.number.split(".")[1]}`;
       for (const les of mod.lessons) {
         paths.push({
           trackSlug: track.slug,
-          moduleSlug: moduleSlug,
+          moduleSlug: lessonModuleSlug(mod, les),
           lessonSlug: les.slug,
         });
       }
@@ -240,51 +251,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return { title: "Track Not Found" };
   }
 
-  const moduleNum = parseInt(moduleSlug.split("-")[1], 10);
-  const currentModule = currentTrack.modules.find(
-    (m) => parseInt(m.number.split(".")[1], 10) === moduleNum
-  );
-  if (!currentModule) {
-    return { title: "Module Not Found" };
-  }
-
-  const currentLesson = currentModule.lessons.find((l) => l.slug === lessonSlug);
-  if (!currentLesson) {
+  const found = findLesson(trackSlug, moduleSlug, lessonSlug);
+  if (!found) {
     return { title: "Lesson Not Found" };
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://roadtochain.tech";
-  const canonicalUrl = `${siteUrl}/learn/${trackSlug}/${moduleSlug}/${lessonSlug}`;
-
-  return {
-    title: currentLesson.title,
-    description: currentLesson.description,
-    keywords: currentLesson.tags,
-    alternates: {
-      canonical: canonicalUrl,
-    },
-    openGraph: {
-      type: "article",
-      title: currentLesson.title,
-      description: currentLesson.description,
-      url: canonicalUrl,
-      images: [
-        {
-          url: `${siteUrl}/api/og?title=${encodeURIComponent(currentLesson.title)}&track=${encodeURIComponent(currentTrack.name)}`,
-          width: 1200,
-          height: 630,
-        }
-      ],
-      authors: ["Atharva Baodhankar"],
-      section: currentTrack.name,
-      tags: currentLesson.tags,
-    },
-    twitter: {
-      card: "summary_large_image",
-      title: currentLesson.title,
-      description: currentLesson.description,
-    },
-  };
+  return pageMeta({
+    path: `/learn/${trackSlug}/${found.moduleSlug}/${lessonSlug}`,
+    ...lessonSearch(currentTrack, found.mod, found.lesson),
+    imageLabel: currentTrack.name,
+    article: { section: currentTrack.name, tags: found.lesson.tags },
+  });
 }
 
 export default async function LessonPage({ params }: Props) {
@@ -295,87 +272,35 @@ export default async function LessonPage({ params }: Props) {
     notFound();
   }
 
-  const moduleNum = parseInt(moduleSlug.split("-")[1], 10);
-  const currentModule = currentTrack.modules.find(
-    (m) => parseInt(m.number.split(".")[1], 10) === moduleNum
-  );
-  if (!currentModule) {
+  const found = findLesson(trackSlug, moduleSlug, lessonSlug);
+  if (!found) {
     notFound();
   }
-
-  const currentLesson = currentModule.lessons.find((l) => l.slug === lessonSlug);
-  if (!currentLesson) {
-    notFound();
-  }
+  const { mod: currentModule, lesson: currentLesson } = found;
 
   const data = await getLessonData(trackSlug, moduleSlug, lessonSlug);
   const isImplemented = !!data;
 
-  // File metadata dates for SEO schema
-  let datePublished = "2026-06-04T00:00:00.000Z";
-  let dateModified = "2026-06-04T00:00:00.000Z";
-  let normalizedModuleSlug = moduleSlug;
-  if (moduleSlug.startsWith("m") && moduleSlug.includes("-")) {
-    const parts = moduleSlug.split("-");
-    if (parts.length === 2 && !isNaN(parseInt(parts[1], 10))) {
-      normalizedModuleSlug = `module-${parts[1]}`;
-    }
-  }
-  try {
-    const filePath = path.join(process.cwd(), "content", trackSlug, normalizedModuleSlug, `${lessonSlug}.mdx`);
-    if (fs.existsSync(filePath)) {
-      const fileStat = fs.statSync(filePath);
-      datePublished = fileStat.birthtime.toISOString();
-      dateModified = fileStat.mtime.toISOString();
-    }
-  } catch {
-    // fallback
-  }
-
-  // Dynamically extract KeyConfusion callouts from content to build FAQ Schema
-  const faqs: Array<{ question: string; answer: string }> = [];
-  if (isImplemented && data?.content) {
-    try {
-      const matches = data.content.matchAll(/<KeyConfusion\s+([^>]*)\/>/g);
-      for (const m of matches) {
-        const attrsStr = m[1];
-        const qMatch = attrsStr.match(/question=["']([^"']+)["']/);
-        const aMatch = attrsStr.match(/answer=["']([^"']+)["']/);
-        if (qMatch && aMatch) {
-          faqs.push({
-            question: qMatch[1].trim(),
-            answer: aMatch[1].trim(),
-          });
-        }
-      }
-    } catch {
-      // fail silently
-    }
-  }
-
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://roadtochain.tech";
-  const canonicalUrl = `${siteUrl}/learn/${trackSlug}/${moduleSlug}/${lessonSlug}`;
+  const lessonPath = `/learn/${trackSlug}/${moduleSlug}/${lessonSlug}`;
 
-  const schemas: unknown[] = [
-    lessonSchema(currentLesson, currentTrack.name, currentTrack.slug, canonicalUrl, datePublished, dateModified),
+  const schemas = [
+    lessonSchema(currentTrack, currentModule, currentLesson, `${siteUrl}${lessonPath}`),
     breadcrumbSchema([
-      { name: "Learn", url: `${siteUrl}/learn` },
-      { name: currentTrack.name, url: `${siteUrl}/learn/${currentTrack.slug}` },
-      { name: currentModule.name, url: `${siteUrl}/learn/${currentTrack.slug}#module-${currentModule.number.split(".")[1]}` },
-      { name: currentLesson.title, url: canonicalUrl },
-    ])
+      { name: "Curriculum", path: "/curriculum" },
+      { name: currentTrack.name, path: `/learn/${trackSlug}` },
+      { name: currentLesson.title, path: lessonPath },
+    ]),
   ];
-
-  if (faqs.length > 0) {
-    schemas.push(faqSchema(faqs));
-  }
 
   // Build headings list for Table of Contents
   const headings: Array<{ text: string; id: string; level: number }> = [];
   if (isImplemented && data?.content) {
     const headingRegex = /^\s*(##|###)\s+(.*)$/gm;
     let match;
-    while ((match = headingRegex.exec(data.content)) !== null) {
+    // Lines starting with ## inside a code block are not headings.
+    const prose = data.content.replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1/gm, "");
+    while ((match = headingRegex.exec(prose)) !== null) {
       const level = match[1].length;
       const text = match[2].trim();
       const cleanText = cleanMarkdown(text);
@@ -396,12 +321,11 @@ export default async function LessonPage({ params }: Props) {
   }> = [];
 
   for (const mod of currentTrack.modules) {
-    const mSlug = `module-${mod.number.split(".")[1]}`;
     for (const les of mod.lessons) {
       allTrackLessons.push({
         title: les.title,
         trackSlug: currentTrack.slug,
-        moduleSlug: mSlug,
+        moduleSlug: lessonModuleSlug(mod, les),
         lessonSlug: les.slug,
       });
     }
@@ -410,6 +334,9 @@ export default async function LessonPage({ params }: Props) {
   const currentIndex = allTrackLessons.findIndex((l) => l.lessonSlug === lessonSlug);
   const prevLesson = currentIndex > 0 ? allTrackLessons[currentIndex - 1] : null;
   const nextLesson = currentIndex < allTrackLessons.length - 1 ? allTrackLessons[currentIndex + 1] : null;
+
+  // The last lesson of a track leads on to the next track.
+  const nextTrack = nextLesson ? null : tracks[tracks.indexOf(currentTrack) + 1] ?? null;
 
   const prevUrl = prevLesson ? `/learn/${prevLesson.trackSlug}/${prevLesson.moduleSlug}/${prevLesson.lessonSlug}` : null;
   const nextUrl = nextLesson ? `/learn/${nextLesson.trackSlug}/${nextLesson.moduleSlug}/${nextLesson.lessonSlug}` : null;
@@ -434,6 +361,7 @@ export default async function LessonPage({ params }: Props) {
             slug: l.slug,
             title: l.title,
             estimatedMinutes: l.estimatedMinutes,
+            moduleSlug: lessonModuleSlug(m, l),
           })),
         }))}
       >
@@ -444,22 +372,14 @@ export default async function LessonPage({ params }: Props) {
             {/* COLUMN 2: Center Reading Content (Optimal 720px max reading width) */}
             <article className="flex-1 max-w-[720px] min-w-0">
               {/* Breadcrumbs */}
-              <div className="flex items-center gap-1.5 font-mono text-[10px] text-dim mb-4 select-none">
-                <Link
-                  href={`/learn/${trackSlug}`}
-                  className="hover:text-text hover:underline transition-colors cursor-pointer"
-                >
-                  {currentTrack.number}
-                </Link>
-                <span>/</span>
-                <Link
-                  href={`/learn/${trackSlug}#module-${currentModule.number.split(".")[1]}`}
-                  className="hover:text-text hover:underline transition-colors cursor-pointer"
-                >
-                  {currentModule.number}
-                </Link>
-                <span>/</span>
-                <span className="text-muted truncate max-w-[150px]">{currentLesson.title}</span>
+              <div className="mb-4">
+                <Breadcrumbs
+                  items={[
+                    { name: "Curriculum", path: "/curriculum" },
+                    { name: currentTrack.name, path: `/learn/${trackSlug}` },
+                    { name: currentLesson.title },
+                  ]}
+                />
               </div>
 
               {/* Title Header */}
@@ -732,7 +652,7 @@ export default async function LessonPage({ params }: Props) {
                 if (hasInlineLessonQuiz) return null;
 
                 const lessonQuiz = getLessonQuiz(trackSlug, moduleSlug, lessonSlug);
-                const moduleQuiz = getModuleQuiz(trackSlug, moduleSlug);
+                const moduleQuiz = getModuleQuiz(trackSlug, currentModule.slug);
                 const isLastLessonInModule =
                   currentModule.lessons[currentModule.lessons.length - 1]?.slug === lessonSlug;
 
@@ -795,6 +715,16 @@ export default async function LessonPage({ params }: Props) {
                       <span className="font-mono text-[9px] text-dim uppercase">Next Lesson</span>
                       <span className="inline-flex items-center gap-1 font-sans text-xs font-semibold text-accent group-hover:text-accent2 transition-colors">
                         {nextLesson.title} <ArrowRight className="h-3.5 w-3.5" />
+                      </span>
+                    </Link>
+                  ) : nextTrack ? (
+                    <Link
+                      href={`/learn/${nextTrack.slug}`}
+                      className="group flex flex-col items-end gap-1"
+                    >
+                      <span className="font-mono text-[9px] text-dim uppercase">Next Track</span>
+                      <span className="inline-flex items-center gap-1 font-sans text-xs font-semibold text-accent group-hover:text-accent2 transition-colors">
+                        {nextTrack.name} <ArrowRight className="h-3.5 w-3.5" />
                       </span>
                     </Link>
                   ) : (
