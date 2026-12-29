@@ -36,9 +36,11 @@ export default function LessonImage({
   return (
     <>
       <figure className="not-prose my-8">
-        <div
+        <button
+          type="button"
           onClick={() => setIsOpen(true)}
-          className="overflow-hidden rounded-xl border cursor-zoom-in transition-transform duration-250 hover:scale-[1.01] hover:shadow-md"
+          aria-label={`Enlarge image: ${alt}`}
+          className="block w-full p-0 overflow-hidden rounded-xl border cursor-zoom-in transition-transform duration-250 hover:scale-[1.01] hover:shadow-md"
           style={{ borderColor: "var(--dg-border, #e5e7eb)" }}
         >
           <Image
@@ -48,9 +50,10 @@ export default function LessonImage({
             height={height}
             className="w-full h-auto"
             style={{ display: "block" }}
-            unoptimized
+            // The reading column is 720px wide at most, less the page padding on phones.
+            sizes="(max-width: 768px) calc(100vw - 32px), 720px"
           />
-        </div>
+        </button>
         {caption && (
           <figcaption
             className="mt-2 text-center font-mono text-[11px] leading-relaxed px-4"
