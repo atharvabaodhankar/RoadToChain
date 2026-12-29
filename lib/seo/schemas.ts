@@ -1,213 +1,142 @@
-import { Track, Lesson } from "../curriculum";
+import type { Lesson, Module, Track } from "../curriculum";
+import { lessonSearch, ogImageUrl, trackSearch } from "./page-meta";
 
-const SITE_URL = "https://roadtochain.tech";
+/*
+ * Structured data. Only types Google Search still uses, and only facts a visitor
+ * can see on the page. Checked in December 2026:
+ *  - used: Organization, WebSite (site name), BreadcrumbList, Article, Course list
+ *  - retired: FAQ results (May 2026) and Course info (September 2025), so there is
+ *    no FAQPage, offers, course instance or workload markup here.
+ */
 
-function getSiteUrl() {
-  return process.env.NEXT_PUBLIC_SITE_URL || SITE_URL;
-}
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://roadtochain.tech";
+const ORGANIZATION_ID = `${SITE_URL}/#organization`;
+
+const AUTHOR = {
+  "@type": "Person",
+  name: "Atharva Baodhankar",
+  url: "https://atharvabaodhankar.me",
+  sameAs: [
+    "https://github.com/atharvabaodhankar",
+    "https://linkedin.com/in/atharva-baodhankar",
+    "https://twitter.com/atharvabaodhankar",
+  ],
+};
+
+// Named as well as referenced by id: Google requires a provider name on each course.
+const PUBLISHER = {
+  "@type": "Organization",
+  "@id": ORGANIZATION_ID,
+  name: "RoadToChain",
+  url: SITE_URL,
+};
 
 export function organizationSchema() {
-  const siteUrl = getSiteUrl();
   return {
     "@context": "https://schema.org",
     "@type": "Organization",
-    "@id": `${siteUrl}/#organization`,
+    "@id": ORGANIZATION_ID,
     name: "RoadToChain",
     alternateName: "Road To Chain",
-    url: siteUrl,
+    url: SITE_URL,
     logo: {
       "@type": "ImageObject",
-      url: `${siteUrl}/logo.png`,
-      width: 512,
-      height: 512,
+      url: `${SITE_URL}/logo.png`,
+      width: 642,
+      height: 642,
     },
     description:
-      "Modern Web3 engineering education platform. Problem-first learning. 8 tracks covering blockchain, Solidity, ERC-4337, ZK proofs, DeFi and more. Built from real shipped projects. No hype.",
-    founder: {
-      "@type": "Person",
-      name: "Atharva Baodhankar",
-      url: "https://atharvabaodhankar.me",
-      sameAs: [
-        "https://github.com/atharvabaodhankar",
-        "https://linkedin.com/in/atharva-baodhankar",
-        "https://twitter.com/atharvabaodhankar",
-      ],
-    },
-    sameAs: [
-      "https://github.com/roadtochain",
-      "https://twitter.com/roadtochain",
-    ],
-    knowsAbout: [
-      "Blockchain Technology",
-      "Ethereum",
-      "Solidity",
-      "Smart Contracts",
-      "Zero Knowledge Proofs",
-      "Account Abstraction",
-      "DeFi",
-      "Web3 Development",
-    ],
+      "A free blockchain course for beginners: 8 tracks, from how a blockchain works to smart contracts, wallets, security and zero-knowledge proofs.",
+    founder: AUTHOR,
+    sameAs: ["https://github.com/atharvabaodhankar/RoadToChain"],
   };
 }
 
+/** Google reads this from the home page to pick the site name shown in results. */
 export function websiteSchema() {
-  const siteUrl = getSiteUrl();
   return {
     "@context": "https://schema.org",
     "@type": "WebSite",
-    "@id": `${siteUrl}/#website`,
-    url: siteUrl,
+    "@id": `${SITE_URL}/#website`,
+    url: `${SITE_URL}/`,
     name: "RoadToChain",
-    alternateName: "Road To Chain — Web3 Engineering Education",
-    description:
-      "Free Web3 engineering education. 8 tracks from blockchain fundamentals to ZK proofs. No hype, real systems.",
-    publisher: {
-      "@id": `${siteUrl}/#organization`,
-    },
-    inLanguage: "en-US",
-    potentialAction: {
-      "@type": "SearchAction",
-      target: {
-        "@type": "EntryPoint",
-        urlTemplate: `${siteUrl}/curriculum?q={search_term_string}`,
-      },
-      "query-input": "required name=search_term_string",
-    },
+    alternateName: ["Road To Chain", "roadtochain.tech"],
+    description: "A free blockchain course that starts from zero.",
+    publisher: { "@id": ORGANIZATION_ID },
+    inLanguage: "en",
   };
 }
 
-export function educationalOrganizationSchema() {
-  const siteUrl = getSiteUrl();
+/** Goes on the curriculum page. Each track page carries its own Course. */
+export function curriculumSchema(tracks: Track[]) {
   return {
     "@context": "https://schema.org",
-    "@type": "EducationalOrganization",
-    "@id": `${siteUrl}/#educational-org`,
-    name: "RoadToChain",
-    url: siteUrl,
-    description:
-      "Online Web3 engineering school offering free structured courses on blockchain development, Solidity, account abstraction, ZK proofs and DeFi.",
-    hasOfferCatalog: {
-      "@type": "OfferCatalog",
-      name: "Web3 Engineering Courses",
-      itemListElement: [
-        { "@type": "Offer", itemOffered: { "@type": "Course", name: "Blockchain Foundations" } },
-        { "@type": "Offer", itemOffered: { "@type": "Course", name: "Solidity & Smart Contracts" } },
-        { "@type": "Offer", itemOffered: { "@type": "Course", name: "ERC-4337 Account Abstraction" } },
-        { "@type": "Offer", itemOffered: { "@type": "Course", name: "ZK Proofs with Circom" } },
-        { "@type": "Offer", itemOffered: { "@type": "Course", name: "DeFi Protocol Engineering" } },
-      ],
-    },
+    "@type": "ItemList",
+    itemListElement: tracks.map((track, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      url: `${SITE_URL}/learn/${track.slug}`,
+    })),
   };
 }
 
 export function courseSchema(track: Track) {
-  const siteUrl = getSiteUrl();
+  const url = `${SITE_URL}/learn/${track.slug}`;
   return {
     "@context": "https://schema.org",
     "@type": "Course",
-    "@id": `${siteUrl}/learn/${track.slug}/#course`,
-    name: `${track.name}`,
-    headline: `${track.name} \u2014 RoadToChain`,
-    description: track.description,
-    url: `${siteUrl}/learn/${track.slug}`,
-    image: `${siteUrl}/api/og?title=${encodeURIComponent(track.name)}&track=${encodeURIComponent("Track " + track.number)}`,
-    provider: {
-      "@id": `${siteUrl}/#organization`,
-    },
-    instructor: {
-      "@type": "Person",
-      name: "Atharva Baodhankar",
-      url: "https://atharvabaodhankar.me",
-      sameAs: [
-        "https://github.com/atharvabaodhankar",
-        "https://twitter.com/atharvabaodhankar",
-      ],
-    },
+    "@id": `${url}#course`,
+    name: track.name,
+    description: trackSearch(track).description,
+    url,
+    image: ogImageUrl(track.name, `Track ${track.id}`),
+    provider: PUBLISHER,
+    author: AUTHOR,
     isAccessibleForFree: true,
-    offers: {
-      "@type": "Offer",
-      category: "Free",
-      price: "0",
-      priceCurrency: "USD",
-      availability: "https://schema.org/InStock",
-    },
     educationalLevel: track.difficulty,
     inLanguage: "en",
-    coursePrerequisites: track.prerequisites.map(
-      (p) => `${siteUrl}/learn/track-${p}`
-    ),
-    hasCourseInstance: {
-      "@type": "CourseInstance",
-      courseMode: "online",
-      courseWorkload: `PT${track.estimatedHours}H`,
-      inLanguage: "en",
-    },
-    numberOfCredits: track.lessonCount,
-    teaches: track.modules.flatMap((m) => m.lessons.map((l) => l.title)),
-    about: {
-      "@type": "Thing",
-      name: "Web3 Development",
-    },
-    audience: {
-      "@type": "EducationalAudience",
-      educationalRole: "student",
-    },
+    ...(track.prerequisites.length > 0
+      ? {
+          coursePrerequisites: track.prerequisites.map(
+            (id) => `${SITE_URL}/learn/track-${id}`
+          ),
+        }
+      : {}),
+    teaches: track.modules.map((m) => m.name),
   };
 }
 
-export function lessonSchema(
-  lesson: Lesson,
-  trackName: string,
-  trackSlug: string,
-  url: string,
-  datePublished?: string,
-  dateModified?: string
-) {
-  const siteUrl = getSiteUrl();
-  const published = datePublished || "2026-06-04T00:00:00.000Z";
-  const modified = dateModified || published;
-
+export function lessonSchema(track: Track, mod: Module, lesson: Lesson, url: string) {
+  const search = lessonSearch(track, mod, lesson);
   return {
     "@context": "https://schema.org",
-    "@type": ["LearningResource", "Article"],
-    "@id": `${url}/#lesson`,
-    name: lesson.title,
+    "@type": ["Article", "LearningResource"],
+    "@id": `${url}#lesson`,
+    // The headline is the heading on the page. The search title goes next to it.
     headline: lesson.title,
-    description: lesson.description,
+    ...(search.title !== lesson.title ? { alternativeHeadline: search.title } : {}),
+    description: search.description,
     url,
-    image: `${siteUrl}/api/og?title=${encodeURIComponent(lesson.title)}&track=${encodeURIComponent(trackName)}`,
-    author: {
-      "@type": "Person",
-      name: "Atharva Baodhankar",
-      url: "https://atharvabaodhankar.me",
-      sameAs: [
-        "https://github.com/atharvabaodhankar",
-        "https://twitter.com/atharvabaodhankar",
-      ],
-    },
-    publisher: {
-      "@id": `${siteUrl}/#organization`,
-    },
-    datePublished: published,
-    dateModified: modified,
+    mainEntityOfPage: url,
+    image: ogImageUrl(search.title, track.name),
+    author: AUTHOR,
+    publisher: PUBLISHER,
     inLanguage: "en",
     isPartOf: {
       "@type": "Course",
-      "@id": `${siteUrl}/learn/${trackSlug}/#course`,
-      name: trackName,
+      "@id": `${SITE_URL}/learn/${track.slug}#course`,
+      name: track.name,
+      description: trackSearch(track).description,
+      url: `${SITE_URL}/learn/${track.slug}`,
+      provider: PUBLISHER,
     },
-    educationalLevel: "intermediate",
-    educationalUse: "instruction",
     learningResourceType: "lesson",
-    keywords: lesson.tags.join(", "),
     timeRequired: `PT${lesson.estimatedMinutes}M`,
-    teaches: lesson.title,
     isAccessibleForFree: true,
-    license: "https://creativecommons.org/licenses/by-nc/4.0/",
   };
 }
 
-export function breadcrumbSchema(items: { name: string; url: string }[]) {
+export function breadcrumbSchema(items: { name: string; path: string }[]) {
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -215,22 +144,7 @@ export function breadcrumbSchema(items: { name: string; url: string }[]) {
       "@type": "ListItem",
       position: index + 1,
       name: item.name,
-      item: item.url,
-    })),
-  };
-}
-
-export function faqSchema(faqs: { question: string; answer: string }[]) {
-  return {
-    "@context": "https://schema.org",
-    "@type": "FAQPage",
-    mainEntity: faqs.map((faq) => ({
-      "@type": "Question",
-      name: faq.question,
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: faq.answer,
-      },
+      item: `${SITE_URL}${item.path}`,
     })),
   };
 }
