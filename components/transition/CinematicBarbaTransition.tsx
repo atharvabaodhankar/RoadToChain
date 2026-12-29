@@ -83,7 +83,7 @@ export default function CinematicBarbaTransition() {
       e.preventDefault();
       e.stopImmediatePropagation();
 
-      targetHref.current = target.pathname + target.search;
+      targetHref.current = target.pathname + target.search + target.hash;
       prevPathname.current = pathname;
 
       // Mount curtain off-screen, then trigger animation next frame

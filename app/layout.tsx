@@ -5,8 +5,8 @@ import Nav from "@/components/layout/Nav";
 import Footer from "@/components/layout/Footer";
 import { ProgressProvider } from "@/app/context/ProgressContext";
 import JsonLd from "@/components/seo/JsonLd";
-import { organizationSchema, websiteSchema, educationalOrganizationSchema } from "@/lib/seo";
-import RoadToChainAssistant from "@/components/bot/RoadToChainAssistant";
+import { organizationSchema, websiteSchema } from "@/lib/seo";
+import AssistantLoader from "@/components/bot/AssistantLoader";
 import CinematicBarbaTransition from "@/components/transition/CinematicBarbaTransition";
 
 const spaceGrotesk = Space_Grotesk({
@@ -22,6 +22,10 @@ const plusJakarta = Plus_Jakarta_Sans({
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
+  // The default stand-in is Arial, which makes code-style text re-wrap when the
+  // real font arrives. These are monospaced with the same letter width.
+  adjustFontFallback: false,
+  fallback: ["Menlo", "Roboto Mono", "Liberation Mono", "Courier New", "monospace"],
 });
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://roadtochain.tech";
@@ -29,56 +33,11 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://roadtochain.tech";
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "RoadToChain — Learn Web3 & Blockchain Engineering",
+    default: "RoadToChain: Learn Blockchain from Zero, Free",
     template: "%s · RoadToChain",
   },
   description:
-    "Learn Web3 engineering the right way. 8 structured tracks covering blockchain fundamentals, Solidity, ERC-4337 account abstraction, ZK proofs with Circom, DeFi protocols, and more. Built from real shipped projects. No hype — real systems.",
-  keywords: [
-    // Core learning intent
-    "learn web3",
-    "learn blockchain",
-    "learn ethereum",
-    "web3 tutorial",
-    "blockchain course free",
-    "web3 for beginners",
-    "web3 engineering education",
-    // Solidity / Smart contracts
-    "solidity tutorial",
-    "solidity course",
-    "smart contract development",
-    "smart contract security",
-    "learn solidity from scratch",
-    // Account Abstraction
-    "ERC-4337 tutorial",
-    "account abstraction explained",
-    "account abstraction ethereum",
-    "ERC-4337 course",
-    "smart wallet development",
-    // ZK / Circom
-    "ZK proof tutorial",
-    "zero knowledge proof explained",
-    "circom tutorial",
-    "snarkjs tutorial",
-    "zkSNARK course",
-    // DeFi / Protocols
-    "DeFi protocol tutorial",
-    "uniswap v3 explained",
-    "AMM how it works",
-    "defi engineering",
-    // Wallets
-    "privy embedded wallet tutorial",
-    "web3 wallet integration",
-    "wagmi tutorial",
-    // Infrastructure
-    "the graph tutorial",
-    "blockchain indexing",
-    "subgraph development",
-    "web3 backend",
-    // Brand
-    "roadtochain",
-    "roadtochain.tech",
-  ],
+    "A free blockchain course that starts from zero. Learn wallets, gas and smart contracts one idea at a time, then learn to check the code AI writes.",
   authors: [{ name: "Atharva Baodhankar", url: "https://atharvabaodhankar.me" }],
   creator: "Atharva Baodhankar",
   publisher: "RoadToChain",
@@ -99,48 +58,46 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: siteUrl,
     siteName: "RoadToChain",
-    title: "RoadToChain — Learn Web3 & Blockchain Engineering",
+    title: "RoadToChain: Learn Blockchain from Zero, Free",
     description:
-      "8 tracks from blockchain basics to ZK proofs. Built from real shipped projects. No hype — real systems. Free Web3 engineering education.",
+      "A free blockchain course that starts from zero and ends with you directing and checking AI-written smart contracts.",
     images: [
       {
-        url: `${siteUrl}/api/og?title=RoadToChain+%E2%80%94+Learn+Web3+Engineering&track=Web3+Engineering`,
+        url: `${siteUrl}/api/og?title=Learn+Blockchain+from+Zero&track=Free+course`,
         width: 1200,
         height: 630,
-        alt: "RoadToChain — Web3 Engineering Education Platform",
+        alt: "RoadToChain: learn blockchain from zero",
         type: "image/png",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    site: "@roadtochain",
-    title: "RoadToChain — Learn Web3 & Blockchain Engineering",
+    title: "RoadToChain: Learn Blockchain from Zero, Free",
     description:
-      "8 tracks from blockchain basics to ZK proofs. No hype — real engineering. Free.",
+      "A free blockchain course that starts from zero and ends with you directing and checking AI-written smart contracts.",
     images: [
-      `${siteUrl}/api/og?title=RoadToChain+%E2%80%94+Learn+Web3+Engineering&track=Web3+Engineering`,
+      `${siteUrl}/api/og?title=Learn+Blockchain+from+Zero&track=Free+course`,
     ],
     creator: "@atharvabaodhankar",
   },
   alternates: {
-    canonical: siteUrl,
+    // Relative on purpose: each page gets its own address as its canonical URL.
+    canonical: "./",
   },
   verification: {
     google: process.env.GOOGLE_SITE_VERIFICATION,
   },
   manifest: "/site.webmanifest",
   icons: {
+    // Google shows this in results and asks for a square icon larger than 48px.
     icon: [
-      { url: "/favicon.ico" },
-      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
-      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icon-96.png", sizes: "96x96", type: "image/png" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
     ],
-    apple: [
-      { url: "/apple-touch-icon.png" },
-    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
   },
 };
 
@@ -152,7 +109,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark" data-theme="dark" suppressHydrationWarning>
       <head>
-        <JsonLd schema={[organizationSchema(), websiteSchema(), educationalOrganizationSchema()]} />
+        <JsonLd schema={[organizationSchema(), websiteSchema()]} />
         <script
           dangerouslySetInnerHTML={{
             __html: `
@@ -179,7 +136,7 @@ export default function RootLayout({
             {children}
           </main>
           <Footer />
-          <RoadToChainAssistant />
+          <AssistantLoader />
         </ProgressProvider>
       </body>
     </html>

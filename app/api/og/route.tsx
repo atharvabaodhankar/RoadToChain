@@ -86,7 +86,7 @@ export async function GET(request: Request) {
               }}
             >
               <span>Zero Magic · Systems-Level Web3 Mastery</span>
-              <span>roadtochain.dev</span>
+              <span>roadtochain.tech</span>
             </div>
           </div>
         ),
@@ -292,7 +292,7 @@ export async function GET(request: Request) {
                 maxWidth: "960px",
               }}
             >
-              From blockchain fundamentals to Solidity, ERC-4337, Circom ZK proofs & DeFi. Built from real shipped systems.
+              A free blockchain course that starts from zero.
             </div>
           </div>
 
@@ -309,7 +309,7 @@ export async function GET(request: Request) {
               "Solidity & EVM",
               "ERC-4337 Smart Wallets",
               "ZK Proofs (Circom)",
-              "DeFi & AMMs",
+              "Web3 Security",
               "Subgraphs",
             ].map((tag) => (
               <span
