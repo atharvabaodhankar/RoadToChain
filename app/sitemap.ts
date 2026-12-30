@@ -2,53 +2,23 @@ import { MetadataRoute } from "next";
 import { tracks } from "@/lib/curriculum";
 import { getAllLessonPaths } from "@/lib/content";
 
-// Site launched date — used for content dating
-const NOW = new Date();
+const STATIC_PATHS = [
+  "",
+  "/curriculum",
+  "/mistakes",
+  "/architecture-autopsies",
+  "/glossary",
+  "/faq",
+  "/about",
+];
 
+// No lastModified: we don't track real edit dates, and Google ignores dates it can't trust.
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://roadtochain.tech";
 
-  const staticPages: MetadataRoute.Sitemap = [
-    {
-      url: baseUrl,
-      lastModified: NOW,
-      changeFrequency: "weekly",
-      priority: 1.0,
-    },
-    {
-      url: `${baseUrl}/curriculum`,
-      lastModified: NOW,
-      changeFrequency: "weekly",
-      priority: 0.95,
-    },
-    {
-      url: `${baseUrl}/mistakes`,
-      lastModified: NOW,
-      changeFrequency: "weekly",
-      priority: 0.85,
-    },
-    {
-      url: `${baseUrl}/architecture-autopsies`,
-      lastModified: NOW,
-      changeFrequency: "weekly",
-      priority: 0.85,
-    },
-  ];
-
-  const trackPages: MetadataRoute.Sitemap = tracks.map((track) => ({
-    url: `${baseUrl}/learn/${track.slug}`,
-    lastModified: NOW,
-    changeFrequency: "weekly" as const,
-    priority: 0.9,
-  }));
-
-  const lessonPaths = getAllLessonPaths();
-  const lessonPages: MetadataRoute.Sitemap = lessonPaths.map((p) => ({
-    url: `${baseUrl}/learn/${p.track}/${p.module}/${p.slug}`,
-    lastModified: NOW,
-    changeFrequency: "monthly" as const,
-    priority: 0.75,
-  }));
-
-  return [...staticPages, ...trackPages, ...lessonPages];
+  return [
+    ...STATIC_PATHS,
+    ...tracks.map((track) => `/learn/${track.slug}`),
+    ...getAllLessonPaths().map((p) => `/learn/${p.track}/${p.module}/${p.slug}`),
+  ].map((path) => ({ url: `${baseUrl}${path}` }));
 }
