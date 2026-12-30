@@ -1,16 +1,17 @@
-import type { Metadata } from "next";
+import { pageMeta } from "@/lib/seo/page-meta";
 import WhyExistsSection from "@/components/why-exists/WhyExistsSection";
 
-export const metadata: Metadata = {
-  title: "About RoadToChain",
+export const metadata = pageMeta({
+  path: "/about",
+  title: "About This Free Blockchain Course",
   description:
-    "I built the resource I wish I had — systems mental models, real production mistakes, and AI-ready Web3 architecture.",
-};
+    "Why I built RoadToChain: the free blockchain course I wish I had, written from my own projects and my own mistakes.",
+});
 
 export default function AboutPage() {
   return (
-    <main className="min-h-screen bg-bg text-text">
+    <div className="min-h-screen bg-bg text-text">
       <WhyExistsSection isStandalonePage={true} />
-    </main>
+    </div>
   );
 }

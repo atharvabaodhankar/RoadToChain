@@ -1,11 +1,13 @@
-import { Metadata } from "next";
+import { pageMeta } from "@/lib/seo/page-meta";
 import ProfilePage from "./ProfilePage";
 
-export const metadata: Metadata = {
-  title: "Engineering Profile & Progress | RoadToChain",
+export const metadata = pageMeta({
+  path: "/profile",
+  title: "Your Progress",
   description:
-    "Track your Web3 systems mastery, simulator badges, bookmarked lessons, personal notes, and completion certificates.",
-};
+    "Your finished lessons, badges, bookmarks and notes.",
+  noindex: true,
+});
 
 export default function Page() {
   return <ProfilePage />;
