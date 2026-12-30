@@ -19,6 +19,7 @@ export interface SidebarLessonItem {
   slug: string;
   title: string;
   estimatedMinutes: number;
+  moduleSlug: string;
 }
 
 export interface SidebarModuleItem {
@@ -146,9 +147,9 @@ export default function LessonSidebarLayout({
           </div>
         </div>
 
-        <h4 className="text-sm font-bold tracking-tight text-text leading-snug">
+        <p className="text-sm font-bold tracking-tight text-text leading-snug">
           {trackName}
-        </h4>
+        </p>
 
         {/* Live Progress Bar */}
         <div className="space-y-1.5">
@@ -182,19 +183,18 @@ export default function LessonSidebarLayout({
       </div>
 
       {/* Scrollable Modules & Lessons */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-2 scrollbar-thin">
+      <nav aria-label="Lessons in this track" className="flex-1 overflow-y-auto p-3 space-y-2 scrollbar-thin">
         {filteredModules.length === 0 ? (
           <div className="py-8 text-center font-mono text-[11px] text-dim">
             No matching lessons
           </div>
         ) : (
           filteredModules.map((mod) => {
-            const mSlug = `module-${mod.number.split(".")[1]}`;
             const isExpanded = filterQuery.trim()
               ? true
               : !!expandedModules[mod.id];
             const modCompleted = mod.lessons.filter((l) =>
-              isComplete(trackSlug, mSlug, l.slug)
+              isComplete(trackSlug, l.moduleSlug, l.slug)
             ).length;
 
             return (
@@ -230,8 +230,8 @@ export default function LessonSidebarLayout({
                   <ul className="px-1.5 pb-2 pt-0.5 space-y-0.5 border-t border-border/40">
                     {mod.lessons.map((les) => {
                       const isCurrent = les.slug === currentLessonSlug;
-                      const done = isComplete(trackSlug, mSlug, les.slug);
-                      const lessonUrl = `/learn/${trackSlug}/${mSlug}/${les.slug}`;
+                      const done = isComplete(trackSlug, les.moduleSlug, les.slug);
+                      const lessonUrl = `/learn/${trackSlug}/${les.moduleSlug}/${les.slug}`;
 
                       return (
                         <li key={les.slug}>

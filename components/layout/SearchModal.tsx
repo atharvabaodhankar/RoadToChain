@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, CornerDownLeft, Search, X } from "lucide-react";
-import { tracks } from "@/lib/curriculum";
+import { tracks, lessonModuleSlug } from "@/lib/curriculum";
 import { GLOSSARY_ENTRIES } from "@/lib/glossary";
 
 interface SearchResult {
@@ -36,8 +36,8 @@ export default function SearchModal({
 
     for (const track of tracks) {
       for (const mod of track.modules) {
-        const mSlug = `module-${mod.number.split(".")[1]}`;
         for (const les of mod.lessons) {
+          const mSlug = lessonModuleSlug(mod, les);
           const tags = (les.tags || []).join(" ");
           list.push({
             id: `lesson-${track.slug}-${mSlug}-${les.slug}`,

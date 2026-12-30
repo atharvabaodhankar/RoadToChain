@@ -3,7 +3,11 @@
 import { useState } from "react";
 import { ThumbsUp, ThumbsDown, Send, CheckCircle2 } from "lucide-react";
 import { useProgress } from "@/app/context/ProgressContext";
-import { submitFeedback } from "@/lib/firebase";
+import type { FeedbackData } from "@/lib/firebase";
+
+// Loads the Firebase SDK only when someone sends feedback.
+const submitFeedback = async (data: FeedbackData) =>
+  (await import("@/lib/firebase")).submitFeedback(data);
 
 interface LessonFeedbackProps {
   trackSlug: string;
@@ -109,7 +113,7 @@ export default function LessonFeedback({
     <div className="my-8 rounded-xl border border-border bg-bg2/30 p-5 relative overflow-hidden">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h4 className="text-xs font-bold text-text">Was this lesson helpful?</h4>
+          <p className="text-xs font-bold text-text">Was this lesson helpful?</p>
           <p className="text-[10px] text-muted mt-0.5">
             Let us know what you think of this specification. {user?.email ? `(submitting as ${user.email})` : "(submitting anonymously)"}
           </p>

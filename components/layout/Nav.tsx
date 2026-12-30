@@ -4,15 +4,23 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import SearchModal from "./SearchModal";
+import dynamic from "next/dynamic";
 import { Menu, X, ArrowRight, LogIn, Loader2, Sun, Moon, Search } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useProgress } from "@/app/context/ProgressContext";
+
+// Downloaded the first time search is opened.
+const SearchModal = dynamic(() => import("./SearchModal"), { ssr: false });
 
 export default function Nav() {
   const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchUsed, setSearchUsed] = useState(false);
+
+  useEffect(() => {
+    if (isSearchOpen) setSearchUsed(true);
+  }, [isSearchOpen]);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [shortcutKey, setShortcutKey] = useState<"Ctrl K" | "⌘ K">("Ctrl K");
 
@@ -59,12 +67,14 @@ export default function Nav() {
     { name: "Autopsies", href: "/architecture-autopsies" },
     { name: "Mistakes", href: "/mistakes" },
     { name: "Glossary", href: "/glossary" },
-    { name: "Learn Portal", href: "/learn" },
+    // Links to the real page: /learn only redirects there.
+    { name: "Learn Portal", href: "/learn/track-0", section: "/learn" },
     { name: "Profile", href: "/profile" },
   ];
 
-  const getActiveLinkStyle = (href: string) => {
-    const isActive = pathname === href || pathname.startsWith(href + "/");
+  const getActiveLinkStyle = (link: { href: string; section?: string }) => {
+    const base = link.section ?? link.href;
+    const isActive = pathname === base || pathname.startsWith(base + "/");
     if (!isActive) return "text-muted hover:text-text hover:bg-bg3";
     return "text-accent bg-accent/10 font-semibold";
   };
@@ -96,9 +106,7 @@ export default function Nav() {
               <Link
                 key={link.href}
                 href={link.href}
-                className={`rounded-xl px-3 py-1.5 font-sans text-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${getActiveLinkStyle(
-                  link.href
-                )}`}
+                className={`rounded-xl px-3 py-1.5 font-sans text-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${getActiveLinkStyle(link)}`}
               >
                 {link.name}
               </Link>
@@ -196,9 +204,7 @@ export default function Nav() {
                   key={link.href}
                   href={link.href}
                   onClick={() => setIsOpen(false)}
-                  className={`flex rounded-xl p-2.5 font-sans text-sm transition-colors motion-reduce:transition-none ${getActiveLinkStyle(
-                    link.href
-                  )}`}
+                  className={`flex rounded-xl p-2.5 font-sans text-sm transition-colors motion-reduce:transition-none ${getActiveLinkStyle(link)}`}
                 >
                   {link.name}
                 </Link>
@@ -265,10 +271,12 @@ export default function Nav() {
 
       <div className="h-14 w-full shrink-0" aria-hidden="true" />
 
-      <SearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-      />
+      {searchUsed && (
+        <SearchModal
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
+        />
+      )}
     </>
   );
 }

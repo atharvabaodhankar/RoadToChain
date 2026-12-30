@@ -44,10 +44,10 @@ export default function TableOfContents({ headings }: TableOfContentsProps) {
 
   return (
     <div className="space-y-3 font-sans">
-      <h5 className="text-[10px] font-bold tracking-wider text-dim uppercase">
+      <p className="text-[10px] font-bold tracking-wider text-dim uppercase">
         On this page
-      </h5>
-      <nav className="space-y-2 border-l border-border pl-0">
+      </p>
+      <nav aria-label="On this page" className="space-y-2 border-l border-border pl-0">
         {headings.map((heading) => {
           const isActive = heading.id === activeId;
           return (
