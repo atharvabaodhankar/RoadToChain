@@ -88,7 +88,7 @@
   --border3: #52525b;
   --text: #ededed;
   --text-secondary: #a1a1aa;
-  --text-dim: #52525b;
+  --text-dim: #8f8f99; /* 4.5:1 or better on every dark background */
   --accent: #a78bfa;
   --accent-hover: #c084fc;
 
@@ -239,9 +239,10 @@ body {
 .diagram-step-highlight { animation: stepHighlight 2s ease-in-out infinite; }
 
 /* ─── Hero Section Animations ─────────────────────────────────────────────── */
+/* Moves only, never fades: text at opacity 0 delays the first paint visitors wait for. */
 @keyframes hero-reveal-up {
-  from { transform: translateY(20px); opacity: 0; }
-  to   { transform: translateY(0);    opacity: 1; }
+  from { transform: translateY(20px); }
+  to   { transform: translateY(0); }
 }
 
 .hero-reveal {
