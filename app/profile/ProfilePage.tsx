@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/RtcIcons";
 import { ReferenceDotField } from "@/components/ui/TabAmbientEffect";
 import { useProgress } from "@/app/context/ProgressContext";
-import { tracks, Track } from "@/lib/curriculum";
+import { tracks, Track, findLesson, lessonModuleSlug } from "@/lib/curriculum";
 import { MASTERY_BADGES } from "@/lib/badges";
 import { aggregateWeakTopics, getOverallQuizStats } from "@/lib/quiz-analytics";
 import TrackCertificateModal from "@/components/profile/TrackCertificateModal";
@@ -80,10 +80,8 @@ function ProgressRing({
 }
 
 function findLessonMeta(trackSlug: string, moduleSlug: string, lessonSlug: string) {
-  const track = tracks.find((t) => t.slug === trackSlug);
-  const mod = track?.modules.find((m) => m.id === moduleSlug);
-  const lesson = mod?.lessons.find((l) => l.slug === lessonSlug);
-  return { track, mod, lesson };
+  const found = findLesson(trackSlug, moduleSlug, lessonSlug);
+  return { track: found?.track, mod: found?.mod, lesson: found?.lesson };
 }
 
 export default function ProfilePage() {
@@ -112,19 +110,24 @@ export default function ProfilePage() {
   const overallPercent = totalLessons > 0 ? Math.round((completed.length / totalLessons) * 100) : 0;
 
   const trackProgress = useMemo(() => {
-    const completedSet = new Set(completed.map((c) => `${c.trackSlug}:${c.moduleSlug}:${c.lessonSlug}`));
+    const completedSet = new Set(
+      completed.map((c) => {
+        const moduleSlug = findLesson(c.trackSlug, c.moduleSlug, c.lessonSlug)?.moduleSlug ?? c.moduleSlug;
+        return `${c.trackSlug}:${moduleSlug}:${c.lessonSlug}`;
+      })
+    );
     return tracks.map((track) => {
       const trackLessons = track.modules.flatMap((m) =>
-        m.lessons.map((l) => ({ moduleId: m.id, lessonSlug: l.slug }))
+        m.lessons.map((l) => ({ moduleSlug: lessonModuleSlug(m, l), lessonSlug: l.slug }))
       );
       const done = trackLessons.filter((item) =>
-        completedSet.has(`${track.slug}:${item.moduleId}:${item.lessonSlug}`)
+        completedSet.has(`${track.slug}:${item.moduleSlug}:${item.lessonSlug}`)
       ).length;
       const pct = trackLessons.length > 0 ? Math.round((done / trackLessons.length) * 100) : 0;
       const firstMod = track.modules[0];
       const firstLesson = firstMod?.lessons[0];
       const href = firstLesson && firstMod
-        ? `/learn/${track.slug}/${firstMod.id}/${firstLesson.slug}`
+        ? `/learn/${track.slug}/${lessonModuleSlug(firstMod, firstLesson)}/${firstLesson.slug}`
         : `/learn/${track.slug}`;
       return { track, total: trackLessons.length, done, pct, href };
     });
