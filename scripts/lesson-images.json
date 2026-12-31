@@ -1,0 +1,1074 @@
+[
+  {
+    "id": "T0-01",
+    "lesson": "content/track-0/module-1/trust-problem.mdx",
+    "file": "public/images/track-0/cash-vs-copied-file.png",
+    "replaces": "/images/track-0/double_spend_problem_1780470307108.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/cash-vs-copied-file.png\" alt=\"On the left, a person hands over a banknote and is left with an empty hand. On the right, a person sends the same digital money file to three friends and still has the original.\" caption=\"A note leaves your hand when you spend it, but a file can be copied, so the same digital money could be spent again and again.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-02",
+    "lesson": "content/track-0/module-1/centralized-vs-decentralized.mdx",
+    "file": "public/images/track-0/payment-news-spreads.png",
+    "replaces": "/images/track-0/centralized_vs_decentralized_1780492655254.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/payment-news-spreads.png\" alt=\"The same ring of eight equal computers shown three times. First one computer receives a payment, then its neighbours have it, then all eight have it.\" caption=\"Each computer checks the news and passes it to its neighbours, so the whole network hears about a payment without a central server.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-03",
+    "lesson": "content/track-0/module-1/what-is-a-node.mdx",
+    "file": "public/images/track-0/four-matching-notebooks.png",
+    "replaces": null,
+    "insertAfter": "Each friend with a notebook is a **node**. The matching notebooks are the **blockchain**.",
+    "tag": "<LessonImage src=\"/images/track-0/four-matching-notebooks.png\" alt=\"Four friends sit at a table, each with their own notebook. Three notebooks match. One has a changed line and is marked as different.\" caption=\"Every node keeps its own copy, so when one notebook is changed, the others still agree and the odd one out is easy to spot.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-04",
+    "lesson": "content/track-0/module-1/what-blockchain-invented.mdx",
+    "file": "public/images/track-0/most-work-wins.png",
+    "replaces": "/images/track-0/nakamoto_consensus_1780492696740.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/most-work-wins.png\" alt=\"A row of pages splits into two branches. The upper branch grows by four pages and is highlighted. The lower branch has one page and is faded.\" caption=\"When two valid pages appear at the same moment, everyone keeps the version with the most work behind it, so strangers end up with one history.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-05",
+    "lesson": "content/track-0/module-1/where-not-to-use-blockchain.mdx",
+    "file": "public/images/track-0/database-or-blockchain-path.png",
+    "replaces": "/images/track-0/blockchain_vs_database_1780492709935.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/database-or-blockchain-path.png\" alt=\"A path with two signposts asking whether there are many writers and no trusted boss. Two wide branches marked no lead to a large normal database. One narrow path marked yes leads to a small blockchain building.\" caption=\"Most ideas leave the path early and need only a normal database; a blockchain is for many writers who have no one they all trust.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-06",
+    "lesson": "content/track-0/module-2/what-is-a-block.mdx",
+    "file": "public/images/track-0/blocks-linked-by-hash.png",
+    "replaces": "/images/track-0/anatomy_of_a_block_1780492744872.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/blocks-linked-by-hash.png\" alt=\"Three pages in a row. Each page has its own fingerprint badge, and a slot at the top that holds a copy of the badge from the page before it.\" caption=\"Every block carries the hash of the block before it, so changing an old block changes its hash and breaks the link to the next one.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-07",
+    "lesson": "content/track-0/module-2/transactions-visually.mdx",
+    "file": "public/images/track-0/mempool-postbox.png",
+    "replaces": "/images/track-0/transaction_lifecycle_1780492758434.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/mempool-postbox.png\" alt=\"A person stamps an envelope and drops it in a postbox called the mempool. The three envelopes with the highest fees are in the next block. Two with low fees stay in the postbox.\" caption=\"A signed transaction waits in the mempool, and because each block has limited room, higher fees usually go first.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-08",
+    "lesson": "content/track-0/module-2/consensus-strangers-agree.mdx",
+    "file": "public/images/track-0/one-proposes-everyone-checks.png",
+    "replaces": "/images/track-0/consensus_flow_1780492800119.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/one-proposes-everyone-checks.png\" alt=\"One person proposes a page at a board. Four others check it in their own notebooks. A good page is added to the chain and a bad page goes in the bin.\" caption=\"One participant proposes a block, everyone else checks it for themselves, and a block that breaks a rule is thrown away.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-09",
+    "lesson": "content/track-0/module-2/what-is-eth.mdx",
+    "file": "public/images/track-0/eth-arcade-token.png",
+    "replaces": null,
+    "insertAfter": "Ethereum is the arcade. ETH is what runs the machines. The difference is that nobody owns this arcade, and people buy and sell ETH freely outside it.",
+    "tag": "<LessonImage src=\"/images/track-0/eth-arcade-token.png\" alt=\"A games arcade called Ethereum. Inside, a visitor pays a token into a machine and a worker earns a token. The token is labelled ETH.\" caption=\"Ethereum is the place and ETH is the money used inside it: people pay fees with it, and validators earn it.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-10",
+    "lesson": "content/track-0/module-2/pow-vs-pos.mdx",
+    "file": "public/images/track-0/wasted-power-or-lost-deposit.png",
+    "replaces": "/images/track-0/pow_vs_pos_1780492814369.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/wasted-power-or-lost-deposit.png\" alt=\"On the left, a person with a rack of computers has wasted electricity but keeps the machines. On the right, a person with one small computer loses coins from a locked deposit box.\" caption=\"In Proof of Work a cheat wastes electricity but keeps the machines; in Proof of Stake a cheat loses part of the ETH they locked up.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-11",
+    "lesson": "content/track-0/module-4/why-web3-needs-wallets.mdx",
+    "file": "public/images/track-0/library-card-or-own-stamp.png",
+    "replaces": "/images/track-0/why_web3_needs_wallets.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/library-card-or-own-stamp.png\" alt=\"On the left, a librarian hands a library card to a visitor. On the right, the same person sits alone at home and carves their own rubber stamp, with a box with a lock beside it.\" caption=\"A website gives you an account and can take it back, but a blockchain account is made by you, on your own device.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-12",
+    "lesson": "content/track-0/module-4/keys-and-addresses.mdx",
+    "file": "public/images/track-0/ring-wax-gate.png",
+    "replaces": "/images/track-0/key_derivation_chain_1780492952633.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/ring-wax-gate.png\" alt=\"A signet ring leads to its pattern in wax, which leads to a name plate on a castle gate. An arrow going back from the gate to the ring is crossed out.\" caption=\"Your private key gives your public key, and that gives your address, but nobody can work backwards from the address to the key.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-13",
+    "lesson": "content/track-0/module-4/seed-phrases-ux.mdx",
+    "file": "public/images/track-0/same-words-same-keys.png",
+    "replaces": null,
+    "insertAfter": "That last point is why you can lose your laptop, install a wallet on a new one, type in the 12 words, and get your accounts back.",
+    "tag": "<LessonImage src=\"/images/track-0/same-words-same-keys.png\" alt=\"A broken laptop held three keys. A sheet of paper with twelve words leads to a new laptop that shows the same three keys.\" caption=\"The same 12 words always give the same keys, so the paper brings your accounts back even when the laptop is gone.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-14",
+    "lesson": "content/track-0/module-4/wallets-dont-store-coins.mdx",
+    "file": "public/images/track-0/glass-mailbox.png",
+    "replaces": "/images/track-0/wallet_vs_blockchain_1780492941847.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/glass-mailbox.png\" alt=\"A wall of glass mailboxes with letters visible inside. A passer-by can look in. A person standing to the side holds the only key to one mailbox.\" caption=\"Your balance sits on the blockchain where anyone can see it, and your wallet holds only the key that opens your box.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-15",
+    "lesson": "content/track-0/module-4/what-metamask-does.mdx",
+    "file": "public/images/track-0/wallet-asks-then-stamps.png",
+    "replaces": "/images/track-0/what_metamask_does.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/wallet-asks-then-stamps.png\" alt=\"A website sends a request to a wallet drawn as a strongbox. A person reads and approves it. The stamp inside the box marks the request, and the stamped request goes on to a node.\" caption=\"A website can only ask: your wallet shows you the request, signs it if you approve, and sends the signed result to a node.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-16",
+    "lesson": "content/track-0/module-4/how-signing-actually-works.mdx",
+    "file": "public/images/track-0/sign-at-home-then-send.png",
+    "replaces": "/images/track-0/signing_vs_broadcasting_1780492968221.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/sign-at-home-then-send.png\" alt=\"On the left, a person seals a letter inside their own laptop for free. On the right, the sealed letter is sent to a network of computers and placed in a block, which costs gas.\" caption=\"Signing happens on your device and is free; you pay only when a signed transaction is sent out and goes into a block.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-17",
+    "lesson": "content/track-0/module-4/block-explorers.mdx",
+    "file": "public/images/track-0/parcel-tracking-and-explorer.png",
+    "replaces": null,
+    "insertAfter": "A **block explorer** is a search engine for a blockchain. It reads data from nodes and shows it as normal web pages.",
+    "tag": "<LessonImage src=\"/images/track-0/parcel-tracking-and-explorer.png\" alt=\"Two matching rows. A parcel with a tracking number leads to a parcel website. A transaction with a hash leads to a block explorer page that says success.\" caption=\"A transaction hash works like a tracking number: paste it into a block explorer and see for yourself what happened.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-18",
+    "lesson": "content/track-0/module-5/what-is-a-smart-contract.mdx",
+    "file": "public/images/track-0/vending-machine-rules.png",
+    "replaces": null,
+    "insertAfter": "A **smart contract** is a vending machine made of code. It is a program stored on the blockchain. It has its own address, it can hold money, and it does exactly what its code says.",
+    "tag": "<LessonImage src=\"/images/track-0/vending-machine-rules.png\" alt=\"A person puts a coin into a glass vending machine. A checklist of rules is visible inside. A drink comes out, and the shop counter next to it is empty.\" caption=\"A smart contract takes money in, checks its rules and gives a result, with nobody in the middle to decide.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-19",
+    "lesson": "content/track-0/module-5/coins-vs-tokens.mdx",
+    "file": "public/images/track-0/city-money-park-tickets.png",
+    "replaces": null,
+    "insertAfter": "Ethereum is the city. ETH is its money. Anyone can open a \"park\", which is a smart contract, and create tickets.",
+    "tag": "<LessonImage src=\"/images/track-0/city-money-park-tickets.png\" alt=\"A city called Ethereum keeps a ledger of its own coin, ETH. Inside the city, a fenced amusement park stands for a contract. It keeps its own ledger of identical tickets and one unique ticket.\" caption=\"Ethereum itself keeps the record of ETH, while each token and NFT is recorded inside its own contract.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-20",
+    "lesson": "content/track-0/module-5/why-gas-exists.mdx",
+    "file": "public/images/track-0/endless-loop-with-fuel.png",
+    "replaces": "/images/track-0/why_gas_exists_1780493034018.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/endless-loop-with-fuel.png\" alt=\"On the left, a cart circles a track for ever while others wait. On the right, the cart has a fuel gauge that reaches empty, so it stops and the next cart can go.\" caption=\"Every step uses some gas, so even a program that never ends has to stop when its gas runs out.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-21",
+    "lesson": "content/track-0/module-5/base-fee-priority-fee.mdx",
+    "file": "public/images/track-0/where-your-max-fee-goes.png",
+    "replaces": "/images/track-0/eip1559_gas_mechanics_1780493046552.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/where-your-max-fee-goes.png\" alt=\"A bar for a max fee of 30 is split into three parts. Base fee 15 goes to a fire and is burned, tip 2 goes to a person, and the unspent 13 stays in a purse.\" caption=\"With a max fee of 30 gwei you pay only 17 here: 15 is burned, 2 goes to the validator, and the other 13 stays yours.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-22",
+    "lesson": "content/track-0/module-5/failed-transaction-gas.mdx",
+    "file": "public/images/track-0/taxi-to-closed-restaurant.png",
+    "replaces": "/images/track-0/failed_transaction_gas.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/taxi-to-closed-restaurant.png\" alt=\"A taxi drives part of a road and stops at a closed restaurant. The passenger pays the driver for the part that was driven. The rest of the road is not charged.\" caption=\"When a check fails you get nothing, but you still pay for the gas used to reach it, and not for the part that never ran.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-23",
+    "lesson": "content/track-0/module-4/transaction-anatomy.mdx",
+    "file": "public/images/track-0/sealed-letter-order-42.png",
+    "replaces": "/images/track-0/transaction_fields_anatomy_1780493094746.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/sealed-letter-order-42.png\" alt=\"A large letter lists order 42, to Tejas, 0.1 ETH and a gas limit, closed with a wax seal that covers every row. A smaller copy with a changed row has a cracked seal and is refused.\" caption=\"The signature covers every other field, so if anyone changes a single one, the seal breaks and the transaction is refused.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-24",
+    "lesson": "content/track-0/module-3/mainnet-vs-testnet.mdx",
+    "file": "public/images/track-0/two-poker-tables.png",
+    "replaces": "/images/track-0/mainnet_vs_testnet_1780492857927.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/two-poker-tables.png\" alt=\"Two identical card tables with the same cards. At the mainnet table the players guard real money. At the testnet table they play freely with practice chips from a tap.\" caption=\"Mainnet and a testnet follow the same rules, but only mainnet ETH is worth real money.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-25",
+    "lesson": "content/track-0/module-3/ethereum-vs-polygon.mdx",
+    "file": "public/images/track-0/cars-and-shared-bus.png",
+    "replaces": "/images/track-0/l1_vs_l2_architecture_1780492870095.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/cars-and-shared-bus.png\" alt=\"A motorway with one toll gate. In the upper lane five cars each pay a toll. In the lower lane a bus full of people pays one toll. Both use the same road.\" caption=\"A rollup carries many transactions to Ethereum in one bundle, so everyone on board shares a single toll.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-26",
+    "lesson": "content/track-0/module-5/polygon-cheaper.mdx",
+    "file": "public/images/track-0/small-island-open-land.png",
+    "replaces": "/images/track-0/polygon_vs_ethereum_gas.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/small-island-open-land.png\" alt=\"Ethereum is drawn as a crowded island with a long queue, a high price and many guards. Polygon is drawn as open land with few visitors, a low price and few guards.\" caption=\"Polygon has more room and fewer people competing for it, so it costs less, and in return fewer validators keep it safe.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T0-27",
+    "lesson": "content/track-0/module-3/rpc-explained.mdx",
+    "file": "public/images/track-0/one-phone-line-and-backup.png",
+    "replaces": "/images/track-0/rpc_abi_evm_1780492899017.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-0/one-phone-line-and-backup.png\" alt=\"A phone app has two lines to a group of connected computers. The upper line is cut. The lower backup line to another computer still works, and the network itself is fine.\" caption=\"An RPC URL is your line to one node, so if that line fails the blockchain is still running and a second line still reaches it.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-01",
+    "lesson": "content/track-1/module-1/how-to-read-a-smart-contract.mdx",
+    "file": "public/images/track-1/four-questions-at-the-door.png",
+    "replaces": null,
+    "insertAfter": "4. **What stops** the wrong person or a bad number?",
+    "tag": "<LessonImage src=\"/images/track-1/four-questions-at-the-door.png\" alt=\"A queue of people stands outside a door. The first person holds out a slip of paper. A guard stands in the doorway, and inside is a board whose dial can be changed.\" caption=\"Ask the same four questions of every function: who can call it, what goes in, what stops them, and what changes.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-02",
+    "lesson": "content/track-1/module-1/run-and-test-a-contract.mdx",
+    "file": "public/images/track-1/refusal-is-a-passed-test.png",
+    "replaces": null,
+    "insertAfter": "The second test is the one that matters most. It proves that a stranger is turned away.",
+    "tag": "<LessonImage src=\"/images/track-1/refusal-is-a-passed-test.png\" alt=\"Two tests. In the first, the owner is let in and the test passes. In the second, a stranger is refused at a locked door and the test also passes.\" caption=\"A good test also checks that the wrong person is turned away, so here a refusal is exactly the result you want.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-03",
+    "lesson": "content/track-1/module-1/variables-and-state.mdx",
+    "file": "public/images/track-1/carved-stone-and-whiteboard.png",
+    "replaces": "/images/chapters/smart-contract-vault.jpg",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/carved-stone-and-whiteboard.png\" alt=\"On the left, a person carves the number 7 into stone, next to a stack of coins, while others read it. On the right, a person wipes the number 7 off a whiteboard.\" caption=\"A state variable is carved in stone on every node and costs a lot to write, while a local variable is wiped when the function ends.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-04",
+    "lesson": "content/track-1/module-1/storage-vs-memory.mdx",
+    "file": "public/images/track-1/wall-photocopy-sealed-letter.png",
+    "replaces": "/images/track-1/storage_vs_memory_calldata_1780577109693.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/wall-photocopy-sealed-letter.png\" alt=\"Three places for data. Storage is a stone wall being carved. Memory is a photocopy that goes into a shredder. Calldata is a sealed letter that can only be read.\" caption=\"Change storage and the change is saved, change a memory copy and it is thrown away, and calldata can only be read.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-05",
+    "lesson": "content/track-1/module-1/arrays-and-mappings.mdx",
+    "file": "public/images/track-1/checklist-and-lockers.png",
+    "replaces": "/images/track-1/arrays_vs_mappings_1780577155868.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/checklist-and-lockers.png\" alt=\"On the left, a person checks a long list one row after another. On the right, a person walks straight to one open locker in a wall of lockers.\" caption=\"Finding a name in an array takes longer as the list grows, but a mapping takes you straight to the right locker every time.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-06",
+    "lesson": "content/track-1/module-1/structs-and-data-modeling.mdx",
+    "file": "public/images/track-1/shoes-and-coat-packing.png",
+    "replaces": "/images/track-1/structs_data_modeling_1780577172488.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/shoes-and-coat-packing.png\" alt=\"The same two pairs of shoes and one coat are packed twice. With the coat in between they need three suitcases. With the shoes side by side they need two.\" caption=\"Solidity packs fields in the order you write them, so putting the small ones next to each other saves a whole slot.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-07",
+    "lesson": "content/track-1/module-1/events-explained.mdx",
+    "file": "public/images/track-1/vault-and-megaphone.png",
+    "replaces": "/images/track-1/events_vs_storage_1780577203417.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/vault-and-megaphone.png\" alt=\"A contract can put things into a vault and read them again. It also has a megaphone that points at a laptop outside, with no way for the sound to come back.\" caption=\"A contract can read its storage again but never its own events, so use an event for anything only your website needs.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-08",
+    "lesson": "content/track-1/module-2/what-onlyowner-actually-does.mdx",
+    "file": "public/images/track-1/keycard-scanner-compares.png",
+    "replaces": "/images/track-1/onlyowner_msg_sender_1780577240583.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/keycard-scanner-compares.png\" alt=\"A card scanner compares the card of the person calling with the registered owner card. When the shapes match, the door opens. When they differ, the call reverts.\" caption=\"onlyOwner compares the address calling right now with the saved owner, and the function runs only if they are the same.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-09",
+    "lesson": "content/track-1/module-2/modifiers-explained.mdx",
+    "file": "public/images/track-1/modifier-turnstile.png",
+    "replaces": "/images/track-1/modifiers_execution_flow_1780577213690.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/modifier-turnstile.png\" alt=\"A person taps a card, a turnstile turns, and they enter a room to work. A second person fails the check and is sent back before reaching the turnstile.\" caption=\"The check in a modifier runs first, the _; line is the gate turning, and only then does the function itself run.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-10",
+    "lesson": "content/track-1/module-2/role-based-access-control.mdx",
+    "file": "public/images/track-1/badges-for-one-door.png",
+    "replaces": "/images/track-1/role_based_access_control_1780577254881.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/badges-for-one-door.png\" alt=\"An admin hands out two different badges. The minter badge opens only the mint door, and the pauser badge opens only the pause door.\" caption=\"Each role opens one door only, so one leaked key is a bad day and not a disaster.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-11",
+    "lesson": "content/track-1/module-2/why-people-trust-smart-contracts.mdx",
+    "file": "public/images/track-1/glass-machine-three-checks.png",
+    "replaces": "/images/track-1/smart_contract_trust_model_1780577284431.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/glass-machine-three-checks.png\" alt=\"The same glass machine in three scenes. Its door is welded shut, a person inspects the gears with a magnifying glass, and four identical machines expose the one that gives a different answer.\" caption=\"You can check a contract instead of trusting a promise: its code stays the same, anyone can read it, and many nodes check the result.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-12",
+    "lesson": "content/track-1/module-3/what-deployment-actually-means.mdx",
+    "file": "public/images/track-1/letter-with-no-address.png",
+    "replaces": "/images/track-1/contract_deployment_address_1780577375672.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/letter-with-no-address.png\" alt=\"An envelope with no recipient carries compiled code. A worker runs the setup step once. The result is placed as a new book on a shelf with its own address.\" caption=\"Deploying is a transaction with no recipient: the constructor runs once, and the finished code is saved at a brand new address.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-13",
+    "lesson": "content/track-1/module-3/abi-as-translator.mdx",
+    "file": "public/images/track-1/abi-phrasebook.png",
+    "replaces": "/images/track-1/abi_encoding_flow_1780577300038.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/abi-phrasebook.png\" alt=\"An app says transfer. A phrasebook called the ABI turns the word into a strip with three parts: which button, to whom and how much. A contract presses the matching button.\" caption=\"The contract understands only bytes, so the ABI translates your function call into which button to press and the values to use.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-14",
+    "lesson": "content/track-1/module-3/how-evm-executes-code.mdx",
+    "file": "public/images/track-1/cook-plates-basement.png",
+    "replaces": "/images/track-1/evm_stack_machine_1780577344086.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/cook-plates-basement.png\" alt=\"A cook works with a pile of plates and a worktop in a small kitchen. Storage boxes are down a long staircase in the basement, and that trip costs a tall stack of coins.\" caption=\"Work on the stack is nearly free, but every trip down to storage is expensive.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-15",
+    "lesson": "content/track-1/module-3/contract-lifecycle.mdx",
+    "file": "public/images/track-1/rocket-launch-stages.png",
+    "replaces": "/images/track-1/contract_lifecycle_1780577331131.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/rocket-launch-stages.png\" alt=\"A rocket is drawn, tested on the ground, launched, flies in space and is later retired. A thick line before the launch marks the point of no return.\" caption=\"Everything can be fixed on the ground, but after you deploy, the code of this copy can no longer be changed.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-16",
+    "lesson": "content/track-1/module-4/building-first-voting-system.mdx",
+    "file": "public/images/track-1/three-voting-rules.png",
+    "replaces": "/images/track-1/voting_system_architecture_1780577426517.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/three-voting-rules.png\" alt=\"Three rules of a vote. Only the organiser can add names to the list, voters can pick only from that list, and a voter who comes back a second time is stopped.\" caption=\"Write down the three rules first, because they are what you check the code against.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-17",
+    "lesson": "content/track-1/module-4/how-i-broke-my-first-voting-system.mdx",
+    "file": "public/images/track-1/too-big-for-one-transaction.png",
+    "replaces": "/images/track-1/gas_disaster_antipatterns_1780577437441.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/too-big-for-one-transaction.png\" alt=\"The same opening in a wall is shown twice. A trolley with one small box goes through. A trolley with a huge pile of boxes is stuck in front of it.\" caption=\"One transaction may use only so much gas, so a small job fits and one that does or stores too much never does, however much you are willing to pay.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-18",
+    "lesson": "content/track-1/module-4/optimizing-smart-contract-storage.mdx",
+    "file": "public/images/track-1/keep-only-what-rules-need.png",
+    "replaces": "/images/track-1/storage_slot_packing.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/keep-only-what-rules-need.png\" alt=\"Before, a shelf has four full rows: a long name, the votes and the total. After, one full row holds the votes and a small yes or no box, and the rest is empty.\" caption=\"Keep only what a rule needs: the votes and a yes or no flag share one slot, while the long name and the total leave storage.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-19",
+    "lesson": "content/track-1/module-4/blockchain-is-not-your-database.mdx",
+    "file": "public/images/track-1/file-outside-fingerprint-inside.png",
+    "replaces": "/images/track-1/blockchain_not_database_1780577385959.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/file-outside-fingerprint-inside.png\" alt=\"A large file goes to a roomy warehouse off-chain. Only its tiny fingerprint goes into a small safe on-chain.\" caption=\"Keep the large file somewhere else and put only its short fingerprint on the blockchain, so anyone can check that the file has not changed.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-20",
+    "lesson": "content/track-1/module-4/how-i-designed-apis-for-web3.mdx",
+    "file": "public/images/track-1/who-holds-which-key.png",
+    "replaces": "/images/track-1/web3_api_ownership_model.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/who-holds-which-key.png\" alt=\"Two routes lead from a web page. Files go through a backend that holds a secret key and then to file storage. Votes go from your own wallet straight to the blockchain.\" caption=\"The backend guards the secret key for file uploads, while your own wallet signs a vote and sends it straight to the blockchain.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-21",
+    "lesson": "content/track-1/module-5/reentrancy-explained.mdx",
+    "file": "public/images/track-1/atm-writes-too-late.png",
+    "replaces": "/images/track-1/reentrancy_attack.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/atm-writes-too-late.png\" alt=\"A cash machine shows a balance of 100. It pays out, the hand presses again, and it pays again in a loop. The notebook where the balance should be updated is not reached.\" caption=\"The machine pays before it updates the balance, so pressing the button again in between pays out again and again.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-22",
+    "lesson": "content/track-1/module-5/replay-attacks-explained.mdx",
+    "file": "public/images/track-1/photocopied-cheque.png",
+    "replaces": "/images/track-1/replay_attack_nonce.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/photocopied-cheque.png\" alt=\"One signed cheque is photocopied three times. A bank clerk pays every copy, because there is no list of cheques that were already used.\" caption=\"A signature can be copied and stays valid, so a contract that does not remember which vouchers were used will pay for every copy.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-23",
+    "lesson": "content/track-1/module-5/common-beginner-security-mistakes.mdx",
+    "file": "public/images/track-1/who-is-really-at-the-door.png",
+    "replaces": "/images/track-1/beginner_security_mistakes.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/who-is-really-at-the-door.png\" alt=\"Tejas taps a button on a trap contract, and the trap calls the vault. The tx.origin line reaches past the trap to Tejas. The msg.sender line stops at the trap. Coins flow from the vault to an attacker.\" caption=\"tx.origin looks past the trap and sees the owner, while msg.sender sees who is really standing at the door.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T1-24",
+    "lesson": "content/track-1/module-5/production-reality-smart-contracts.mdx",
+    "file": "public/images/track-1/who-holds-the-switch.png",
+    "replaces": "/images/track-1/production_smart_contracts.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-1/who-holds-the-switch.png\" alt=\"On the left, one person holds the only key to a control lever and a thief reaches for it. On the right, the same lever needs three of five keys, and there is a clock and an alarm bell beside it.\" caption=\"One stolen key should not be enough: real projects ask for several keys, make changes wait in public, and have someone watching.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-01",
+    "lesson": "content/track-2/module-1/my-first-thought-i-only-need-blockchain.mdx",
+    "file": "public/images/track-2/wallet-doing-three-jobs.png",
+    "replaces": "/images/track-2/react_direct_rpc_architecture_1780630917093.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/wallet-doing-three-jobs.png\" alt=\"A web page, a wallet, a node and a contract in one line. The wallet holds a key, an envelope and a name badge at the same time.\" caption=\"The path of every vote in the first version. MetaMask was quietly doing three jobs: keeping the key, carrying the messages and saying who you are.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-02",
+    "lesson": "content/track-2/module-1/connecting-metamask-to-react.mdx",
+    "file": "public/images/track-2/two-checks-before-voting.png",
+    "replaces": "/images/track-2/metamask_connection_lifecycle_1780630932201.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/two-checks-before-voting.png\" alt=\"A person walks through two gates, Connected and Right network, before reaching the Vote button. Each gate has a side path to a button that fixes the problem and leads back.\" caption=\"Connected and on the right network are two separate facts. Check both, in this order, before showing a button that sends a transaction.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-03",
+    "lesson": "content/track-2/module-1/reading-and-writing-contracts.mdx",
+    "file": "public/images/track-2/sent-is-not-done.png",
+    "replaces": "/images/track-2/contract_read_vs_write_flow_1780630945028.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/sent-is-not-done.png\" alt=\"Top: reading is one look at a ballot box. Bottom: writing goes through three stations, Approve, Sent and In a block. The ballot is in the box only at the last station.\" caption=\"A read is one step. After a write is sent, nothing has changed yet. Refresh the count only when the vote is in a block.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-04",
+    "lesson": "content/track-2/module-2/why-fetching-from-blockchain-hurt.mdx",
+    "file": "public/images/track-2/one-refused-read-blank-page.png",
+    "replaces": "/images/track-2/rpc_read_scaling_disaster_1780630963009.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/one-refused-read-blank-page.png\" alt=\"A laptop sends a huge queue of questions to one node. The node answers almost all of them and refuses one, and every answer is thrown in the bin. The phone shows a blank page.\" caption=\"One question for the list, one more for every voter. With Promise.all, a single refused question throws away all the good answers.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-05",
+    "lesson": "content/track-2/module-2/eth-getlogs-limits.mdx",
+    "file": "public/images/track-2/short-search-or-whole-chain.png",
+    "replaces": "/images/track-2/eth_getlogs_block_range_limits_1780630973844.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/short-search-or-whole-chain.png\" alt=\"A long shelf of blocks in an archive. A visitor who asks for a few blocks gets them. A visitor who asks for every block is refused.\" caption=\"A public node will search a short range of blocks for you, but not the whole chain in one question. The limit is different for every provider.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-06",
+    "lesson": "content/track-2/module-2/event-driven-data-loading.mdx",
+    "file": "public/images/track-2/catch-up-then-listen.png",
+    "replaces": "/images/track-2/event_driven_data_loading_1780630982827.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/catch-up-then-listen.png\" alt=\"Old events are copied from a shelf into a notebook once. New events arrive from a radio and are added to the same notebook.\" caption=\"Read the past once, then wait to be told. Both steps write to the same list, so nothing has to be read again and again.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-08",
+    "lesson": "content/track-2/module-3/the-day-i-realized-frontend-is-not-enough.mdx",
+    "file": "public/images/track-2/key-in-browser-or-on-server.png",
+    "replaces": "/images/track-2/frontend_vs_backend_api_key_security_1780631012142.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/key-in-browser-or-on-server.png\" alt=\"Left: a page with a key taped to it is copied to three visitors, so all of them have the key. Right: visitors ask at a reception desk, and the only key hangs behind the desk.\" caption=\"Everything your page uses is sent to every visitor. A secret stays secret only on a computer you control.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-09",
+    "lesson": "content/track-2/module-3/building-the-express-proxy-layer.mdx",
+    "file": "public/images/track-2/upload-desk-three-checks.png",
+    "replaces": "/images/track-2/express_ipfs_proxy_flow_1780631022860.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/upload-desk-three-checks.png\" alt=\"A photo goes from a laptop through three checks on a server, who are you, too often, and small image, and only then is sent on to file storage with the server's key.\" caption=\"The cheap checks come first. The key is used in one place only: between your server and the storage.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-10",
+    "lesson": "content/track-2/module-4/why-we-added-redis.mdx",
+    "file": "public/images/track-2/long-trip-or-sticky-note.png",
+    "replaces": "/images/track-2/ipfs_vs_redis_caching_latency_1780631039332.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/long-trip-or-sticky-note.png\" alt=\"For the first visitor, a messenger goes from library to library to find a book. Later visitors get the answer from a sticky note on the desk.\" caption=\"Same answer, shorter trip. The first visitor still waits for the search. After that, Redis keeps a copy close by.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-11",
+    "lesson": "content/track-2/module-4/how-to-set-up-redis-with-nextjs.mdx",
+    "file": "public/images/track-2/shortcut-closed-long-road.png",
+    "replaces": "/images/track-2/nextjs_redis_caching_flow_1780631049409.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/shortcut-closed-long-road.png\" alt=\"A map with two roads to the same finish. The short road past Redis is closed by a barrier, and the car still arrives on the long road past IPFS.\" caption=\"Redis is only a shortcut. If it is closed, take the long road. A broken cache should make your app slower, never broken.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-12",
+    "lesson": "content/track-2/module-4/cache-invalidation-in-web3.mdx",
+    "file": "public/images/track-2/two-kinds-of-sticky-note.png",
+    "replaces": "/images/track-2/web3_cache_invalidation_matrix_1780631060211.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/two-kinds-of-sticky-note.png\" alt=\"Left: a note about a photo stays pinned to the wall. Right: when a new vote arrives, the note with the old vote count is pulled off and thrown away.\" caption=\"Before you cache something, ask when it stops being true. A file on IPFS never changes. A vote count can change with every block.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-13",
+    "lesson": "content/track-2/module-5/why-blockchain-needs-indexers.mdx",
+    "file": "public/images/track-2/wall-of-lockers-and-notebook.png",
+    "replaces": "/images/track-2/blockchain_sort_filter_bottleneck_1780631079037.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/wall-of-lockers-and-notebook.png\" alt=\"A wall of closed lockers stands for a contract, and one person does not know which to open. Beside it, a person with a notebook keeps a sorted list and gives a visitor the answer.\" caption=\"A contract can open one locker quickly, but it keeps no list. An indexer writes down every change, so you can simply ask for the top 10.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-14",
+    "lesson": "content/track-2/module-5/how-the-graph-works.mdx",
+    "file": "public/images/track-2/event-becomes-a-row.png",
+    "replaces": "/images/track-2/the_graph_indexing_architecture_1780631090166.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/event-becomes-a-row.png\" alt=\"An event comes out of a block, a clerk with an instruction sheet handles it, one row in a table grows, and a phone asks the table for the sorted list.\" caption=\"An event arrives, your handler changes one row, and your app asks the database. You write only the part in the middle.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T2-15",
+    "lesson": "content/track-2/module-5/writing-your-first-subgraph.mdx",
+    "file": "public/images/track-2/start-at-your-block.png",
+    "replaces": "/images/track-2/subgraph_development_pipeline_1780631102124.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-2/start-at-your-block.png\" alt=\"A long road of blocks. One walker starts at block 0 and has to cross a long empty stretch. Another starts at the block where the contract was deployed, where the events begin.\" caption=\"Set startBlock to the block of your deployment. Your contract has no events before it, so reading earlier blocks only costs you time.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-01",
+    "lesson": "content/track-3/module-1/actor-modeling.mdx",
+    "file": "public/images/track-3/stolen-key-damage-by-role.png",
+    "replaces": "/images/track-3/actor_modeling.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/stolen-key-damage-by-role.png\" alt=\"Five roles in a row. The manufacturer, distributor, pharmacy and regulator each have a key with a circle for the damage if it is stolen. The regulator's circle is the largest. The patient has no key.\" caption=\"The wider the circle, the more harm a stolen key can do. The patient only checks a batch, so there is no key to steal.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-02",
+    "lesson": "content/track-3/module-1/blockchain-is-not-your-database.mdx",
+    "file": "public/images/track-3/check-it-or-believe-it.png",
+    "replaces": "/images/track-3/hybrid_storage.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/check-it-or-believe-it.png\" alt=\"Left of a dashed line, a person compares a document's fingerprint with the one in a public ledger and they match. Right of the line, a person looks at a folder in a filing cabinet and has nothing to compare it with.\" caption=\"The line in the middle is the trust boundary. Anything your product makes a promise about belongs on the side people can check.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-03",
+    "lesson": "content/track-3/module-1/onchain-boundaries.mdx",
+    "file": "public/images/track-3/small-proof-on-chain.png",
+    "replaces": "/images/track-3/onchain_boundaries.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/small-proof-on-chain.png\" alt=\"A person sorts cards. The hash, the owner and the time go to a small stone tablet on the chain. The filename and other details go to a large database cabinet.\" caption=\"Put on the chain only what people who don't trust each other must agree on. Everything else is better off in a database.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-04",
+    "lesson": "content/track-3/module-2/how-data-moves-through-systems.mdx",
+    "file": "public/images/track-3/permanent-step-comes-late.png",
+    "replaces": "/images/track-3/data_flow_pipeline.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/permanent-step-comes-late.png\" alt=\"A photo moves through six stations: browser, server, wallet, blockchain, indexer and feed. The first three steps can be repeated. The blockchain step is locked and permanent.\" caption=\"One photo, several hops. The steps you can repeat come first, and the step you can't undo comes only when they have worked.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-05",
+    "lesson": "content/track-3/module-2/event-driven-architecture.mdx",
+    "file": "public/images/track-3/announce-once-many-listeners.png",
+    "replaces": "/images/track-3/event_driven_pipeline.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/announce-once-many-listeners.png\" alt=\"A contract announces likes with a megaphone, and each one stays on a notice board. Two listeners read the board on their own: one counts likes, the other sends alerts and continues from a bookmark.\" caption=\"The contract announces once and waits for nobody. If a listener was asleep, the events are still there, and it continues where it stopped.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-06",
+    "lesson": "content/track-3/module-2/how-uniswap-actually-works.mdx",
+    "file": "public/images/track-3/arbitrage-fixes-the-price.png",
+    "replaces": "/images/track-3/uniswap_amm.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/arbitrage-fixes-the-price.png\" alt=\"A pool sells ETH for 1,653 USDC and the outside market pays 1,980 USDC. A trader buys ETH from the pool and sells it at the market.\" caption=\"After Radhika's swap, ETH is cheap in the pool. Traders buy there and sell elsewhere, and every purchase pushes the pool's price back up.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-07",
+    "lesson": "content/track-3/module-3/why-direct-rpc-dies.mdx",
+    "file": "public/images/track-3/downloading-everything-to-show-ten.png",
+    "replaces": "/images/track-3/rpc_vs_indexer.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/downloading-everything-to-show-ten.png\" alt=\"Top: a huge truck brings every post ever made to a small phone. Bottom: a bicycle courier brings one page of posts to the same phone. Both phones show the same screen.\" caption=\"Reading everything from a contract costs more with each new post, although the screen still shows only a few. Asking an index for one page stays small.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-08",
+    "lesson": "content/track-3/module-3/why-redis-exists.mdx",
+    "file": "public/images/track-3/miss-storm.png",
+    "replaces": "/images/track-3/redis_cache.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/miss-storm.png\" alt=\"Left: a crowd rushes to one window at once, and the window cracks. Right: one person goes to the window while the others wait for the shared answer.\" caption=\"When a popular copy expires, everyone asks the source at the same moment. Let one request fetch it while the others wait.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-09",
+    "lesson": "content/track-3/module-3/why-the-graph-exists.mdx",
+    "file": "public/images/track-3/indexer-is-always-behind.png",
+    "replaces": "/images/track-3/the_graph_indexing.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/indexer-is-always-behind.png\" alt=\"A chain of blocks with an indexer a few blocks behind the newest one. The blocks in between have not been read yet. A phone below shows a feed that looks completely normal.\" caption=\"An indexer is always a little behind, and old answers look exactly like new ones. Ask it which block it has reached.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-10",
+    "lesson": "content/track-3/module-4/why-backends-exist-in-web3.mdx",
+    "file": "public/images/track-3/receptionist-cannot-open-vault.png",
+    "replaces": "/images/track-3/backend_web3_orchestration.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/receptionist-cannot-open-vault.png\" alt=\"A bank hall. The receptionist helps visitors and has no key. The vault has its own lock, and a visitor's own key goes directly to it.\" caption=\"Your server is the receptionist. It may help, and it may refuse to help, but it must never be able to open the vault.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-11",
+    "lesson": "content/track-3/module-4/rate-limiting-and-abuse.mdx",
+    "file": "public/images/track-3/many-requests-one-moment.png",
+    "replaces": "/images/track-3/gateway_rate_limiting.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/many-requests-one-moment.png\" alt=\"Left: the clerk pays first and writes later, so five copies of one person are all paid at the same moment. Right: the clerk writes first, and only one is paid.\" caption=\"If you pay first and save afterwards, requests that arrive together can all get through. Count first, in one step, and then pay.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-12",
+    "lesson": "content/track-3/module-5/chainelect-autopsy.mdx",
+    "file": "public/images/track-3/only-small-facts-fit.png",
+    "replaces": "/images/track-3/chainelect_autopsy.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/only-small-facts-fit.png\" alt=\"Two boxes of the same size. Left: photos, long text and stacks of names don't fit and spill out. Right: three small cards fit easily, and the rest is in a separate filing cabinet.\" caption=\"There is a limit to what one transaction can do, and every piece of data uses some of it. Give the contract only the few facts it needs, and keep the rest somewhere else.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-13",
+    "lesson": "content/track-3/module-5/socio3-autopsy.mdx",
+    "file": "public/images/track-3/one-long-line-or-too-many-parts.png",
+    "replaces": "/images/track-3/socio3_autopsy.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/one-long-line-or-too-many-parts.png\" alt=\"Left, V1: far too many posts are squeezed onto one line between a phone and the blockchain. Right, V2: seven boxes are joined by crossing arrows, and four of them hold a copy of the same post.\" caption=\"V1 pushed the whole feed through one line. V2 was faster, but the same post lived in several places. Give each piece of data one owner, and each part one clear reason to exist.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T3-14",
+    "lesson": "content/track-3/module-5/chaincure-autopsy.mdx",
+    "file": "public/images/track-3/quick-pause-slow-destroy.png",
+    "replaces": "/images/track-3/chaincure_autopsy.png",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-3/quick-pause-slow-destroy.png\" alt=\"Top: one person with one key can pause a medicine batch for 24 hours. Bottom: two of three people must use their keys to condemn the batch for good.\" caption=\"Quick to pause, slow to destroy. One stolen key can cause a short delay, but it can't condemn real medicine.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-01",
+    "lesson": "content/track-4/module-1/why-metamask-confusion.mdx",
+    "file": "public/images/track-4/works-on-your-laptop-only.png",
+    "replaces": null,
+    "insertAfter": "The bug only appears on somebody else's machine, usually while you are standing next to them.",
+    "tag": "<LessonImage src=\"/images/track-4/works-on-your-laptop-only.png\" alt=\"On a laptop with a wallet extension, the Connect button works. On a phone without the extension, the same button does nothing when someone taps it.\" caption=\"Your app asks the browser for a wallet. You have the extension, so you never see what happens to people who don't.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-02",
+    "lesson": "content/track-4/module-1/why-seed-phrases-fail.mdx",
+    "file": "public/images/track-4/vault-door-empty-box.png",
+    "replaces": null,
+    "insertAfter": "You are asking for bank-vault behaviour around an empty box.",
+    "tag": "<LessonImage src=\"/images/track-4/vault-door-empty-box.png\" alt=\"A new visitor stands in front of a giant vault door with a sheet for 12 words on it. Behind the door there is only a tiny, empty box.\" caption=\"The security is fine. The timing is wrong: we ask for the biggest commitment before there is anything to protect.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-03",
+    "lesson": "content/track-4/module-1/why-web3-mobile-onboarding-sucks.mdx",
+    "file": "public/images/track-4/approval-has-nowhere-to-land.png",
+    "replaces": null,
+    "insertAfter": "The user approved, came back, and sees a page that is still waiting.",
+    "tag": "<LessonImage src=\"/images/track-4/approval-has-nowhere-to-land.png\" alt=\"A page on a phone asks a wallet app to approve. The user approves, but the page was paused in the background, the connection broke, and the approval never reaches it.\" caption=\"The phone may pause your page while the user is in the wallet app. If the connection dies, the approval has nowhere to land.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-04",
+    "lesson": "content/track-4/module-1/why-network-switching-pain.mdx",
+    "file": "public/images/track-4/same-address-empty-lot.png",
+    "replaces": null,
+    "insertAfter": "The user pays gas, the wallet says *Confirmed*, and the post, vote or payment doesn't exist.",
+    "tag": "<LessonImage src=\"/images/track-4/same-address-empty-lot.png\" alt=\"The same address, 0xAbc, on two networks. On Arbitrum it is a shop, which is the contract. On Optimism it is an empty lot, where a person posts a letter and still gets a receipt that says Confirmed.\" caption=\"The same address on another network is a different place. If no contract is there, the transaction succeeds, costs gas and does nothing.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-05",
+    "lesson": "content/track-4/module-2/why-privy-exists.mdx",
+    "file": "public/images/track-4/heavy-safe-or-room-safe.png",
+    "replaces": null,
+    "insertAfter": "The second one is an **embedded wallet**: a real wallet that is built into the app, and created for the user when they sign in.",
+    "tag": "<LessonImage src=\"/images/track-4/heavy-safe-or-room-safe.png\" alt=\"Left: a traveller drags a heavy safe through an airport, labelled MetaMask. Right: the same traveller uses a small safe that is already in the hotel room, labelled Embedded wallet.\" caption=\"Both are real safes. The second one is simply there when you arrive, so the user never has to buy it, carry it or learn how safes work.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-06",
+    "lesson": "content/track-4/module-1/what-privy-does.mdx",
+    "file": "public/images/track-4/two-shares-one-sealed-room.png",
+    "replaces": null,
+    "insertAfter": "The full key exists in one place, for a moment, inside the sealed room. Then it's gone. Your app never receives the key or a share. It gets a signature.",
+    "tag": "<LessonImage src=\"/images/track-4/two-shares-one-sealed-room.png\" alt=\"Two shares that look like random dots enter a sealed computer. Inside, the full key exists for a moment. Only a signature comes out and goes to the app.\" caption=\"One share alone tells a thief nothing. The two meet inside the sealed computer, sign, and the full key is forgotten. Your app never sees it.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-07",
+    "lesson": "content/track-4/module-2/eoa-creation-flow.mdx",
+    "file": "public/images/track-4/address-is-calculated.png",
+    "replaces": null,
+    "insertAfter": "Turn off your Wi-Fi and run it. It still works. That's the whole point: there is nobody to ask.",
+    "tag": "<LessonImage src=\"/images/track-4/address-is-calculated.png\" alt=\"A random number becomes a private key, then a public key, then an address, all without a network. The blockchain stands apart and knows nothing about the new address.\" caption=\"An address is calculated, not registered. Nothing is sent to the blockchain, so it costs no gas, and the chain knows nothing about it yet.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-08",
+    "lesson": "content/track-4/module-2/social-login-integration.mdx",
+    "file": "public/images/track-4/name-tag-or-signed-pass.png",
+    "replaces": null,
+    "insertAfter": "The login button proved who Tejas is **to the browser**. Your server saw none of that.",
+    "tag": "<LessonImage src=\"/images/track-4/name-tag-or-signed-pass.png\" alt=\"Two visitors at a security desk. One only wears a handwritten name tag and is refused. The other shows a pass with a seal, which the guard checks and accepts.\" caption=\"Anyone can write a name in a request. Your server should believe only the token that Privy signed, and take the user ID from it.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-09",
+    "lesson": "content/track-4/module-3/why-eoas-are-limiting.mdx",
+    "file": "public/images/track-4/three-limits-of-one-key.png",
+    "replaces": null,
+    "insertAfter": "That's the whole rulebook, and it's built into Ethereum itself. You can't add a line to it. Let's see what that costs you.",
+    "tag": "<LessonImage src=\"/images/track-4/three-limits-of-one-key.png\" alt=\"Three limits. A car with an empty tank that a friend can't fill, two envelopes that must go through a turnstile one at a time, and a house that is fused to its key.\" caption=\"Three limits of an ordinary account: the sender pays the gas, each transaction carries one call, and the key can never be replaced.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-10",
+    "lesson": "content/track-4/module-3/smart-accounts-explained.mdx",
+    "file": "public/images/track-4/new-card-same-room.png",
+    "replaces": "/images/chapters/smart-account-aa.jpg",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-4/new-card-same-room.png\" alt=\"A hotel desk refuses an old key card and accepts a new one. The new card opens the same room, with the same suitcase and coins inside.\" caption=\"In a smart account, the key is only a card and the account is the room. Code decides which card works, so you can change the key and keep everything else.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-11",
+    "lesson": "content/track-4/module-3/erc-4337-explained.mdx",
+    "file": "public/images/track-4/four-roles-one-delivery.png",
+    "replaces": "/images/chapters/smart-account-aa.jpg",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-4/four-roles-one-delivery.png\" alt=\"A person signs a form. A courier, the bundler, takes it to a front desk, the EntryPoint. A sponsor, the paymaster, pays at the desk. The smart account does the delivery, and the courier is paid back.\" caption=\"The user only signs a form. The bundler carries it, EntryPoint checks it, the paymaster pays, and the smart account does the work.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-12",
+    "lesson": "content/track-4/module-4/useroperations-anatomy.mdx",
+    "file": "public/images/track-4/order-form-four-questions.png",
+    "replaces": null,
+    "insertAfter": "The numbers are only examples. Four questions and one signature. Let's take them one at a time.",
+    "tag": "<LessonImage src=\"/images/track-4/order-form-four-questions.png\" alt=\"An order form with four sections: who and what, new account, how much gas, and who pays. A signature at the bottom covers all four.\" caption=\"A UserOperation answers four questions, and the signature covers every answer. That is why you sign last.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-13",
+    "lesson": "content/track-4/module-4/how-bundlers-work.mdx",
+    "file": "public/images/track-4/trip-arrived-parcel-refused.png",
+    "replaces": null,
+    "insertAfter": "The trip was made, and the package was refused at the door. If you only check the transaction, you'll tell Tejas \"Posted!\" about a post that doesn't exist.",
+    "tag": "<LessonImage src=\"/images/track-4/trip-arrived-parcel-refused.png\" alt=\"One delivery van arrives with three parcels. Two parcels are accepted and the third is left outside a closed door.\" caption=\"The bundler's transaction can succeed while your user's action inside it fails. Check the result of the UserOperation, not only the trip.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-14",
+    "lesson": "content/track-4/module-4/what-pimlico-does.mdx",
+    "file": "public/images/track-4/your-key-their-fuel.png",
+    "replaces": null,
+    "insertAfter": "Pimlico's own documentation warns that anyone holding the key can spend your budget.",
+    "tag": "<LessonImage src=\"/images/track-4/your-key-their-fuel.png\" alt=\"A fuel card with a key on it is taped inside a shop window. A stranger copies it and fills a truck with it, and the long bill arrives at the shop owner's desk.\" caption=\"A key inside your website can be copied by every visitor. Whoever has it can spend your gas money, so keep it on your server.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-15",
+    "lesson": "content/track-4/module-4/gas-sponsorship-mechanics.mdx",
+    "file": "public/images/track-4/vague-voucher-exact-voucher.png",
+    "replaces": "/images/chapters/smart-account-aa.jpg",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-4/vague-voucher-exact-voucher.png\" alt=\"Left: a voucher that names only a person and a day can be used for anything. Right: a voucher that also names one action and can be used once pays only for that action.\" caption=\"The sponsor pays for whatever the voucher says. If it doesn't name the exact action, someone can use it for something else.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-16",
+    "lesson": "content/track-4/module-5/progressive-onboarding.mdx",
+    "file": "public/images/track-4/wall-first-or-sign-in-last.png",
+    "replaces": null,
+    "insertAfter": "That order is the whole lesson: **show first, ask when it matters.** Its name is **progressive onboarding**.",
+    "tag": "<LessonImage src=\"/images/track-4/wall-first-or-sign-in-last.png\" alt=\"Top: a visitor meets a wall at the start and walks away. Bottom: the visitor browses, writes a draft, signs in at a small gate near the end, and the post is published.\" caption=\"On top, signing in is the price of looking. Below, it is the last small step of something the visitor already wants to finish.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-17",
+    "lesson": "content/track-4/module-5/invisible-wallets.mdx",
+    "file": "public/images/track-4/like-in-front-of-curtain.png",
+    "replaces": "/images/chapters/smart-account-aa.jpg",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-4/like-in-front-of-curtain.png\" alt=\"In front of a curtain, a person sees only a phone with a Like button. Behind the curtain are a key, a safe and a fuel pump. A small door in the curtain is open.\" caption=\"All of this still runs on every tap, but the user only needs to see the button. Keep a door open for the people who want to look behind it.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-18",
+    "lesson": "content/track-4/module-5/session-keys-ux.mdx",
+    "file": "public/images/track-4/main-key-and-session-key.png",
+    "replaces": null,
+    "insertAfter": "This only works with a smart account. An ordinary account has one rule, \"this key or nothing\", so there's no place to write a second one.",
+    "tag": "<LessonImage src=\"/images/track-4/main-key-and-session-key.png\" alt=\"A large main key opens all four doors of a cabinet. A small session key with a clock opens only the door with a heart, and is refused at the door with the coins.\" caption=\"A session key is like the valet key of a car. It does one small job for a short time, so a thief can do very little with it.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T4-19",
+    "lesson": "content/track-4/module-5/consumer-web3-realities.mdx",
+    "file": "public/images/track-4/one-person-many-cups.png",
+    "replaces": null,
+    "insertAfter": "When a thousand fake users each stay under their own limit, only the global limit notices.",
+    "tag": "<LessonImage src=\"/images/track-4/one-person-many-cups.png\" alt=\"One person controls a queue of puppets. Each puppet takes only a small cup from a tank, and the tank is almost empty. A valve marked Total limit can close the tank.\" caption=\"Every fake user stays under the limit for one person, and the tank still runs dry. Only a limit on the total can stop it.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-01",
+    "lesson": "content/track-5/module-1/what-zk-means.mdx",
+    "file": "public/images/track-5/zk-cave-two-paths.png",
+    "replaces": "/images/chapters/zk-privacy-shield.jpg",
+    "insertAfter": null,
+    "tag": "<LessonImage src=\"/images/track-5/zk-cave-two-paths.png\" alt=\"Top view of a ring-shaped cave. Esha stands in the upper path, opens the locked door at the back and walks out of the lower path, while Manas waits outside the entrance and calls for path B.\" caption=\"The cave from the story below: only someone who can open the door comes out of the right path every time, and Manas never hears the passphrase.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-02",
+    "lesson": "content/track-5/module-1/identity-privacy-problem.mdx",
+    "file": "public/images/track-5/guessable-hash-vs-salt.png",
+    "replaces": null,
+    "insertAfter": "Put it on-chain next to the hash and the attacker is back to a million guesses.",
+    "tag": "<LessonImage src=\"/images/track-5/guessable-hash-vs-salt.png\" alt=\"Top row: an attacker hashes a stack of every possible guess and one fingerprint matches the published one. Bottom row: a secret random salt was mixed into the published one, so none of the guesses match.\" caption=\"Nobody reverses the hash: they try every likely answer, and a secret salt is what makes that hopeless.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-03",
+    "lesson": "content/track-5/module-1/your-first-zk-proof.mdx",
+    "file": "public/images/track-5/first-proof-what-leaves.png",
+    "replaces": null,
+    "insertAfter": "You can't move a proof from one claim to another.",
+    "tag": "<LessonImage src=\"/images/track-5/first-proof-what-leaves.png\" alt=\"A laptop keeps the sheet with 3 times 11 locked inside. Only a sealed proof and the number 33 travel to Manas, who checks them and sees OK.\" caption=\"The two secret numbers stay on your computer; Manas gets only the proof and the public answer, 33.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-04",
+    "lesson": "content/track-5/module-2/circom-language-basics.mdx",
+    "file": "public/images/track-5/circuit-board-two-multiplications.png",
+    "replaces": null,
+    "insertAfter": "Forget that, and you can publish a secret by accident.",
+    "tag": "<LessonImage src=\"/images/track-5/circuit-board-two-multiplications.png\" alt=\"A circuit board with three input wires. Wires a and b go into one multiply chip, its result ab goes with c into a second multiply chip, and the result is out. Padlocks mark a and b as private, eyes mark c and out as public.\" caption=\"One multiplication per chip, so three numbers need a wire in the middle; a and b stay private, while c and out are public.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-05",
+    "lesson": "content/track-5/module-1/under-constrained-circuits.mdx",
+    "file": "public/images/track-5/field-clock-wrap-around.png",
+    "replaces": null,
+    "insertAfter": "`p - 1` doesn't fit in 16 bits, so no proof can be made.",
+    "tag": "<LessonImage src=\"/images/track-5/field-clock-wrap-around.png\" alt=\"A clock face of numbers. One step back from 0 lands on p minus 1, the largest number. A range check covers only a short band just after 0, so p minus 1 is outside it and refused.\" caption=\"On this clock, one step back from 0 is the largest number there is, and a range check is what keeps it out (not to scale).\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-06",
+    "lesson": "content/track-5/module-2/poseidon-vs-sha256.mdx",
+    "file": "public/images/track-5/why-sha256-is-heavy-in-a-circuit.png",
+    "replaces": null,
+    "insertAfter": "Hash functions like this are called **ZK-friendly**.",
+    "tag": "<LessonImage src=\"/images/track-5/why-sha256-is-heavy-in-a-circuit.png\" alt=\"Top: for SHA-256, one number is split into many single-bit wires, each with its own check. Bottom: for Poseidon, the number stays on one wire and passes through a few add and multiply steps.\" caption=\"A circuit can only add and multiply, so SHA-256 must be taken apart bit by bit while Poseidon already fits.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-07",
+    "lesson": "content/track-5/module-2/trusted-setup-explained.mdx",
+    "file": "public/images/track-5/ceremony-one-honest-person.png",
+    "replaces": null,
+    "insertAfter": "If only Esha deletes hers, the other two can be liars working together, and the setup is still safe.",
+    "tag": "<LessonImage src=\"/images/track-5/ceremony-one-honest-person.png\" alt=\"Three people in a relay each hold one secret piece. Radhika and Manas keep theirs, Esha shreds the third, and the key jigsaw on the right stays incomplete.\" caption=\"Forging proofs needs every piece, so one person who really destroys their piece keeps the whole setup safe.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-08",
+    "lesson": "content/track-5/module-2/witness-generation.mdx",
+    "file": "public/images/track-5/browser-proving-what-travels.png",
+    "replaces": null,
+    "insertAfter": "Both are public, so you can serve them like images.",
+    "tag": "<LessonImage src=\"/images/track-5/browser-proving-what-travels.png\" alt=\"The server sends two public files to Sakshi's browser. The proof is made inside the browser and goes to the contract. The sheet with the marks stays locked in the browser.\" caption=\"Public files travel in and a proof travels out, but the marks never leave the browser.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-09",
+    "lesson": "content/track-5/module-2/verifier-sol-export.mdx",
+    "file": "public/images/track-5/verifier-three-questions.png",
+    "replaces": null,
+    "insertAfter": "The proof is valid again.",
+    "tag": "<LessonImage src=\"/images/track-5/verifier-three-questions.png\" alt=\"Three gates in a row ask whether the hash was published, whether the minimum is ours and whether the proof is valid. An invented record is stopped at the first gate, a proof with minimum 0 at the second, and an honest proof passes all three.\" caption=\"Both of these cheats carry a perfectly valid proof, so only your own two checks can stop them.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-10",
+    "lesson": "content/track-5/module-3/zk-credential-circuits.mdx",
+    "file": "public/images/track-5/copied-proof-two-dead-ends.png",
+    "replaces": null,
+    "insertAfter": "They are stuck either way.",
+    "tag": "<LessonImage src=\"/images/track-5/copied-proof-two-dead-ends.png\" alt=\"A copier takes Esha's sealed proof, which is tagged for Esha. Sent unchanged, it is refused because the sender is wrong. With the tag changed, the seal breaks and the proof is refused.\" caption=\"A proof tied to one wallet is useless to a copier: leave the address alone and the contract refuses, change it and the proof fails.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-11",
+    "lesson": "content/track-5/module-3/soulbound-erc5192-credentials.mdx",
+    "file": "public/images/track-5/soulbound-one-gate.png",
+    "replaces": null,
+    "insertAfter": "Everything else is a transfer, and is refused.",
+    "tag": "<LessonImage src=\"/images/track-5/soulbound-one-gate.png\" alt=\"Three lanes pass through one gate called _update. Minting a badge into a wallet is allowed, burning it is allowed, and transferring it to another wallet is stopped.\" caption=\"Every mint, burn and transfer goes through the same function, so one lock there covers all the doors.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T5-12",
+    "lesson": "content/track-5/module-3/when-to-use-zk.mdx",
+    "file": "public/images/track-5/three-requests-three-tools.png",
+    "replaces": null,
+    "insertAfter": "He wants to hide a document from everyone except one person, and that is encryption.",
+    "tag": "<LessonImage src=\"/images/track-5/three-requests-three-tools.png\" alt=\"Three requests and their tools: proving a rule about hidden data needs a ZK proof, data the checker already has needs a normal check, and a letter for one reader needs encryption.\" caption=\"All three people asked for zero-knowledge proofs, and only the first one needs them.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-01",
+    "lesson": "content/track-6/module-1/replay-attacks-nonces.mdx",
+    "file": "public/images/track-6/four-replays-four-guards.png",
+    "replaces": null,
+    "insertAfter": "If the same admin key signs for both, a signature made for play money on the testnet also opens the real vault.",
+    "tag": "<LessonImage src=\"/images/track-6/four-replays-four-guards.png\" alt=\"Four photocopies of one signature are sent to the same vault again, at a later date, on another network and to a twin contract. A nonce, a deadline, the chain ID and the contract address each stop one of them.\" caption=\"There are four ways to reuse one signature, and each needs its own guard inside the signed hash.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-02",
+    "lesson": "content/track-6/module-1/eip712-typed-signatures.mdx",
+    "file": "public/images/track-6/eip712-letterhead-and-letter.png",
+    "replaces": null,
+    "insertAfter": "They go in the letter.",
+    "tag": "<LessonImage src=\"/images/track-6/eip712-letterhead-and-letter.png\" alt=\"Left: a wallet request full of unreadable scribble, marked blind signing. Right: a readable letter whose letterhead names the app, version, chain and contract, whose body holds the nonce and deadline, and one signature covers both.\" caption=\"The letterhead ties a signature to one app on one chain; using it only once, and only for a while, is up to the letter.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-03",
+    "lesson": "content/track-6/module-1/ecrecover-malleability.mdx",
+    "file": "public/images/track-6/signature-twin-paid-twice.png",
+    "replaces": null,
+    "insertAfter": "So who gets hurt?",
+    "tag": "<LessonImage src=\"/images/track-6/signature-twin-paid-twice.png\" alt=\"A signature and its mirrored twin have different bytes but approve the same message. A contract that tracks the bytes pays twice, and one that tracks the digest pays once.\" caption=\"The twin is a different set of bytes for the same approval, so remember the message that was signed, not the signature.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-04",
+    "lesson": "content/track-6/module-4/front-running-and-mev.mdx",
+    "file": "public/images/track-6/sandwich-attack-with-and-without-minimum.png",
+    "replaces": null,
+    "insertAfter": "Esha pays a little gas for the failure, and the bot has nothing to sandwich.",
+    "tag": "<LessonImage src=\"/images/track-6/sandwich-attack-with-and-without-minimum.png\" alt=\"Top: with no minimum, a bot buys before Esha and sells after, squeezing Esha's trade in between. Bottom: with a minimum set, Esha's trade reverts, so the bot has nothing to sandwich.\" caption=\"The bot pushes the price up before Esha and sells after; a minimum amount stops Esha's trade when the price has moved too far.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-05",
+    "lesson": "content/track-6/module-4/oracle-manipulation.mdx",
+    "file": "public/images/track-6/price-chalkboard-vs-price-feed.png",
+    "replaces": null,
+    "insertAfter": "But you still have to check what it tells you.",
+    "tag": "<LessonImage src=\"/images/track-6/price-chalkboard-vs-price-feed.png\" alt=\"Left: an attacker changes the price on a chalkboard from 2,000 to 32,000 and the lender hands over a huge loan. Right: a price feed collects many markets, and the lender checks its age before making a normal loan.\" caption=\"If one trade can rewrite the price your contract reads, the contract hands over the money by itself.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-06",
+    "lesson": "content/track-6/module-4/fuzz-and-invariant-testing.mdx",
+    "file": "public/images/track-6/test-fuzz-invariant-compared.png",
+    "replaces": null,
+    "insertAfter": "Rules find missing ones.",
+    "tag": "<LessonImage src=\"/images/track-6/test-fuzz-invariant-compared.png\" alt=\"Three panels. Your own test tries one amount, 300, and passes. A fuzz test tries many and finds that 100 fails. An invariant test tries a series of actions in order and finds the rule broken after the last one.\" caption=\"Your test checks one value, a fuzz test tries many, and an invariant test also tries many orders of calls.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-07",
+    "lesson": "content/track-6/module-1/aes-browser-crypto.mdx",
+    "file": "public/images/track-6/iv-reuse-patterns-cancel.png",
+    "replaces": null,
+    "insertAfter": "They can also start forging the seal.",
+    "tag": "<LessonImage src=\"/images/track-6/iv-reuse-patterns-cancel.png\" alt=\"Top: two files locked with the same key and IV have the same pattern, and combining them cancels it so both papers show through. Bottom: with a new IV each time the patterns differ and combining them gives only noise.\" caption=\"With the same key and the same IV, the hiding pattern repeats and cancels out, so use a new random IV for every file.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-08",
+    "lesson": "content/track-6/module-1/shamir-secret-sharing.mdx",
+    "file": "public/images/track-6/shamir-one-point-two-points.png",
+    "replaces": null,
+    "insertAfter": "Manas could be on holiday.",
+    "tag": "<LessonImage src=\"/images/track-6/shamir-one-point-two-points.png\" alt=\"Left: through Esha's single point run many possible lines, each meeting the axis somewhere else. Right: Esha's and Tejas's points allow exactly one line, and it meets the axis at the secret, 7.\" caption=\"One point fits every possible secret, while two points leave exactly one line, and it leads back to 7.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-09",
+    "lesson": "content/track-6/module-2/rate-limiting-contracts.mdx",
+    "file": "public/images/track-6/token-bucket-limits-theft.png",
+    "replaces": null,
+    "insertAfter": "This is called a **token bucket**.",
+    "tag": "<LessonImage src=\"/images/track-6/token-bucket-limits-theft.png\" alt=\"A slow tap fills a bucket that stops at 10 ETH, and extra water runs away. A thief can take only what is in the bucket, while a vault with 490 ETH stays closed.\" caption=\"Even with the stolen key, a thief can take only what is in the bucket and must then wait for the slow tap.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-10",
+    "lesson": "content/track-6/module-2/proxyshield-waf.mdx",
+    "file": "public/images/track-6/cors-is-not-a-lock.png",
+    "replaces": null,
+    "insertAfter": "A script in a terminal isn't a browser and has never heard of the rule.",
+    "tag": "<LessonImage src=\"/images/track-6/cors-is-not-a-lock.png\" alt=\"Three lanes to a server. A browser hides the reply from another website, a script from a terminal reaches the server freely when there is no login check, and a login check on the server stops the same script.\" caption=\"CORS is a rule that browsers follow, so a script ignores it and only a check on your server stops it.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-11",
+    "lesson": "content/track-6/module-3/multisigs-and-timelocks.mdx",
+    "file": "public/images/track-6/multisig-then-timelock.png",
+    "replaces": null,
+    "insertAfter": "The chain of command becomes: people → multisig → timelock → your contract.",
+    "tag": "<LessonImage src=\"/images/track-6/multisig-then-timelock.png\" alt=\"Five people hold separate keys and three must agree. The change then waits two days in public, where it can still be cancelled, before it reaches the contract. A thief with one stolen key is stopped at the first door.\" caption=\"The multisig means one stolen key is not enough, and the timelock gives everyone time to notice and cancel.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-12",
+    "lesson": "content/track-6/module-3/contract-upgrades-uups.mdx",
+    "file": "public/images/track-6/proxy-kitchen-swaps-recipe-book.png",
+    "replaces": null,
+    "insertAfter": "Same address, same balances, new behaviour.",
+    "tag": "<LessonImage src=\"/images/track-6/proxy-kitchen-swaps-recipe-book.png\" alt=\"Users always go to the same kitchen, the proxy, which holds the data and money. The old recipe book is put aside and a new one is placed on the stand.\" caption=\"An upgrade swaps the recipe book, while the kitchen with its address, data and money stays where it is.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-13",
+    "lesson": "content/track-6/module-3/fallback-rpc-resilience.mdx",
+    "file": "public/images/track-6/retry-same-signed-transaction.png",
+    "replaces": null,
+    "insertAfter": "Reads can be repeated freely. Writes can't.",
+    "tag": "<LessonImage src=\"/images/track-6/retry-same-signed-transaction.png\" alt=\"Top: after a timeout, the app signs a second payment with the next nonce, and both are included, so it pays twice. Bottom: the app sends the same signed payment through two providers and it is included once.\" caption=\"After a timeout, send the same signed transaction again, because a newly signed one can become a second payment.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T6-14",
+    "lesson": "content/track-6/module-3/monitoring-and-incident-response.mdx",
+    "file": "public/images/track-6/alarm-guardian-owner.png",
+    "replaces": null,
+    "insertAfter": "What matters is that you chose the rules, and that the alert reaches a **person**, with a second person if the first doesn't answer.",
+    "tag": "<LessonImage src=\"/images/track-6/alarm-guardian-owner.png\" alt=\"At night the vault holds less than it owes. An alarm rings, the guardian presses pause and the vault shuts. In daylight several owners turn their keys together to open it again.\" caption=\"One person can stop the vault in seconds at night, but starting it again takes several people in daylight.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T7-01",
+    "lesson": "content/track-7/module-1/problem-solution-mapping.mdx",
+    "file": "public/images/track-7/swapped-steel-report-caught.png",
+    "replaces": null,
+    "insertAfter": "And if everyone involved already accepted the city's own records, we would have stopped at question 1.",
+    "tag": "<LessonImage src=\"/images/track-7/swapped-steel-report-caught.png\" alt=\"A lab report says the steel failed, and its hash is stored on-chain. Later a contractor puts a swapped report that says passed into the folder. The inspector compares the two hashes and they do not match.\" caption=\"The report stays off-chain, and its hash on-chain is enough to show that somebody swapped it.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T7-02",
+    "lesson": "content/track-7/module-1/chaincure-counterfeit-problem.mdx",
+    "file": "public/images/track-7/copied-qr-vs-scratch-code.png",
+    "replaces": null,
+    "insertAfter": "Every scan after that raises an alarm.",
+    "tag": "<LessonImage src=\"/images/track-7/copied-qr-vs-scratch-code.png\" alt=\"Top: one public QR code copied onto many boxes passes every time. Bottom: a hidden scratch code works on the first scan and is refused on the next one.\" caption=\"A public code proves only that the batch exists, while a hidden code that works once exposes the copies.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T7-03",
+    "lesson": "content/track-7/module-2/zerotrust-systems-first.mdx",
+    "file": "public/images/track-7/castle-wall-vs-airport-desks.png",
+    "replaces": null,
+    "insertAfter": "That is the test of a good design: **take away any one layer and ask what an attacker gets.**",
+    "tag": "<LessonImage src=\"/images/track-7/castle-wall-vs-airport-desks.png\" alt=\"Left: an attacker who passes a castle's one wall reaches everything inside. Right: an airport corridor has four desks, browser, backend, files and contract, and an attacker who slipped past three is still stopped at the last.\" caption=\"In a castle one mistake opens everything, but at an airport every desk checks again.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T7-04",
+    "lesson": "content/track-7/module-2/immutable-audit-trails.mdx",
+    "file": "public/images/track-7/erase-a-row-or-add-a-line.png",
+    "replaces": null,
+    "insertAfter": "You don't rub out a line. You add one.",
+    "tag": "<LessonImage src=\"/images/track-7/erase-a-row-or-add-a-line.png\" alt=\"Left: a row has been erased from a company table and only a gap is left. Right: in an on-chain record the rejected entry stays visible and a correction is added below it.\" caption=\"In a table one person controls, a row can vanish; on-chain, a mistake is corrected by adding a line, and both stay visible.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T7-05",
+    "lesson": "content/track-7/module-4/the-dao-hack.mdx",
+    "file": "public/images/track-7/one-locked-door-two-doors.png",
+    "replaces": null,
+    "insertAfter": "**Fix the order first, then add the guard** as a second layer, on every function that touches the same balances.",
+    "tag": "<LessonImage src=\"/images/track-7/one-locked-door-two-doors.png\" alt=\"Left: the cashier pays before updating the book, which still says 10. The split door is locked but the transfer door is open, so the balance moves to a friend who gets paid too. Right: the cashier writes 0 in the book first, and the trick stops.\" caption=\"While the book still says 10, a lock on split leaves transfer open; with 0 written before the payment, neither door leads to money.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T7-06",
+    "lesson": "content/track-7/module-1/storage-collision-proxies.mdx",
+    "file": "public/images/track-7/v2-opens-the-wrong-drawer.png",
+    "replaces": null,
+    "insertAfter": "That is what makes this bug cruel: half the contract looks healthy.",
+    "tag": "<LessonImage src=\"/images/track-7/v2-opens-the-wrong-drawer.png\" alt=\"A cabinet with two drawers. Version 1 reads drawer 0 as the owner. Version 2 reads the same drawer 0 as paused and owner, which is wrong because the old data has not moved. Drawer 1 still works for both.\" caption=\"The upgrade changed what the code expects in drawer 0, but nobody moved what was already inside.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T7-08",
+    "lesson": "content/track-7/module-4/how-to-run-an-audit.mdx",
+    "file": "public/images/track-7/withdraw-before-refund-deadline.png",
+    "replaces": null,
+    "insertAfter": "Together, they break a promise.",
+    "tag": "<LessonImage src=\"/images/track-7/withdraw-before-refund-deadline.png\" alt=\"A timeline: guests pay, the organiser withdraws all the money, a guest's refund fails, and only then comes the refund deadline. A dashed figure after the deadline shows when the withdrawal should happen.\" caption=\"Each function is correct alone; the bug is that the organiser can empty the jar while refunds are still promised.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T7-09",
+    "lesson": "content/track-7/module-3/failed-blockchain-projects.mdx",
+    "file": "public/images/track-7/nine-keys-one-break-in.png",
+    "replaces": null,
+    "insertAfter": "And nobody noticed for six days, until a user couldn't withdraw.",
+    "tag": "<LessonImage src=\"/images/track-7/nine-keys-one-break-in.png\" alt=\"On paper, nine separate houses each hold one key and any five can approve. In real life, one office building holds four keys plus a fifth through a forgotten permission, so one break-in reaches all five.\" caption=\"Count the separate places an attacker must break into, not the number of keys.\" width={1600} height={900} />"
+  },
+  {
+    "id": "T7-10",
+    "lesson": "content/track-7/module-3/scalability-tradeoffs-prod.mdx",
+    "file": "public/images/track-7/fifty-thousand-boxes-one-root.png",
+    "replaces": null,
+    "insertAfter": "Always ask where it went, and who looks after it now.**",
+    "tag": "<LessonImage src=\"/images/track-7/fifty-thousand-boxes-one-root.png\" alt=\"Top: one entry for each of 50,000 boxes spills out of a block. Bottom: the boxes are joined pair by pair into one Merkle root that fits easily, while someone keeps the full list in a cabinet outside the chain.\" caption=\"One root fits where 50,000 entries can't, but the work has only moved: somebody must now look after the list.\" width={1600} height={900} />"
+  },
+  {
+    "id": "SITE-05",
+    "lesson": null,
+    "file": "public/images/simulator-chain-of-blocks.png",
+    "replaces": "/images/blockchain_sim.png",
+    "insertAfter": null,
+    "tag": null
+  }
+]
