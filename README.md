@@ -6,18 +6,18 @@
 
 ## 🗺️ The Learning Roadmap
 
-Below is the structured path designed to take you from foundational concepts to production-grade system engineering and zero-knowledge cryptography:
+Take the tracks in order. Each one uses only ideas that earlier lessons have taught. Times are for reading the lessons:
 
 | Track | Name | Estimated Time | Key Focus Areas |
 | :--- | :--- | :--- | :--- |
-| **00** | **Blockchain Foundations** | 8 Hours | RPC nodes, cryptographic keys, gas mechanics, and address derivation. |
-| **01** | **Solidity Systems** | 12 Hours | Smart contract state variables, EVM storage layouts, and incremental tally optimizations. |
-| **02** | **Full-Stack Web3** | 15 Hours | Frontends, Graph API subgraphs, IPFS gateways, and Redis-caching pipelines. |
-| **03** | **Advanced Smart Contracts** | 20 Hours | Multi-sig patterns, gas optimization patterns, and upgrades. |
-| **04** | **UX & Account Abstraction** | 18 Hours | ERC-4337 entry points, UserOperations, custom signers, and Privy. |
-| **05** | **Zero-Knowledge Proofs** | 25 Hours | Circom circuit compilation, Poseidon hashing, and on-chain verifiers. |
-| **06** | **Web3 Cryptography & Auth** | 16 Hours | Off-chain signatures, replay attacks, EIP-712 typed data, and nonces. |
-| **07** | **System Audits & Autopsies** | 14 Hours | Architectural post-mortems of hacks, reentrancies, and front-running. |
+| **00** | **Blockchain Foundations** | 5 Hours | Starts from zero: blocks, wallets, smart contracts, gas, and networks. |
+| **01** | **Solidity & Smart Contracts** | 5 Hours | Read, direct and check the Solidity that AI writes: storage, access control, and common attacks. |
+| **02** | **Full-Stack Web3** | 3 Hours | Connect an app to a contract, then fix what breaks: a backend, caching, and The Graph. |
+| **03** | **Blockchain System Design** | 3 Hours | Decide what goes on-chain, how data moves, and who has to be trusted. |
+| **04** | **Wallets & UX** | 4 Hours | Email logins, smart accounts (ERC-4337), and apps that pay their users' gas. |
+| **05** | **Zero-Knowledge Proofs** | 3 Hours | Make a first proof, write Circom circuits, and know when ZK is the right tool. |
+| **06** | **Security & Production** | 3 Hours | Signatures, front-running, price oracles, fuzz tests, key splitting, upgrades, and monitoring. |
+| **07** | **Real-World Systems** | 3 Hours | Case studies, famous hacks, how to run an audit, and a design capstone. |
 
 ---
 
@@ -40,6 +40,15 @@ cp .env.local.example .env.local
 npm run dev
 ```
 Open [http://localhost:3000](http://localhost:3000) to view the learning portal.
+
+---
+
+### 4. Check the Curriculum Order
+Every idea must be taught before it is used. After editing a lesson or `lib/curriculum.ts`, run:
+```bash
+npm run check:curriculum
+```
+The rules are in [CURRICULUM_PLAN.md](CURRICULUM_PLAN.md).
 
 ---
 
