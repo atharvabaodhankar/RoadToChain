@@ -5,41 +5,12 @@ import Link from "next/link";
 import {
   motion,
   useScroll,
-  useTransform,
   useSpring,
   useMotionValueEvent,
   useReducedMotion,
 } from "framer-motion";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { findLesson, lessonModuleSlug, tracks } from "@/lib/curriculum";
-
-const firstTrack = tracks[0];
-const firstModule = firstTrack.modules[0];
-const firstLesson = firstModule.lessons[0];
-const FIRST_LESSON_HREF = `/learn/${firstTrack.slug}/${lessonModuleSlug(firstModule, firstLesson)}/${firstLesson.slug}`;
-
-const LESSON_STEPS = [
-  {
-    num: "01",
-    title: "A problem, then the idea",
-    desc: "You start with a question, like what stops someone spending the same \u20b9500 twice. The plain answer comes first and the technical word after it.",
-  },
-  {
-    num: "02",
-    title: "What people get wrong",
-    desc: "You see the mix-ups and mistakes to watch for. Some of them are mistakes I made myself.",
-  },
-  {
-    num: "03",
-    title: "A prompt for your AI",
-    desc: "Copy it into the AI tool you use. Below it is a list of what to check before you trust the answer.",
-  },
-  {
-    num: "04",
-    title: "A short quiz",
-    desc: "A few questions show what stuck. Your profile lists the topics to go back to.",
-  },
-];
+import { findLesson } from "@/lib/curriculum";
 
 /**
  * Links a mistake to the lesson on that topic. The label comes from the
@@ -100,123 +71,6 @@ const TOP_MISTAKES = [
     ...lessonPlace("track-3", "module-5", "socio3-autopsy"),
   },
 ];
-
-export function WhyLearnSection() {
-  const flowRef = useRef<HTMLDivElement | null>(null);
-  const prefersReduced = useReducedMotion();
-  const [hoveredStep, setHoveredStep] = useState<number | null>(null);
-  const [scrollStep, setScrollStep] = useState(0);
-
-  const { scrollYProgress } = useScroll({
-    target: flowRef,
-    offset: ["start 80%", "end 60%"],
-  });
-
-  const smoothFlow = useSpring(scrollYProgress, {
-    stiffness: 120,
-    damping: 26,
-    restDelta: 0.001,
-  });
-
-  useMotionValueEvent(smoothFlow, "change", (latest) => {
-    const idx = Math.min(
-      LESSON_STEPS.length - 1,
-      Math.max(0, Math.round(latest * (LESSON_STEPS.length - 1)))
-    );
-    setScrollStep(idx);
-  });
-
-  const activeStep = hoveredStep ?? scrollStep;
-
-  return (
-    <section className="border-b border-border bg-bg px-4 py-16 md:py-24 sm:px-6 lg:px-8 overflow-x-clip">
-      <div className="mx-auto max-w-6xl space-y-10 md:space-y-14">
-        <motion.div
-          initial={prefersReduced ? false : { y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-4"
-        >
-          <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-text leading-[1.06]">
-            AI writes the code. So why learn this?
-          </h2>
-          <p className="max-w-3xl text-base sm:text-lg text-muted leading-relaxed">
-            Because code can run perfectly and still lose someone&apos;s money. On a blockchain, a payment can&apos;t be undone and live code is hard to change. So you need to know what to ask your AI for, and how to check what it gives you.
-          </p>
-        </motion.div>
-
-        <div ref={flowRef} className="space-y-6 md:space-y-8">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-4">
-              <h3 className="font-sans text-sm font-semibold text-accent">
-                What a lesson looks like
-              </h3>
-              <span
-                aria-hidden="true"
-                className="font-mono text-xs text-muted tabular-nums"
-              >
-                0{activeStep + 1} / 0{LESSON_STEPS.length}
-              </span>
-            </div>
-            <div
-              aria-hidden="true"
-              className="h-0.5 w-full bg-border overflow-hidden"
-            >
-              <motion.div
-                className="h-full bg-accent origin-left"
-                style={{ scaleX: prefersReduced ? 1 : smoothFlow }}
-              />
-            </div>
-          </div>
-
-          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
-            {LESSON_STEPS.map((step, idx) => {
-              const isActive = idx === activeStep;
-              return (
-                <motion.li
-                  key={step.num}
-                  onMouseEnter={() => setHoveredStep(idx)}
-                  onMouseLeave={() => setHoveredStep(null)}
-                  initial={prefersReduced ? false : { y: 24 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.2 }}
-                  transition={{
-                    duration: 0.5,
-                    delay: idx * 0.08,
-                    ease: [0.16, 1, 0.3, 1],
-                  }}
-                  className={`group relative rounded-2xl border p-5 sm:p-6 overflow-hidden transition-colors duration-200 motion-reduce:transition-none ${
-                    isActive
-                      ? "border-accent/60 bg-bg2/50"
-                      : "border-border bg-bg hover:border-border2"
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 top-0 h-0.5 bg-accent origin-left scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-out motion-reduce:transition-none"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="block font-mono text-xs font-semibold text-accent tabular-nums mb-3"
-                  >
-                    {step.num}
-                  </span>
-                  <h4 className="font-display text-lg sm:text-xl font-semibold tracking-tight text-text leading-snug mb-2">
-                    {step.title}
-                  </h4>
-                  <p className="text-sm text-muted leading-relaxed">
-                    {step.desc}
-                  </p>
-                </motion.li>
-              );
-            })}
-          </ol>
-        </div>
-      </div>
-    </section>
-  );
-}
 
 export function MistakesStaggerSection() {
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -374,47 +228,6 @@ export function MistakesStaggerSection() {
           </div>
         </div>
       </div>
-    </section>
-  );
-}
-
-export function ClosingCtaStaggerSection() {
-  const containerRef = useRef<HTMLElement | null>(null);
-  const prefersReduced = useReducedMotion();
-
-  const { scrollYProgress } = useScroll({
-    target: containerRef,
-    offset: ["start 90%", "center 65%"],
-  });
-
-  const scale = useTransform(scrollYProgress, [0, 1], [0.94, 1]);
-  const opacity = useTransform(scrollYProgress, [0, 1], [0.35, 1]);
-
-  return (
-    <section ref={containerRef} className="bg-bg px-4 py-20 md:py-28 sm:px-6 lg:px-8">
-      <motion.div
-        style={{ scale: prefersReduced ? 1 : scale, opacity: prefersReduced ? 1 : opacity }}
-        className="mx-auto max-w-4xl space-y-6"
-      >
-        <h2 className="font-display text-4xl sm:text-6xl font-bold tracking-tight text-text leading-[1.04]">
-          Start where it actually{" "}
-          <span className="text-accent">makes sense.</span>
-        </h2>
-
-        <p className="text-base sm:text-lg text-muted max-w-xl leading-relaxed">
-          Your first lesson takes about {firstLesson.estimatedMinutes} minutes. You don&apos;t need a wallet or any crypto to read it.
-        </p>
-
-        <div className="pt-2">
-          <Link
-            href={FIRST_LESSON_HREF}
-            className="group inline-flex items-center justify-center gap-2.5 rounded-xl bg-accent px-8 min-h-13 font-sans font-semibold text-base text-white hover:opacity-90 active:scale-[0.98] transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
-          >
-            <span>Open the first lesson</span>
-            <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
-          </Link>
-        </div>
-      </motion.div>
     </section>
   );
 }
