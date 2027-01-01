@@ -4,14 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   motion,
-  useScroll,
-  useSpring,
-  useTransform,
   useMotionValueEvent,
   useReducedMotion,
+  useScroll,
+  useTransform,
+  type MotionValue,
 } from "framer-motion";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { tracks } from "@/lib/curriculum";
+import { tracks, type Track } from "@/lib/curriculum";
+import { scrollPageTo } from "./motion";
 
 // Landing-page wording: what a learner can do after each track, in plain words.
 const TRACK_OUTCOMES: Record<string, string> = {
@@ -33,279 +34,433 @@ const TRACK_OUTCOMES: Record<string, string> = {
     "Learn from famous failures, review code for hidden bugs, and design a blockchain system of your own.",
 };
 
-interface MeasuredStop {
-  pinX: number;
-  pinY: number;
-  cardX: number;
-  isLeft: boolean;
+const HEADING = `${tracks.length} tracks, from zero to your own system`;
+const INTRO =
+  "Take them in order. Each track uses what the one before it taught you, so you never have to guess where to go next.";
+const DESTINATION =
+  "By the last track you can design a blockchain system yourself, and check the code an AI wrote for it.";
+
+// Height of the strip the road is drawn in, and how far it swings.
+const ROAD_ZONE = 64;
+const ROAD_SWING = 40;
+// The site header is 3.5rem tall; the pinned stage sits right under it.
+const HEADER_PX = 56;
+
+function lessonCount(track: Track) {
+  return track.modules.reduce((sum, m) => sum + m.lessons.length, 0);
 }
 
-interface RoadGeometry {
-  width: number;
-  height: number;
-  mainPath: string;
-  startPoint: { x: number; y: number };
-  endPoint: { x: number; y: number };
-  stops: MeasuredStop[];
-}
+function TrackCard({
+  track,
+  index,
+  isCurrent,
+  dimmed = false,
+  onFocus,
+}: {
+  track: Track;
+  index: number;
+  isCurrent: boolean;
+  dimmed?: boolean;
+  onFocus?: (e: React.FocusEvent<HTMLAnchorElement>) => void;
+}) {
+  const isStart = index === 0;
+  return (
+    <Link
+      href={`/learn/${track.slug}`}
+      onFocus={onFocus}
+      style={isCurrent ? { borderColor: track.color } : undefined}
+      className={`group relative block overflow-hidden rounded-2xl border p-6 sm:p-7 transition-[opacity,border-color,background-color] duration-300 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg ${
+        isCurrent ? "bg-bg2" : "border-border bg-bg hover:border-border2 hover:bg-bg2/50"
+      } ${dimmed ? "opacity-60 hover:opacity-100 focus-visible:opacity-100" : "opacity-100"}`}
+    >
+      <span
+        aria-hidden="true"
+        style={{ backgroundColor: track.color }}
+        className={`absolute inset-x-0 top-0 h-1 origin-left transition-transform duration-500 ease-out motion-reduce:transition-none group-hover:scale-x-100 ${
+          isCurrent ? "scale-x-100" : "scale-x-0"
+        }`}
+      />
 
-// Measures layout box coordinates ignoring CSS transforms (framer-motion / translate)
-function getOffsetRelativeTo(el: HTMLElement, ancestor: HTMLElement) {
-  let left = 0;
-  let top = 0;
-  let cur: HTMLElement | null = el;
-  while (cur && cur !== ancestor) {
-    left += cur.offsetLeft;
-    top += cur.offsetTop;
-    cur = cur.offsetParent as HTMLElement | null;
-  }
-  return {
-    left,
-    top,
-    width: el.offsetWidth,
-    height: el.offsetHeight,
-  };
-}
+      <div className="space-y-4">
+        {(isStart || track.isSignature) && (
+          <span className="block font-sans text-xs font-semibold text-accent">
+            {isStart ? "Start here, free" : "Signature track"}
+          </span>
+        )}
 
-function buildRoadGeometry(
-  width: number,
-  height: number,
-  stops: MeasuredStop[]
-): RoadGeometry | null {
-  if (width <= 0 || height <= 0 || stops.length === 0) return null;
+        <div className="space-y-2">
+          <h3 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-text leading-snug">
+            {track.name}
+          </h3>
+          <p className="text-sm text-muted leading-relaxed">
+            {TRACK_OUTCOMES[track.slug] ?? track.description}
+          </p>
+        </div>
 
-  const centerX = width / 2;
-  const first = stops[0];
-  const last = stops[stops.length - 1];
-
-  const startPoint = {
-    x: centerX,
-    y: Math.max(28, first.pinY - 72),
-  };
-  const endPoint = {
-    x: centerX,
-    y: Math.min(height - 36, last.pinY + 72),
-  };
-
-  const segments: string[] = [
-    `M ${startPoint.x.toFixed(1)} ${startPoint.y.toFixed(1)}`,
-  ];
-
-  const leadMidY = (startPoint.y + first.pinY) / 2;
-  segments.push(
-    `C ${startPoint.x.toFixed(1)} ${leadMidY.toFixed(1)}, ${first.pinX.toFixed(1)} ${leadMidY.toFixed(1)}, ${first.pinX.toFixed(1)} ${first.pinY.toFixed(1)}`
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+          <span className="truncate font-sans text-xs text-muted">
+            Project: {track.heroProject.name.split(" — ")[0]}
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 font-sans text-sm font-semibold text-text transition-colors group-hover:text-accent motion-reduce:transition-none">
+            <span>{isStart ? "Start Track 0" : `Open ${track.number}`}</span>
+            <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 motion-reduce:transition-none" />
+          </span>
+        </div>
+      </div>
+    </Link>
   );
-
-  for (let i = 0; i < stops.length - 1; i++) {
-    const a = stops[i];
-    const b = stops[i + 1];
-    const midY = (a.pinY + b.pinY) / 2;
-    segments.push(
-      `C ${a.pinX.toFixed(1)} ${midY.toFixed(1)}, ${b.pinX.toFixed(1)} ${midY.toFixed(1)}, ${b.pinX.toFixed(1)} ${b.pinY.toFixed(1)}`
-    );
-  }
-
-  const tailMidY = (last.pinY + endPoint.y) / 2;
-  segments.push(
-    `C ${last.pinX.toFixed(1)} ${tailMidY.toFixed(1)}, ${endPoint.x.toFixed(1)} ${tailMidY.toFixed(1)}, ${endPoint.x.toFixed(1)} ${endPoint.y.toFixed(1)}`
-  );
-
-  return {
-    width,
-    height,
-    mainPath: segments.join(" "),
-    startPoint,
-    endPoint,
-    stops,
-  };
 }
 
-export default function TracksShowcaseSection() {
-  const roadRef = useRef<HTMLDivElement | null>(null);
-  const activePathRef = useRef<SVGPathElement | null>(null);
-  const beaconRef = useRef<SVGCircleElement | null>(null);
-  const stopRefs = useRef<Array<HTMLLIElement | null>>([]);
-  const pinRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
+/* ── Phones, tablets, short windows and reduced motion: a plain list ── */
 
+function StackedRoad() {
   const prefersReduced = useReducedMotion();
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [geometry, setGeometry] = useState<RoadGeometry | null>(null);
-
+  const listRef = useRef<HTMLOListElement>(null);
   const { scrollYProgress } = useScroll({
-    target: roadRef,
-    offset: ["start 65%", "end 65%"],
+    target: listRef,
+    offset: ["start 75%", "end 60%"],
   });
-
-  const smoothProgress = useSpring(scrollYProgress, {
-    stiffness: 140,
-    damping: 28,
-    restDelta: 0.0005,
-  });
-
-  const pathLength = useTransform(smoothProgress, [0, 1], [0, 1]);
-
-  const measureRoad = useCallback(() => {
-    const container = roadRef.current;
-    if (!container) return;
-
-    // Matches Tailwind md: breakpoint (768px) where desktop pins become visible
-    const width = container.offsetWidth;
-    const height = container.offsetHeight;
-    if (width < 768) {
-      setGeometry(null);
-      return;
-    }
-
-    const measuredStops: MeasuredStop[] = [];
-    for (let i = 0; i < tracks.length; i++) {
-      const pinEl = pinRefs.current[i];
-      const cardEl = cardRefs.current[i];
-      if (!pinEl || !cardEl) return;
-
-      const pinBox = getOffsetRelativeTo(pinEl, container);
-      const cardBox = getOffsetRelativeTo(cardEl, container);
-      const isLeft = i % 2 === 0;
-
-      measuredStops.push({
-        pinX: pinBox.left + pinBox.width / 2,
-        pinY: pinBox.top + pinBox.height / 2,
-        cardX: isLeft ? cardBox.left + cardBox.width : cardBox.left,
-        isLeft,
-      });
-    }
-
-    setGeometry(buildRoadGeometry(width, height, measuredStops));
-  }, []);
-
-  useEffect(() => {
-    measureRoad();
-    const container = roadRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
-
-    const observer = new ResizeObserver(() => {
-      measureRoad();
-    });
-    observer.observe(container);
-    window.addEventListener("resize", measureRoad);
-
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measureRoad);
-    };
-  }, [measureRoad]);
-
-  // Move beacon directly via SVG attribute ref; update React state only when active stop changes
-  const updateProgress = useCallback(
-    (progress: number) => {
-      const clamped = Math.min(1, Math.max(0, progress));
-      const pathEl = activePathRef.current;
-
-      if (pathEl && geometry) {
-        const total = pathEl.getTotalLength();
-        if (total > 0) {
-          const pt = pathEl.getPointAtLength(total * clamped);
-          beaconRef.current?.setAttribute(
-            "transform",
-            `translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})`
-          );
-
-          let nearestIdx = 0;
-          let minDist = Infinity;
-          for (let i = 0; i < geometry.stops.length; i++) {
-            const d = Math.abs(geometry.stops[i].pinY - pt.y);
-            if (d < minDist) {
-              minDist = d;
-              nearestIdx = i;
-            }
-          }
-          setActiveIndex((prev) => (prev === nearestIdx ? prev : nearestIdx));
-          return;
-        }
-      }
-
-      const fallbackIdx = Math.min(
-        tracks.length - 1,
-        Math.max(0, Math.round(clamped * (tracks.length - 1)))
-      );
-      setActiveIndex((prev) => (prev === fallbackIdx ? prev : fallbackIdx));
-    },
-    [geometry]
-  );
-
-  useEffect(() => {
-    updateProgress(prefersReduced ? 1 : smoothProgress.get());
-  }, [geometry, prefersReduced, smoothProgress, updateProgress]);
-
-  useMotionValueEvent(smoothProgress, "change", (latest) => {
-    updateProgress(prefersReduced ? 1 : latest);
-  });
-
-  const jumpToStop = (idx: number) => {
-    const el = stopRefs.current[idx];
-    if (!el) return;
-    el.scrollIntoView({
-      behavior: prefersReduced ? "auto" : "smooth",
-      block: "center",
-    });
-  };
-
-  const activeTrack = tracks[activeIndex] ?? tracks[0];
-  const isEndReached = activeIndex === tracks.length - 1;
 
   return (
-    <section className="relative border-b border-border bg-bg px-4 py-16 md:py-24 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl space-y-8 md:space-y-12">
-        {/* Section Header */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
-          <div className="space-y-4 max-w-2xl">
+    <section className="relative border-b border-border bg-bg px-4 py-16 sm:px-6 md:py-24 lg:px-8">
+      <div className="mx-auto max-w-6xl">
+        <div className="flex flex-col justify-between gap-8 lg:flex-row lg:items-end">
+          <div className="max-w-2xl space-y-4">
             <span className="inline-block font-sans text-sm font-semibold text-accent">
               The road
             </span>
-            <h2 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-text leading-[1.03]">
-              {tracks.length} tracks, from zero to your own system
+            <h2 className="font-display text-4xl font-bold leading-[1.03] tracking-tight text-text sm:text-5xl lg:text-6xl">
+              {HEADING}
             </h2>
-            <p className="text-base sm:text-lg text-muted leading-relaxed">
-              Take them in order. Each track uses what the one before it taught you, so you never have to guess where to go next.
-            </p>
+            <p className="text-base leading-relaxed text-muted sm:text-lg">{INTRO}</p>
           </div>
-
           <Link
             href="/curriculum"
-            className="group inline-flex items-center gap-2 font-sans text-sm font-semibold text-text hover:text-accent transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl py-1 shrink-0"
+            className="group inline-flex items-center gap-2 font-sans text-sm font-semibold text-text transition-colors hover:text-accent motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
           >
             <span>See every lesson</span>
-            <ArrowRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-1" />
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1 motion-reduce:transition-none" />
           </Link>
         </div>
 
-        {/* Sticky Track Switcher */}
-        <div className="sticky top-16 md:top-20 z-30 flex justify-center pointer-events-none">
-          <div
-            className="pointer-events-auto w-full sm:w-auto max-w-full inline-flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 rounded-2xl border border-border bg-bg px-3 py-2"
-            role="navigation"
-            aria-label="Jump to track"
+        <ol ref={listRef} className="relative mt-10 space-y-6 pl-8 sm:pl-10 md:mt-14 md:space-y-8">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-2 left-2.5 top-2 w-1 overflow-hidden rounded-full bg-border"
           >
-            <span className="font-sans text-xs font-semibold text-text max-w-full sm:max-w-44 truncate sm:pl-1">
-              {activeTrack.name}
-            </span>
+            <motion.span
+              className="block h-full w-full origin-top bg-accent"
+              style={{ scaleY: prefersReduced ? 1 : scrollYProgress }}
+            />
+          </span>
 
-            <div className="flex flex-wrap items-center justify-center gap-1">
+          {tracks.map((track, idx) => (
+            <li
+              key={track.id}
+              className="rtc-rise relative grid grid-cols-1 items-center gap-3 md:grid-cols-[11rem_1fr] md:gap-8"
+            >
+              <span
+                aria-hidden="true"
+                style={{ backgroundColor: track.color }}
+                className="absolute -left-[1.6rem] top-8 h-3.5 w-3.5 rounded-full border-2 border-bg sm:-left-[2.1rem]"
+              />
+              <div className="flex items-baseline gap-3 md:block md:space-y-2">
+                <span
+                  aria-hidden="true"
+                  style={{ color: track.color }}
+                  className="font-display text-4xl font-bold leading-none tracking-tight tabular-nums md:block md:text-7xl"
+                >
+                  {track.number}
+                </span>
+                <p className="font-mono text-xs tabular-nums text-muted">
+                  {lessonCount(track)} lessons &middot; about {track.estimatedHours} hours
+                </p>
+              </div>
+              <TrackCard track={track} index={idx} isCurrent={false} />
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+/* ── Wide screens: the road runs sideways while the page is pinned ── */
+
+interface RoadMetrics {
+  travel: number;
+  trackWidth: number;
+  stageWidth: number;
+  roadTop: number;
+  nodes: number[]; // start, one per track, destination
+  path: string;
+}
+
+function buildPath(nodes: number[]) {
+  const mid = ROAD_ZONE / 2;
+  let d = `M ${nodes[0]} ${mid}`;
+  for (let i = 1; i < nodes.length; i++) {
+    const cx = (nodes[i - 1] + nodes[i]) / 2;
+    const cy = mid + (i % 2 === 1 ? -ROAD_SWING : ROAD_SWING);
+    d += ` Q ${cx} ${cy} ${nodes[i]} ${mid}`;
+  }
+  return d;
+}
+
+function RoadPanel({
+  track,
+  index,
+  x,
+  nodeX,
+  stageWidth,
+  state,
+  nodeRef,
+  onCardFocus,
+}: {
+  track: Track;
+  index: number;
+  x: MotionValue<number>;
+  nodeX: number | null;
+  stageWidth: number;
+  state: "current" | "passed" | "ahead";
+  nodeRef: (el: HTMLSpanElement | null) => void;
+  onCardFocus: (e: React.FocusEvent<HTMLAnchorElement>) => void;
+}) {
+  // The big number trails a little behind its card, which gives the row depth.
+  const drift = useTransform(x, (v) => {
+    if (nodeX === null) return 0;
+    const fromRest = nodeX + v - stageWidth * 0.3;
+    return Math.max(-90, Math.min(90, fromRest * 0.14));
+  });
+  const isCurrent = state === "current";
+
+  return (
+    <li className="mr-[var(--gap)] flex w-[var(--pw)] shrink-0 flex-col">
+      <div className="flex h-[var(--top)] flex-col justify-end pb-3">
+        <motion.div style={{ x: drift }} className="select-none">
+          <span
+            aria-hidden="true"
+            style={isCurrent ? { color: track.color } : undefined}
+            className={`block font-display font-bold leading-[0.82] tracking-tighter tabular-nums text-[length:var(--num)] transition-colors duration-500 motion-reduce:transition-none ${
+              isCurrent ? "" : state === "passed" ? "text-text" : "text-border2"
+            }`}
+          >
+            {track.number}
+          </span>
+          <p className="mt-3 font-mono text-xs tabular-nums text-muted">
+            {lessonCount(track)} lessons &middot; about {track.estimatedHours} hours
+          </p>
+        </motion.div>
+      </div>
+
+      <div className="relative" style={{ height: ROAD_ZONE }}>
+        <span
+          ref={nodeRef}
+          aria-hidden="true"
+          style={state !== "ahead" ? { backgroundColor: track.color, borderColor: track.color } : undefined}
+          className={`absolute left-0 top-1/2 z-10 h-4 w-4 -translate-y-1/2 rounded-full border-2 transition-[background-color,border-color,box-shadow] duration-300 motion-reduce:transition-none ${
+            state === "ahead" ? "border-border2 bg-bg" : ""
+          } ${isCurrent ? "shadow-[0_0_0_6px_color-mix(in_srgb,var(--accent)_18%,transparent)]" : ""}`}
+        />
+      </div>
+
+      <TrackCard
+        track={track}
+        index={index}
+        isCurrent={isCurrent}
+        dimmed={!isCurrent}
+        onFocus={onCardFocus}
+      />
+    </li>
+  );
+}
+
+function PinnedRoad() {
+  const sectionRef = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLOListElement>(null);
+  const nodeRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const pathRef = useRef<SVGPathElement>(null);
+  const beaconRef = useRef<SVGCircleElement>(null);
+  const nodeProgress = useRef<number[]>([]);
+  const travelRef = useRef(0);
+
+  const [metrics, setMetrics] = useState<RoadMetrics | null>(null);
+  const [reached, setReached] = useState(0); // how many track nodes the tip has passed
+  const [atEnd, setAtEnd] = useState(false);
+
+  const { scrollYProgress } = useScroll({
+    target: sectionRef,
+    offset: [`start ${HEADER_PX}px`, "end end"],
+  });
+  const x = useTransform(scrollYProgress, (p) => -p * travelRef.current);
+
+  // Measure the row once it is laid out, and again whenever it changes size.
+  useEffect(() => {
+    const track = trackRef.current;
+    const stage = stageRef.current;
+    if (!track || !stage) return;
+
+    const measure = () => {
+      const trackRect = track.getBoundingClientRect();
+      const nodes: number[] = [];
+      let roadTop = 0;
+      for (const el of nodeRefs.current) {
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        nodes.push(Math.round(r.left - trackRect.left + r.width / 2));
+        roadTop = r.top - trackRect.top + r.height / 2 - ROAD_ZONE / 2;
+      }
+      if (nodes.length !== tracks.length + 2) return;
+      const trackWidth = track.offsetWidth;
+      const stageWidth = stage.clientWidth;
+      const next: RoadMetrics = {
+        travel: Math.max(0, trackWidth - stageWidth),
+        trackWidth,
+        stageWidth,
+        roadTop: Math.round(roadTop),
+        nodes,
+        path: buildPath(nodes),
+      };
+      travelRef.current = next.travel;
+      setMetrics((prev) =>
+        prev &&
+        prev.travel === next.travel &&
+        prev.stageWidth === next.stageWidth &&
+        prev.roadTop === next.roadTop &&
+        prev.path === next.path
+          ? prev
+          : next
+      );
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(track);
+    ro.observe(stage);
+    document.fonts?.ready.then(measure).catch(() => {});
+    return () => ro.disconnect();
+  }, []);
+
+  const update = useCallback(
+    (progress: number) => {
+      const path = pathRef.current;
+      if (!path || !metrics) return;
+      const p = Math.max(0, Math.min(1, progress));
+      const total = path.getTotalLength();
+      const tip = path.getPointAtLength(p * total);
+      const beacon = beaconRef.current;
+      if (beacon) {
+        beacon.setAttribute("cx", String(tip.x));
+        beacon.setAttribute("cy", String(tip.y));
+      }
+      // A track becomes the current one a little before the tip reaches its
+      // node, so the highlighted card is the one in the middle of the screen.
+      const n = metrics.nodes;
+      let count = 0;
+      for (let i = 1; i <= tracks.length; i++) {
+        if (tip.x >= n[i] - (n[i] - n[i - 1]) * 0.45) count = i;
+      }
+      setReached((prev) => (prev === count ? prev : count));
+      const last = n.length - 1;
+      const end = tip.x >= n[last] - (n[last] - n[last - 1]) * 0.4;
+      setAtEnd((prev) => (prev === end ? prev : end));
+    },
+    [metrics]
+  );
+
+  // Work out how far along the road each node sits, so a jump lands exactly on it.
+  useEffect(() => {
+    const path = pathRef.current;
+    if (!path || !metrics) return;
+    const total = path.getTotalLength();
+    nodeProgress.current = metrics.nodes.map((nx) => {
+      let lo = 0;
+      let hi = total;
+      for (let i = 0; i < 24; i++) {
+        const midLen = (lo + hi) / 2;
+        if (path.getPointAtLength(midLen).x < nx) lo = midLen;
+        else hi = midLen;
+      }
+      return total > 0 ? hi / total : 0;
+    });
+    x.set(-scrollYProgress.get() * metrics.travel);
+    update(scrollYProgress.get());
+  }, [metrics, scrollYProgress, update, x]);
+
+  useMotionValueEvent(scrollYProgress, "change", update);
+
+  const jumpToNode = useCallback(
+    (nodeIndex: number) => {
+      const section = sectionRef.current;
+      if (!section || !metrics) return;
+      const p = Math.min(1, (nodeProgress.current[nodeIndex] ?? 0) + 0.004);
+      const top = section.getBoundingClientRect().top + window.scrollY - HEADER_PX;
+      scrollPageTo(top + p * metrics.travel);
+    },
+    [metrics]
+  );
+
+  // Tabbing to a card that is off to the side brings it into view.
+  const focusHandler = (idx: number) => (e: React.FocusEvent<HTMLAnchorElement>) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const s = stage.getBoundingClientRect();
+    if (r.left < s.left + 8 || r.right > s.right - 8) jumpToNode(idx + 1);
+  };
+
+  const currentIndex = Math.max(0, Math.min(tracks.length - 1, reached - 1));
+  const currentTrack = tracks[currentIndex];
+
+  return (
+    <section
+      ref={sectionRef}
+      aria-label="The road: all tracks in order"
+      className="relative border-b border-border bg-bg"
+      style={{
+        height: `calc(100svh - ${HEADER_PX}px + ${metrics?.travel ?? 0}px)`,
+        ["--pw" as string]: "clamp(340px, 34vw, 520px)",
+        ["--gap" as string]: "clamp(48px, 6vw, 112px)",
+        ["--top" as string]: "clamp(128px, 27svh, 300px)",
+        ["--num" as string]: "clamp(5.5rem, 21svh, 14rem)",
+      }}
+    >
+      <div
+        ref={stageRef}
+        className="sticky flex flex-col overflow-clip"
+        style={{ top: HEADER_PX, height: `calc(100svh - ${HEADER_PX}px)` }}
+      >
+        {/* Where you are on the road, and a way to jump */}
+        <div className="relative z-20 shrink-0 border-b border-border bg-bg">
+          <div className="mx-auto flex h-13 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+            <p className="flex min-w-0 items-baseline gap-3">
+              <span className="font-sans text-sm font-semibold text-accent">The road</span>
+              <span className="truncate font-sans text-sm font-semibold text-text">
+                {atEnd ? "Your own system" : currentTrack.name}
+              </span>
+            </p>
+            <div
+              role="navigation"
+              aria-label="Jump to track"
+              className="flex shrink-0 items-center gap-1"
+            >
               {tracks.map((t, i) => {
-                const isReached = i <= activeIndex;
-                const isCurrent = i === activeIndex;
+                const isCurrent = !atEnd && i === currentIndex;
+                const isPassed = i < reached;
                 return (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => jumpToStop(i)}
+                    onClick={() => jumpToNode(i + 1)}
                     aria-label={`Jump to ${t.number}: ${t.name}`}
-                    className={`min-h-8 px-2 sm:px-2.5 rounded-lg font-mono text-xs font-semibold tabular-nums active:scale-[0.96] disabled:opacity-45 disabled:pointer-events-none transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer ${
+                    aria-current={isCurrent ? "step" : undefined}
+                    className={`min-h-8 cursor-pointer rounded-lg px-2.5 font-mono text-xs font-semibold tabular-nums transition-colors active:scale-[0.96] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       isCurrent
                         ? "bg-accent text-white"
-                        : isReached
+                        : isPassed
                           ? "bg-bg3 text-text hover:bg-bg4"
-                          : "text-muted hover:text-text hover:bg-bg2"
+                          : "text-muted hover:bg-bg2 hover:text-text"
                     }`}
                   >
                     {t.number}
@@ -314,297 +469,176 @@ export default function TracksShowcaseSection() {
               })}
             </div>
           </div>
+          <motion.span
+            aria-hidden="true"
+            className="absolute inset-x-0 -bottom-px block h-0.5 origin-left bg-accent"
+            style={{ scaleX: scrollYProgress }}
+          />
         </div>
 
-        {/* Scroll-Drawn Road */}
-        <div ref={roadRef} className="relative pt-6 pb-6 md:pt-16 md:pb-16">
-          {geometry && (
-            <div
-              aria-hidden="true"
-              className="hidden md:block absolute inset-0 pointer-events-none z-0"
-            >
+        <div className="flex min-h-0 flex-1 items-center">
+          <motion.ol
+            ref={trackRef}
+            style={{ x }}
+            className="relative flex w-max items-start pl-[max(1.5rem,calc((100vw-72rem)/2+2rem))] will-change-transform"
+          >
+            {/* The road itself */}
+            {metrics && (
               <svg
-                width={geometry.width}
-                height={geometry.height}
-                viewBox={`0 0 ${geometry.width} ${geometry.height}`}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-0 overflow-visible"
+                style={{ top: metrics.roadTop }}
+                width={metrics.trackWidth}
+                height={ROAD_ZONE}
+                viewBox={`0 0 ${metrics.trackWidth} ${ROAD_ZONE}`}
                 fill="none"
               >
-                <text
-                  x={geometry.startPoint.x}
-                  y={geometry.startPoint.y - 18}
-                  textAnchor="middle"
-                  fontSize={12}
-                  className="fill-muted font-sans font-semibold"
+                <path
+                  d={metrics.path}
+                  stroke="var(--border)"
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                />
+                <motion.path
+                  ref={pathRef}
+                  d={metrics.path}
+                  stroke="var(--accent)"
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                  style={{ pathLength: scrollYProgress }}
+                />
+                <circle
+                  ref={beaconRef}
+                  cx={metrics.nodes[0]}
+                  cy={ROAD_ZONE / 2}
+                  r={7}
+                  fill="var(--bg)"
+                  stroke="var(--accent)"
+                  strokeWidth={3}
+                />
+              </svg>
+            )}
+
+            {/* Opening panel: the heading slides away as the road begins */}
+            <li className="mr-[var(--gap)] flex w-[min(46vw,640px)] shrink-0 flex-col">
+              <div className="flex h-[var(--top)] flex-col justify-end pb-3">
+                <h2 className="font-display font-bold leading-[1.02] tracking-tight text-text text-[length:clamp(2rem,6.4svh,3.75rem)]">
+                  {HEADING}
+                </h2>
+              </div>
+              <div className="relative" style={{ height: ROAD_ZONE }}>
+                <span
+                  ref={(el) => {
+                    nodeRefs.current[0] = el;
+                  }}
+                  aria-hidden="true"
+                  className="absolute left-0 top-1/2 z-10 h-3 w-3 -translate-y-1/2 rounded-full bg-accent"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute left-6 top-1/2 -translate-y-[160%] font-mono text-xs font-semibold text-muted"
                 >
                   Start
-                </text>
-
-                {/* Branch lines connecting track nodes to cards */}
-                {geometry.stops.map((stop, idx) => {
-                  const isReached = idx <= activeIndex;
-                  return (
-                    <g key={tracks[idx].id}>
-                      <line
-                        x1={stop.pinX}
-                        y1={stop.pinY}
-                        x2={stop.cardX}
-                        y2={stop.pinY}
-                        stroke={isReached ? "var(--accent)" : "var(--border)"}
-                        strokeWidth={isReached ? 2 : 1.5}
-                      />
-                      <circle
-                        cx={stop.cardX}
-                        cy={stop.pinY}
-                        r={3.5}
-                        fill={isReached ? "var(--accent)" : "var(--bg)"}
-                        stroke={isReached ? "var(--accent)" : "var(--border2)"}
-                        strokeWidth={1.5}
-                      />
-                    </g>
-                  );
-                })}
-
-                {/* Resting 4px track line */}
-                <path
-                  d={geometry.mainPath}
-                  stroke="var(--border)"
-                  strokeWidth={4}
-                  strokeLinecap="round"
-                />
-
-                {/* Active scroll-drawn 4px purple fill */}
-                <motion.path
-                  ref={activePathRef}
-                  d={geometry.mainPath}
-                  stroke="var(--accent)"
-                  strokeWidth={4}
-                  strokeLinecap="round"
-                  style={{ pathLength: prefersReduced ? 1 : pathLength }}
-                />
-
-                {/* Start dot */}
-                <circle
-                  cx={geometry.startPoint.x}
-                  cy={geometry.startPoint.y}
-                  r={4.5}
-                  fill="var(--accent)"
-                />
-
-                {/* Destination terminal */}
-                <g transform={`translate(${geometry.endPoint.x}, ${geometry.endPoint.y})`}>
-                  <circle
-                    r={5}
-                    fill={isEndReached ? "var(--accent)" : "var(--bg)"}
-                    stroke={isEndReached ? "var(--accent)" : "var(--border2)"}
-                    strokeWidth={2}
-                  />
-                  <text
-                    x={0}
-                    y={24}
-                    textAnchor="middle"
-                    fontSize={12}
-                    className={`font-sans font-semibold ${
-                      isEndReached ? "fill-accent" : "fill-muted"
-                    }`}
+                </span>
+              </div>
+              <div className="max-w-md space-y-5">
+                <p className="text-base leading-relaxed text-muted">{INTRO}</p>
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <Link
+                    href="/curriculum"
+                    className="group inline-flex items-center gap-2 rounded font-sans text-sm font-semibold text-text transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    Your own system
-                  </text>
-                </g>
+                    <span>See every lesson</span>
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                  </Link>
+                  <span aria-hidden="true" className="font-mono text-xs text-muted">
+                    Keep scrolling &rarr;
+                  </span>
+                </div>
+              </div>
+            </li>
 
-                {/* Live tip beacon moved strictly via ref */}
-                {!prefersReduced && (
-                  <circle
-                    ref={beaconRef}
-                    cx={0}
-                    cy={0}
-                    r={6}
-                    fill="var(--bg)"
-                    stroke="var(--accent)"
-                    strokeWidth={2.5}
-                  />
-                )}
-              </svg>
-            </div>
-          )}
+            {tracks.map((track, idx) => (
+              <RoadPanel
+                key={track.id}
+                track={track}
+                index={idx}
+                x={x}
+                nodeX={metrics ? metrics.nodes[idx + 1] : null}
+                stageWidth={metrics?.stageWidth ?? 0}
+                state={
+                  !atEnd && idx === currentIndex
+                    ? "current"
+                    : idx < reached
+                      ? "passed"
+                      : "ahead"
+                }
+                nodeRef={(el) => {
+                  nodeRefs.current[idx + 1] = el;
+                }}
+                onCardFocus={focusHandler(idx)}
+              />
+            ))}
 
-          {/* Mobile Vertical Track Line */}
-          <div
-            aria-hidden="true"
-            className="md:hidden absolute top-6 bottom-6 left-3 w-1 rounded-full bg-border overflow-hidden pointer-events-none"
-          >
-            <motion.div
-              className="w-full h-full bg-accent origin-top"
-              style={{ scaleY: prefersReduced ? 1 : smoothProgress }}
-            />
-          </div>
-
-          {/* 8 Staggered Track Stops */}
-          <ol className="relative z-10 space-y-6 md:space-y-20">
-            {tracks.map((track, idx) => {
-              const isLeft = idx % 2 === 0;
-              const isReached = idx <= activeIndex;
-              const isCurrent = idx === activeIndex;
-              const isStart = idx === 0;
-              const actualLessons = track.modules.reduce(
-                (sum, m) => sum + m.lessons.length,
-                0
-              );
-
-              return (
-                <li
-                  key={track.id}
-                  ref={(el) => {
-                    stopRefs.current[idx] = el;
-                  }}
-                  className="relative grid grid-cols-1 md:grid-cols-12 items-center gap-4 md:gap-6 pl-8 sm:pl-10 md:pl-0"
+            {/* Destination */}
+            <li className="flex w-[max(var(--pw),56vw)] shrink-0 flex-col pr-[max(1.5rem,6vw)]">
+              <div className="flex h-[var(--top)] flex-col justify-end pb-3">
+                <p className="mb-2 font-mono text-xs font-semibold text-accent">Destination</p>
+                <p
+                  className={`font-display font-bold leading-[1.02] tracking-tight text-[length:clamp(2.25rem,8svh,5rem)] transition-colors duration-500 ${
+                    atEnd ? "text-text" : "text-border2"
+                  }`}
                 >
-                  {/* Mobile 16px Node */}
-                  <span
-                    aria-hidden="true"
-                    className={`md:hidden absolute left-1.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 transition-colors motion-reduce:transition-none ${
-                      isCurrent
-                        ? "bg-accent border-bg ring-2 ring-accent"
-                        : isReached
-                          ? "bg-accent border-accent"
-                          : "bg-bg border-border2"
-                    }`}
-                  />
-
-                  {/* Opposite Giant Milepost (T0-T7) */}
-                  <div
-                    className={`hidden md:flex md:col-span-5 flex-col justify-center ${
-                      isLeft
-                        ? "md:order-3 md:items-start md:pl-10 text-left"
-                        : "md:order-1 md:items-end md:pr-10 text-right"
-                    }`}
-                  >
-                    <motion.div
-                      initial={prefersReduced ? false : { y: 16 }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      viewport={{ once: true, amount: 0.35 }}
-                      transition={{
-                        duration: 0.45,
-                        ease: [0.16, 1, 0.3, 1],
-                      }}
-                      className="space-y-2 select-none"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`block font-display text-7xl lg:text-8xl font-bold tracking-tight tabular-nums leading-none transition-colors duration-300 motion-reduce:transition-none ${
-                          isCurrent
-                            ? "text-accent"
-                            : isReached
-                              ? "text-text"
-                              : "text-border2"
-                        }`}
-                      >
-                        {track.number}
-                      </span>
-
-                      <p className="font-mono text-xs text-muted tabular-nums">
-                        {actualLessons} lessons &middot; about {track.estimatedHours} hours
-                      </p>
-                    </motion.div>
-                  </div>
-
-                  {/* Center 16px Road Node */}
-                  <div className="hidden md:flex md:order-2 md:col-span-2 justify-center items-center">
-                    <div
-                      ref={(el) => {
-                        pinRefs.current[idx] = el;
-                      }}
-                      className={`w-4 h-4 rounded-full border-2 transition-colors duration-300 motion-reduce:transition-none ${
-                        isLeft ? "md:ml-10" : "md:mr-10"
-                      } ${
-                        isCurrent
-                          ? "bg-accent border-bg ring-4 ring-accent/25"
-                          : isReached
-                            ? "bg-accent border-accent"
-                            : "bg-bg border-border2"
-                      }`}
-                    />
-                  </div>
-
-                  {/* Track Card (animates opacity and y only so layout box stays fixed) */}
-                  <motion.div
-                    ref={(el) => {
-                      cardRefs.current[idx] = el;
-                    }}
-                    initial={prefersReduced ? false : { y: 12 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true, amount: 0.25 }}
-                    transition={{
-                      duration: 0.45,
-                      ease: [0.16, 1, 0.3, 1],
-                    }}
-                    className={`md:col-span-5 ${
-                      isLeft ? "md:order-1" : "md:order-3"
-                    }`}
-                  >
-                    <Link
-                      href={`/learn/${track.slug}`}
-                      className={`group relative block rounded-2xl border p-6 sm:p-7 overflow-hidden transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                        track.isSignature
-                          ? isCurrent
-                            ? "border-2 border-accent bg-bg2"
-                            : "border-2 border-accent/70 bg-bg2 hover:border-accent"
-                          : isCurrent
-                            ? "border-2 border-accent bg-bg"
-                            : isStart
-                              ? "border-border2 bg-bg2/60 hover:border-accent"
-                              : "border-border bg-bg hover:border-border2 hover:bg-bg2/50"
-                      }`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-0 top-0 h-1 bg-accent origin-left scale-x-0 group-hover:scale-x-100 transition-transform duration-300 ease-out motion-reduce:transition-none"
-                      />
-
-                      <div className={track.isSignature ? "space-y-5 py-2" : "space-y-4"}>
-                        <div className={`items-center justify-between gap-2 ${isStart || track.isSignature ? "flex" : "flex md:hidden"}`}>
-                          <span className="md:hidden font-mono text-xs font-semibold text-accent tabular-nums">
-                            {track.number}
-                          </span>
-                          {(isStart || track.isSignature) && (
-                            <span className="font-sans text-xs font-semibold text-accent">
-                              {isStart ? "Start here, free" : "Signature track"}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="space-y-2">
-                          <h3 className="font-display text-xl sm:text-2xl font-semibold tracking-tight text-text leading-snug group-hover:text-accent transition-colors motion-reduce:transition-none">
-                            {track.name}
-                          </h3>
-                          <p className="text-sm text-muted leading-relaxed">
-                            {TRACK_OUTCOMES[track.slug] ?? track.description}
-                          </p>
-                        </div>
-
-                        <div className="pt-4 border-t border-border flex items-center justify-between gap-3">
-                          <span className="md:hidden font-mono text-xs text-muted tabular-nums">
-                            {actualLessons} lessons &middot; {track.estimatedHours} hours
-                          </span>
-                          <span className="hidden md:inline font-sans text-xs text-muted truncate">
-                            Project: {track.heroProject.name.split(" — ")[0]}
-                          </span>
-
-                          <span className="inline-flex items-center gap-1 font-sans text-sm font-semibold text-text group-hover:text-accent transition-colors motion-reduce:transition-none shrink-0">
-                            <span>
-                              {isStart ? "Start Track 0" : `Open ${track.number}`}
-                            </span>
-                            <ArrowUpRight className="h-4 w-4 transition-transform motion-reduce:transition-none group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                          </span>
-                        </div>
-                      </div>
-                    </Link>
-                  </motion.div>
-                </li>
-              );
-            })}
-          </ol>
+                  Your own system
+                </p>
+              </div>
+              <div className="relative" style={{ height: ROAD_ZONE }}>
+                <span
+                  ref={(el) => {
+                    nodeRefs.current[tracks.length + 1] = el;
+                  }}
+                  aria-hidden="true"
+                  className={`absolute left-0 top-1/2 z-10 h-5 w-5 -translate-y-1/2 rounded-full border-2 transition-colors duration-300 ${
+                    atEnd ? "border-accent bg-accent" : "border-border2 bg-bg"
+                  }`}
+                />
+              </div>
+              <div className="max-w-md space-y-5">
+                <p className="text-base leading-relaxed text-muted">{DESTINATION}</p>
+                <Link
+                  href={`/learn/${tracks[0].slug}`}
+                  onFocus={(e) => {
+                    const stage = stageRef.current;
+                    if (!stage) return;
+                    if (e.currentTarget.getBoundingClientRect().right > stage.getBoundingClientRect().right) {
+                      jumpToNode(tracks.length + 1);
+                    }
+                  }}
+                  className="group inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 font-sans text-sm font-semibold text-white transition-transform hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+                >
+                  <span>Start at Track 0</span>
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                </Link>
+              </div>
+            </li>
+          </motion.ol>
         </div>
       </div>
     </section>
   );
+}
+
+export default function TracksShowcaseSection() {
+  const prefersReduced = useReducedMotion();
+  const [pinned, setPinned] = useState(false);
+
+  useEffect(() => {
+    const decide = () =>
+      setPinned(!prefersReduced && window.innerWidth >= 1024 && window.innerHeight >= 600);
+    decide();
+    window.addEventListener("resize", decide);
+    return () => window.removeEventListener("resize", decide);
+  }, [prefersReduced]);
+
+  return pinned ? <PinnedRoad /> : <StackedRoad />;
 }
