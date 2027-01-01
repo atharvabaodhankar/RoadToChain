@@ -133,7 +133,9 @@ body {
   font-size: 14.5px;
   line-height: 1.6;
   transition: background-color 0.2s ease, color 0.2s ease;
-  overflow-x: hidden;
+  /* clip, not hidden: hidden here turns the body into a scroll box and stops
+     every position: sticky element on the site from sticking. */
+  overflow-x: clip;
   max-width: 100%;
   width: 100%;
 }
@@ -754,3 +756,71 @@ h1, h2, h3 {
   letter-spacing: -0.025em;
 }
 
+
+/* ─── Landing page: scroll-driven reveals ────────────────────────────────────
+   Pure CSS, tied to the scroll position. Browsers without scroll timelines
+   (and visitors who ask for less motion) simply see the finished state. */
+@keyframes rtc-line-up {
+  from { transform: translateY(105%); }
+  to   { transform: translateY(0); }
+}
+@keyframes rtc-rise {
+  from { transform: translateY(48px); }
+  to   { transform: translateY(0); }
+}
+@keyframes rtc-draw {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+
+.rtc-line { display: block; overflow: hidden; padding-bottom: 0.08em; }
+.rtc-line > span { display: block; }
+.rtc-draw { transform-origin: left; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .rtc-line > span {
+      animation: rtc-line-up linear both;
+      animation-timeline: view();
+      animation-range: entry 5% entry 75%;
+    }
+    .rtc-line:nth-child(2) > span { animation-range: entry 15% entry 90%; }
+    .rtc-line:nth-child(3) > span { animation-range: entry 25% entry 100%; }
+    .rtc-rise {
+      animation: rtc-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+    .rtc-draw {
+      animation: rtc-draw linear both;
+      animation-timeline: view();
+      animation-range: entry 10% entry 100%;
+    }
+  }
+}
+
+@keyframes rtc-scroll-cue {
+  0%   { transform: scaleY(0); transform-origin: top; }
+  45%  { transform: scaleY(1); transform-origin: top; }
+  55%  { transform: scaleY(1); transform-origin: bottom; }
+  100% { transform: scaleY(0); transform-origin: bottom; }
+}
+.rtc-scroll-cue { animation: rtc-scroll-cue 2.2s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .rtc-scroll-cue { animation: none; }
+}
+
+/* Smooth scrolling (Lenis) on the landing page */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis:not(.lenis-autoToggle).lenis-stopped {
+  overflow: clip;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
