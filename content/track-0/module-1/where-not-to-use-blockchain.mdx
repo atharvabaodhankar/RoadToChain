@@ -51,11 +51,7 @@ Ethereum is one of the most used blockchains, and the one this course focuses on
 
 Storing even one photo directly on Ethereum can cost thousands of dollars in fees when the network is busy.
 
-<LessonImage
-  src="/images/track-0/blockchain_vs_database_1780492709935.png"
-  alt="Blockchain vs Database — speed, cost, and use case comparison"
-  caption="A normal database is far faster and cheaper. Use a blockchain only when people who don't trust each other must share one record."
-/>
+<LessonImage src="/images/track-0/database-or-blockchain-path.png" alt="A path with two signposts asking whether there are many writers and no trusted boss. Two wide branches marked no lead to a large normal database. One narrow path marked yes leads to a small blockchain building." caption="Most ideas leave the path early and need only a normal database; a blockchain is for many writers who have no one they all trust." width={1600} height={900} />
 
 <MistakeCallout>
   I once built a social feed that saved the full text of every post on-chain. Even a "hello world" post took 15 seconds to save and needed its own fee. The real fix: keep the post text in a normal database. If you need proof that nobody changed it, save only a tiny fingerprint of the text on-chain. The next lesson shows how that fingerprint works.

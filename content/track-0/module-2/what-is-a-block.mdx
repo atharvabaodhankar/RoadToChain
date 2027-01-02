@@ -66,11 +66,7 @@ Every block has two parts: a **Header** (a short summary) and a **Body** (the or
 - **Timestamp:** When the block was made.
 - **Difficulty and Nonce:** Used for the Proof of Work puzzle. Difficulty says how hard the puzzle is. The **nonce** is the number miners keep changing until the block's hash fits the rule.
 
-<LessonImage
-  src="/images/track-0/anatomy_of_a_block_1780492744872.png"
-  alt="Anatomy of a Block — Header fields and Body transaction list"
-  caption="A block contains a Header (previous hash, merkle root, timestamp, nonce) and a Body (transactions). The previous hash is what locks blocks in order."
-/>
+<LessonImage src="/images/track-0/blocks-linked-by-hash.png" alt="Three pages in a row. Each page has its own fingerprint badge, and a slot at the top that holds a copy of the badge from the page before it." caption="Every block carries the hash of the block before it, so changing an old block changes its hash and breaks the link to the next one." width={1600} height={900} />
 
 ---
 

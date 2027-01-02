@@ -25,11 +25,7 @@ If I hand Tejas a ₹500 note, I no longer have it. Physical cash enforces its o
 
 Without someone in the middle keeping score, I could copy-paste the same ₹500 file and send it to Tejas, Esha, and Manas at the exact same time. That is the **double-spend problem**, and for decades, the only way to stop it was to put a bank in the middle.
 
-<LessonImage
-  src="/images/track-0/double_spend_problem_1780470307108.png"
-  alt="The double-spend problem — copying digital money vs a shared ledger"
-  caption="Physical cash leaves your hand when you spend it. Digital files get copied—so without a shared rulebook, one person could spend the same balance twice."
-/>
+<LessonImage src="/images/track-0/cash-vs-copied-file.png" alt="On the left, a person hands over a banknote and is left with an empty hand. On the right, a person sends the same digital money file to three friends and still has the original." caption="A note leaves your hand when you spend it, but a file can be copied, so the same digital money could be spent again and again." width={1600} height={900} />
 
 ## See It Break: The Double-Spend Problem
 
@@ -42,12 +38,6 @@ Try sending the same balance twice in the simulator below. Notice how a single b
 - **A bank is a single admin with a spreadsheet:** Fast and convenient, but that one admin can freeze your account, alter rows, or go offline.
 - **A blockchain is a shared ledger:** Everyone runs the same balance sheet. If I try to cheat and send the same coin twice, Tejas and Esha's computers reject my second payment automatically.
 - **Don't over-engineer it:** I only reach for a blockchain when strangers need to share truth *without* trusting one company in the middle.
-
-<LessonImage
-  src="/images/chapters/trust-ledger.jpg"
-  alt="Centralized server vs distributed ledger"
-  caption="One central server is fast—until it censors you or goes down. A shared ledger removes the single gatekeeper."
-/>
 
 <AIAgentPlaybook
   title="Simulate a Shared Ledger with AI"

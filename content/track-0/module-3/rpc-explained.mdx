@@ -130,11 +130,7 @@ You don't need to memorise this. You should be able to read it: pick a network, 
 
 When you call a smart contract, one more step is needed. Your app has to turn something like "vote for number 42" into bytes the contract understands. A file that describes the contract makes that possible. You will meet it in Track 1, in [ABI as translator](/learn/track-1/module-3/abi-as-translator).
 
-<LessonImage
-  src="/images/track-0/rpc_abi_evm_1780492899017.png"
-  alt="The path from your app to the blockchain, with RPC carrying the message to a node"
-  caption="RPC is the middle of the path: it carries the message from your app to a node. The steps on either side of it are covered in Track 1."
-/>
+<LessonImage src="/images/track-0/one-phone-line-and-backup.png" alt="A phone app has two lines to a group of connected computers. The upper line is cut. The lower backup line to another computer still works, and the network itself is fine." caption="An RPC URL is your line to one node, so if that line fails the blockchain is still running and a second line still reaches it." width={1600} height={900} />
 
 <RealityCheck>
   Free RPC URLs limit how many questions you can ask. Ask too many and you get the error **"429 Too Many Requests"**. The blockchain is fine. Your phone line is just busy. Wait, use your own RPC URL, or keep a second one as a backup.
