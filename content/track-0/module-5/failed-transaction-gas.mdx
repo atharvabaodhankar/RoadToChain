@@ -93,11 +93,7 @@ Because gas is charged even on failure, every attempt costs the attacker real mo
 | **Reverted:** a check failed | Only the gas used up to the check |
 | **Out of gas:** the gas limit was too low | Usually the whole gas limit, because all of it was used |
 
-<LessonImage
-  src="/images/track-0/failed_transaction_gas.png"
-  alt="Failed transaction gas — why you still pay gas when execution reverts"
-  caption="When a transaction reverts, state changes are rolled back — but the EVM already executed code to reach the revert point. Validators spent real computation, so gas is still charged up to the failure."
-/>
+<LessonImage src="/images/track-0/taxi-to-closed-restaurant.png" alt="A taxi drives part of a road and stops at a closed restaurant. The passenger pays the driver for the part that was driven. The rest of the road is not charged." caption="When a check fails you get nothing, but you still pay for the gas used to reach it, and not for the part that never ran." width={1600} height={900} />
 
 ---
 

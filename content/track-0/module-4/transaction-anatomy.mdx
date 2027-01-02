@@ -91,11 +91,7 @@ Did you notice that there is no `from` field? It isn't needed. Nodes work out th
 
 <Diagram type="transaction-lifecycle" caption="A transaction is signed, sent, held in the mempool, picked by a validator, and saved in a block." />
 
-<LessonImage
-  src="/images/track-0/transaction_fields_anatomy_1780493094746.png"
-  alt="Transaction fields anatomy — nonce, gasLimit, to, value, data, chainId, and signature"
-  caption="The parts of an Ethereum transaction. The signature covers all the other fields, so none of them can be changed later. In this picture the signature is shown as its three parts: v, r and s."
-/>
+<LessonImage src="/images/track-0/sealed-letter-order-42.png" alt="A large letter lists order 42, to Tejas, 0.1 ETH and a gas limit, closed with a wax seal that covers every row. A smaller copy with a changed row has a cracked seal and is refused." caption="The signature covers every other field, so if anyone changes a single one, the seal breaks and the transaction is refused." width={1600} height={900} />
 
 ---
 

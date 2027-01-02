@@ -66,11 +66,7 @@ Each opcode has a gas cost set by Ethereum's rules:
 
 <GasCostVisualizer />
 
-<LessonImage
-  src="/images/track-0/why_gas_exists_1780493034018.png"
-  alt="Why gas exists — EVM opcode pricing and the infinite loop prevention mechanism"
-  caption="Gas is the metering system that stops endless programs from freezing the shared EVM. Every opcode has a cost set by the rules; if you run out of gas, execution halts immediately."
-/>
+<LessonImage src="/images/track-0/endless-loop-with-fuel.png" alt="On the left, a cart circles a track for ever while others wait. On the right, the cart has a fuel gauge that reaches empty, so it stops and the next cart can go." caption="Every step uses some gas, so even a program that never ends has to stop when its gas runs out." width={1600} height={900} />
 
 | Opcode | Gas cost | What it does |
 |--------|----------|-----|

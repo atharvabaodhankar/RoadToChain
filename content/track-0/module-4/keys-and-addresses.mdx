@@ -80,11 +80,7 @@ This uses a kind of maths called an elliptic curve. Ethereum uses one named `sec
 
 You already know what a [hash](/learn/track-0/module-2/what-is-a-block) is: a fingerprint of some data. Ethereum hashes the public key with a function called **Keccak-256**, keeps the last 20 bytes, and puts `0x` in front. That is your address.
 
-<LessonImage
-  src="/images/track-0/key_derivation_chain_1780492952633.png"
-  alt="Key derivation chain — private key to public key to Ethereum address"
-  caption="A random number becomes a private key, the private key becomes a public key, and a hash of the public key becomes your address."
-/>
+<LessonImage src="/images/track-0/ring-wax-gate.png" alt="A signet ring leads to its pattern in wax, which leads to a name plate on a castle gate. An arrow going back from the gate to the ring is crossed out." caption="Your private key gives your public key, and that gives your address, but nobody can work backwards from the address to the key." width={1600} height={900} />
 
 The same private key **always** gives the same address. That is why you can move to a new phone and still have the same account.
 
