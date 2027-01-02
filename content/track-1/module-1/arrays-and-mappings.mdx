@@ -47,11 +47,7 @@ Read the arrow as "leads to": *an address leads to a yes or no*. `isMember[msg.s
 
 How does it find the locker without searching? It hashes the address to work out which storage slot to look in. Same address, same slot, every time.
 
-<LessonImage
-  src="/images/track-1/arrays_vs_mappings_1780577155868.png"
-  alt="Searching an array one entry at a time, compared with going straight to a mapping entry"
-  caption="To find Carol in an array, you check one entry after another until you reach Carol. With a mapping, you go straight to the right entry."
-/>
+<LessonImage src="/images/track-1/checklist-and-lockers.png" alt="On the left, a person checks a long list one row after another. On the right, a person walks straight to one open locker in a wall of lockers." caption="Finding a name in an array takes longer as the list grows, but a mapping takes you straight to the right locker every time." width={1600} height={900} />
 
 So why not always use mappings? They have one strange habit. **A mapping doesn't know who is in it.** There is no length and no list of keys. And if you open a locker nobody has ever used, you don't get an error. You get the empty value: `false`, `0`, or the zero address.
 

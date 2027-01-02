@@ -47,11 +47,7 @@ Your Solidity file
 
 The compiler also produces a second file, the **ABI**, which lists the contract's functions so that apps know how to call them. That is the [next lesson](/learn/track-1/module-3/abi-as-translator).
 
-<LessonImage
-  src="/images/track-1/contract_deployment_address_1780577375672.png"
-  alt="A Solidity file is compiled, sent in a transaction with no recipient, and run by every validator"
-  caption="The deployment transaction has no recipient. Each validator runs the constructor for itself, and they all arrive at the same contract address."
-/>
+<LessonImage src="/images/track-1/letter-with-no-address.png" alt="An envelope with no recipient carries compiled code. A worker runs the setup step once. The result is placed as a new book on a shelf with its own address." caption="Deploying is a transaction with no recipient: the constructor runs once, and the finished code is saved at a brand new address." width={1600} height={900} />
 
 <RealityCheck>
   **The constructor disappears.** It runs once, sets the first values, and is not part of the code that gets saved. That is why nobody can call it again later to make themselves the owner.

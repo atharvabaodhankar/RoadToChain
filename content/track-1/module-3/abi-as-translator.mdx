@@ -48,11 +48,7 @@ When the contract receives this, it compares the first 4 bytes with the selector
 
 Notice what went into the hash: the name and the **types**, with no spaces and no parameter names. Change one type and you get a completely different selector.
 
-<LessonImage
-  src="/images/track-1/abi_encoding_flow_1780577300038.png"
-  alt="contract.vote(42) is turned into a selector and a 32-byte value with the help of the ABI"
-  caption="The same journey for vote(42). 2a is 42 in hexadecimal. Simple values take 32 bytes each; text and lists need a little more."
-/>
+<LessonImage src="/images/track-1/abi-phrasebook.png" alt="An app says transfer. A phrasebook called the ABI turns the word into a strip with three parts: which button, to whom and how much. A contract presses the matching button." caption="The contract understands only bytes, so the ABI translates your function call into which button to press and the values to use." width={1600} height={900} />
 
 ---
 

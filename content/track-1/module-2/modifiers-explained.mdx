@@ -40,11 +40,7 @@ modifier onlyOwner() {
 - **`_;`** is the gate turning. Solidity runs the function's own code at exactly that spot.
 - Anything **after `_;`** runs once the function has finished. You will rarely see this. The best-known use is a lock against [reentrancy](/learn/track-1/module-5/reentrancy-explained), an attack where a function is called again before it has finished.
 
-<LessonImage
-  src="/images/track-1/modifiers_execution_flow_1780577213690.png"
-  alt="A call passes through two modifiers before the function body runs"
-  caption="Each check runs in order, and the function body runs last. One correction: when a check fails, only the gas you had not used yet comes back. You still pay for the work done so far."
-/>
+<LessonImage src="/images/track-1/modifier-turnstile.png" alt="A person taps a card, a turnstile turns, and they enter a room to work. A second person fails the check and is sent back before reaching the turnstile." caption="The check in a modifier runs first, the _; line is the gate turning, and only then does the function itself run." width={1600} height={900} />
 
 ---
 

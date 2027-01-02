@@ -47,11 +47,7 @@ When a function works with something bigger than a single number, Solidity makes
 - **`memory` is a photocopy.** It is a temporary working area. You can scribble on it freely, and it goes in the shredder when the function ends.
 - **`calldata` is the sealed letter.** It is the information the caller sent with the transaction. You can read it, but you can't change it. Because nothing gets copied, it is usually the cheapest way to take in text or lists.
 
-<LessonImage
-  src="/images/track-1/storage_vs_memory_calldata_1780577109693.png"
-  alt="Solidity storage, memory and calldata side by side"
-  caption="Storage is permanent, memory is temporary, calldata is read-only. Treat the gas numbers as a rough guide: memory, for example, costs about 3 gas for each 32 bytes, not for each byte."
-/>
+<LessonImage src="/images/track-1/wall-photocopy-sealed-letter.png" alt="Three places for data. Storage is a stone wall being carved. Memory is a photocopy that goes into a shredder. Calldata is a sealed letter that can only be read." caption="Change storage and the change is saved, change a memory copy and it is thrown away, and calldata can only be read." width={1600} height={900} />
 
 ---
 

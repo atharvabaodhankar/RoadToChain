@@ -36,11 +36,7 @@ Think of a server room with a card scanner on the door.
 
 `onlyOwner` is that scanner, written once and placed on every door that needs it.
 
-<LessonImage
-  src="/images/track-1/onlyowner_msg_sender_1780577240583.png"
-  alt="The owner's wallet passes the onlyOwner check and a random wallet is refused"
-  caption="The network fills in msg.sender itself. A caller cannot simply claim to be someone else."
-/>
+<LessonImage src="/images/track-1/keycard-scanner-compares.png" alt="A card scanner compares the card of the person calling with the registered owner card. When the shapes match, the door opens. When they differ, the call reverts." caption="onlyOwner compares the address calling right now with the saved owner, and the function runs only if they are the same." width={1600} height={900} />
 
 ---
 

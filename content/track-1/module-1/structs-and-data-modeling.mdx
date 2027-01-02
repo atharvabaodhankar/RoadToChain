@@ -64,11 +64,7 @@ slot 2: score       (16) + empty
 
 Think of a suitcase. Two pairs of shoes fit side by side, but not if you put a coat between them. Filling a new slot costs roughly 20,000 gas, so one badly placed field is paid for by every player who uses it.
 
-<LessonImage
-  src="/images/track-1/structs_data_modeling_1780577172488.png"
-  alt="A Voter struct, a mapping from address to Voter, and the storage slots behind it"
-  caption="A struct, a mapping that finds it, and the slots behind it. Look at the first two fields: an address (20 bytes) and a bool (1 byte) are small enough to share one slot."
-/>
+<LessonImage src="/images/track-1/shoes-and-coat-packing.png" alt="The same two pairs of shoes and one coat are packed twice. With the coat in between they need three suitcases. With the shoes side by side they need two." caption="Solidity packs fields in the order you write them, so putting the small ones next to each other saves a whole slot." width={1600} height={900} />
 
 <RealityCheck>
   Solidity will **not** reorder your fields for you. Put the small ones (`uint128`, `uint64`, `address`, `bool`) next to each other.

@@ -37,11 +37,7 @@ There is one catch, and it decides everything: **a contract cannot hear its own 
 
 So ask one question about each piece of data: *does a rule in the contract need this later?* If yes, use storage. If only people and websites need it, use an event.
 
-<LessonImage
-  src="/images/track-1/events_vs_storage_1780577203417.png"
-  alt="Writing to storage compared with emitting an event"
-  caption="Storage can be read by contracts and is expensive. Events go into the transaction's logs, which only outside apps can read. The exact saving depends on how much data you log."
-/>
+<LessonImage src="/images/track-1/vault-and-megaphone.png" alt="A contract can put things into a vault and read them again. It also has a megaphone that points at a laptop outside, with no way for the sound to come back." caption="A contract can read its storage again but never its own events, so use an event for anything only your website needs." width={1600} height={900} />
 
 ---
 

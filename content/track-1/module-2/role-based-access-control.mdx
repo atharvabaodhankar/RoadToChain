@@ -35,11 +35,7 @@ In a contract this is called **role-based access control**, or **RBAC**. Each ro
 - `PAUSER_ROLE` can pause the contract, and nothing else.
 - `DEFAULT_ADMIN_ROLE` hands out badges and takes them back. It is the HR office.
 
-<LessonImage
-  src="/images/track-1/role_based_access_control_1780577254881.png"
-  alt="DEFAULT_ADMIN_ROLE manages MINTER_ROLE and PAUSER_ROLE, and ordinary users have no role"
-  caption="The admin role gives out and takes back the other roles. The minter cannot pause, and the pauser cannot mint."
-/>
+<LessonImage src="/images/track-1/badges-for-one-door.png" alt="An admin hands out two different badges. The minter badge opens only the mint door, and the pauser badge opens only the pause door." caption="Each role opens one door only, so one leaked key is a bad day and not a disaster." width={1600} height={900} />
 
 ---
 
