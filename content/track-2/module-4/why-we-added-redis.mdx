@@ -66,11 +66,7 @@ Look, fetch, remember. Almost every cache you will ever read has this shape.
 
 `ex: 86400` tells Redis to throw the note away after 86,400 seconds, which is one day. This is called a **TTL**, short for "time to live". Without it, notes pile up until the memory is full. Socio3 keeps its notes for seven days.
 
-<LessonImage
-  src="/images/track-2/ipfs_vs_redis_caching_latency_1780631039332.png"
-  alt="Asking an IPFS gateway takes seconds, while asking Redis takes milliseconds"
-  caption="Same answer, shorter trip. The first visitor still waits. Everyone after that does not."
-/>
+<LessonImage src="/images/track-2/long-trip-or-sticky-note.png" alt="For the first visitor, a messenger goes from library to library to find a book. Later visitors get the answer from a sticky note on the desk." caption="Same answer, shorter trip. The first visitor still waits for the search. After that, Redis keeps a copy close by." width={1600} height={900} />
 
 How big is the difference? In Socio3, with Redis on a server in the middle, a first load took about 1.5 seconds and a repeat load about 65 milliseconds. (An [indexer](/learn/track-2/module-5/why-blockchain-needs-indexers) arrived at the same time and did part of that work. You'll meet it in the next module.) Your numbers will be different, so measure them. Open the Network tab in DevTools and load the same file twice, once from a gateway and once from your cache. You're comparing seconds with milliseconds.
 

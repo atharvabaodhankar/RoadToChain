@@ -36,11 +36,7 @@ Browser ── POST /api/upload-image (a photo, no key) ──► Express server
 Browser ◄─────────────── { cid: "bafy..." } ───────────────┘
 ```
 
-<LessonImage
-  src="/images/track-2/express_ipfs_proxy_flow_1780631022860.png"
-  alt="The browser sends a photo to an Express server, which checks it and passes it to IPFS"
-  caption="The key is used in one place only: between your server and Pinata."
-/>
+<LessonImage src="/images/track-2/upload-desk-three-checks.png" alt="A photo goes from a laptop through three checks on a server, who are you, too often, and small image, and only then is sent on to file storage with the server's key." caption="The cheap checks come first. The key is used in one place only: between your server and the storage." width={1600} height={900} />
 
 The order matters. The cheap checks come first, so that a bad request is refused before it costs you anything.
 

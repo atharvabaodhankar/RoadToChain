@@ -50,11 +50,7 @@ It reads well, and that is the trap. The first call gets a list of addresses. Th
 
 With 30 voters, that is 31 questions. With 1,000 voters, it is 1,001. This shape is so common that it has a name, the **N+1 problem**: one question to get the list, and N more to get the details.
 
-<LessonImage
-  src="/images/track-2/rpc_read_scaling_disaster_1780630963009.png"
-  alt="Ten reads reach the node easily, while a thousand reads hit the rate limit"
-  caption="The code is identical on both sides. Only the length of the list is different."
-/>
+<LessonImage src="/images/track-2/one-refused-read-blank-page.png" alt="A laptop sends a huge queue of questions to one node. The node answers almost all of them and refuses one, and every answer is thrown in the bin. The phone shows a blank page." caption="One question for the list, one more for every voter. With Promise.all, a single refused question throws away all the good answers." width={1600} height={900} />
 
 Somewhere along the way, the node has had enough and starts to answer `429 Too Many Requests`. You met that error in Track 0. Here is the cruel part: **999 good answers don't save you.** `Promise.all` is all or nothing. One refused request, and the whole list is thrown away. That is your white screen.
 

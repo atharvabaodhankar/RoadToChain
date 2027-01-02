@@ -33,11 +33,7 @@ With serverless functions, there isn't one server that is always on. When visito
 
 The way out is a Redis service that you can also talk to with ordinary web requests. **Upstash** is one, and it's the one Socio3 uses. Ask, get an answer, hang up. No line stays open, so there is nothing to run out of.
 
-<LessonImage
-  src="/images/track-2/nextjs_redis_caching_flow_1780631049409.png"
-  alt="A Next.js API route looks in Redis first, and goes to IPFS only if nothing is saved"
-  caption="What you are about to build: look, fetch, remember."
-/>
+<LessonImage src="/images/track-2/shortcut-closed-long-road.png" alt="A map with two roads to the same finish. The short road past Redis is closed by a barrier, and the car still arrives on the long road past IPFS." caption="Redis is only a shortcut. If it is closed, take the long road. A broken cache should make your app slower, never broken." width={1600} height={900} />
 
 ---
 

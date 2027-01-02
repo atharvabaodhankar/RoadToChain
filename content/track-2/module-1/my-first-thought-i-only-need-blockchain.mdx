@@ -95,11 +95,7 @@ I thought voting needed no backend. Really, I had handed its work to MetaMask wi
 2. **Carrying the messages.** Every question my page asked went through MetaMask to a node.
 3. **Saying who you are.** Whatever address came back, the voting page used as "you".
 
-<LessonImage
-  src="/images/track-2/react_direct_rpc_architecture_1780630917093.png"
-  alt="A React app talking to MetaMask, which talks to a node, which reads the smart contract"
-  caption="The voting part of v0.1. Every read and every vote travels down this one line."
-/>
+<LessonImage src="/images/track-2/wallet-doing-three-jobs.png" alt="A web page, a wallet, a node and a contract in one line. The wallet holds a key, an envelope and a name badge at the same time." caption="The path of every vote in the first version. MetaMask was quietly doing three jobs: keeping the key, carrying the messages and saying who you are." width={1600} height={900} />
 
 <KeyConfusion>
   **"So is connecting a wallet the same as logging in?"**

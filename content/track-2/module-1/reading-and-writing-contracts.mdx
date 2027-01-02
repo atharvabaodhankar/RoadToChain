@@ -40,11 +40,7 @@ You know these two from Track 0. Here is what they mean for your interface:
 
 That last row is the one that got me.
 
-<LessonImage
-  src="/images/track-2/contract_read_vs_write_flow_1780630945028.png"
-  alt="A contract read returns at once, while a write goes through signing, waiting and a block"
-  caption="A read is one step. A write has several, and the user is waiting through all of them."
-/>
+<LessonImage src="/images/track-2/sent-is-not-done.png" alt="Top: reading is one look at a ballot box. Bottom: writing goes through three stations, Approve, Sent and In a block. The ballot is in the box only at the last station." caption="A read is one step. After a write is sent, nothing has changed yet. Refresh the count only when the vote is in a block." width={1600} height={900} />
 
 ---
 

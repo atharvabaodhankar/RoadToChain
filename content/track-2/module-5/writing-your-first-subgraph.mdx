@@ -181,11 +181,7 @@ Open the subgraph in Studio and watch it catch up. Then try your question in the
 
 There it is. One question, sorted, with the latest details attached, and not a single loop.
 
-<LessonImage
-  src="/images/track-2/subgraph_development_pipeline_1780631102124.png"
-  alt="The steps from schema and manifest to handlers, build and deployment"
-  caption="The whole path. After the first time, changing a subgraph is the same few commands again."
-/>
+<LessonImage src="/images/track-2/start-at-your-block.png" alt="A long road of blocks. One walker starts at block 0 and has to cross a long empty stretch. Another starts at the block where the contract was deployed, where the events begin." caption="Set startBlock to the block of your deployment. Your contract has no events before it, so reading earlier blocks only costs you time." width={1600} height={900} />
 
 In your app, send that text as a normal POST request to the **query URL** that Studio shows you. Do it from a server route if the URL contains an API key. And note that `voteCount` arrives as text, `"3"`, not as a number, because it may be too big for JavaScript.
 

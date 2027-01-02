@@ -39,11 +39,7 @@ You give it a small set of instructions called a **subgraph**. Think of the pers
 5. Your app asks for the rows, using GraphQL
 ```
 
-<LessonImage
-  src="/images/track-2/the_graph_indexing_architecture_1780631090166.png"
-  alt="Blocks flow into Graph Node, your handlers turn events into rows, and the rows are served with GraphQL"
-  caption="You write only the middle part: what to do when an event arrives."
-/>
+<LessonImage src="/images/track-2/event-becomes-a-row.png" alt="An event comes out of a block, a clerk with an instruction sheet handles it, one row in a table grows, and a phone asks the table for the sorted list." caption="An event arrives, your handler changes one row, and your app asks the database. You write only the part in the middle." width={1600} height={900} />
 
 ---
 

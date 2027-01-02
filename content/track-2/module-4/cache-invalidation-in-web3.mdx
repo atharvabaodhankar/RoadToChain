@@ -39,11 +39,7 @@ In the last two lessons, caching was easy, because files on IPFS never change. T
 
 So before you cache anything, ask one question: **"When does this stop being true?"** If the answer is "never", relax. If the answer is "at any moment", you need a plan for throwing the note away. That is called **invalidation**.
 
-<LessonImage
-  src="/images/track-2/web3_cache_invalidation_matrix_1780631060211.png"
-  alt="Files on IPFS can be cached forever, while contract values must be refreshed when events arrive"
-  caption="Two kinds of data, two different plans."
-/>
+<LessonImage src="/images/track-2/two-kinds-of-sticky-note.png" alt="Left: a note about a photo stays pinned to the wall. Right: when a new vote arrives, the note with the old vote count is pulled off and thrown away." caption="Before you cache something, ask when it stops being true. A file on IPFS never changes. A vote count can change with every block." width={1600} height={900} />
 
 ---
 

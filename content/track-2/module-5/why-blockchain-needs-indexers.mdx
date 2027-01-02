@@ -72,11 +72,7 @@ Now ask, *"which lockers hold more than 100 votes?"* There is no list for that. 
 
 Could you write a loop in Solidity instead? Yes. ChainElect's `getWinner()` does: it opens every candidate's locker and keeps the highest count. With a few candidates, that's fine. But the loop grows with the list, and one day the call runs out of gas.
 
-<LessonImage
-  src="/images/track-2/blockchain_sort_filter_bottleneck_1780631079037.png"
-  alt="Sorting directly from a contract means reading everything, while an indexer can answer at once"
-  caption="Left: read everything to find ten. Right: ask someone who already has the list."
-/>
+<LessonImage src="/images/track-2/wall-of-lockers-and-notebook.png" alt="A wall of closed lockers stands for a contract, and one person does not know which to open. Beside it, a person with a notebook keeps a sorted list and gives a visitor the answer." caption="A contract can open one locker quickly, but it keeps no list. An indexer writes down every change, so you can simply ask for the top 10." width={1600} height={900} />
 
 ---
 

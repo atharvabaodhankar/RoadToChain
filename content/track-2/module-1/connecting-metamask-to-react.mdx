@@ -33,11 +33,7 @@ Think of a phone call. "Hello?" is only the start. The other person can hand the
 - **They go into a tunnel.** The user switches to another network, and your contract isn't there.
 - **They hang up, or never pick up.** They disconnect, or click "Reject". That is a normal choice, not a crash.
 
-<LessonImage
-  src="/images/track-2/metamask_connection_lifecycle_1780630932201.png"
-  alt="React asks MetaMask for accounts, checks the chain ID, asks for a network switch, and listens for account and chain changes"
-  caption="What the page and the wallet say to each other. The picture uses 137, which is Polygon mainnet. Our test network, Amoy, is 80002."
-/>
+<LessonImage src="/images/track-2/two-checks-before-voting.png" alt="A person walks through two gates, Connected and Right network, before reaching the Vote button. Each gate has a side path to a button that fixes the problem and leads back." caption="Connected and on the right network are two separate facts. Check both, in this order, before showing a button that sends a transaction." width={1600} height={900} />
 
 What actually happens on the wrong network? It is stranger than an error. Your contract's address on that network usually has no code. A read fails with a confusing message. A write can be worse: a transaction sent to an address with no code **succeeds, does nothing, and still costs a fee**. On mainnet, that is real money.
 
@@ -169,12 +165,6 @@ If `wasRejected(connect.error)` is true, say "Connection cancelled" and leave th
 <LessonChallenge id="connecting-metamask-break-it">
 Build the button, then try to break it. Connect, switch to another account, switch to another network, press "Reject" on the switch request, and refresh the page. Write down what the button showed each time. Which case surprised you, and what would a user who doesn't know the word "network" think it meant?
 </LessonChallenge>
-
-<LessonImage
-  src="/images/chapters/ai-agent-web3.jpg"
-  alt="An AI agent working on a Web3 frontend"
-  caption="AI can write the hooks in seconds. Trying the awkward cases is still your job."
-/>
 
 <AIAgentPlaybook
   title="Wire a Wallet Button That Notices Everything"

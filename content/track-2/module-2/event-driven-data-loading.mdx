@@ -53,11 +53,7 @@ Page opens
    └─ 2. LISTEN     a new Voted event arrives ──────► add 1 to the tally
 ```
 
-<LessonImage
-  src="/images/track-2/event_driven_data_loading_1780630982827.png"
-  alt="Events travel from the contract through a node to a React listener, which updates the page"
-  caption="The page stops asking 'has anything changed?' and waits to be told."
-/>
+<LessonImage src="/images/track-2/catch-up-then-listen.png" alt="Old events are copied from a shelf into a notebook once. New events arrive from a radio and are added to the same notebook." caption="Read the past once, then wait to be told. Both steps write to the same list, so nothing has to be read again and again." width={1600} height={900} />
 
 You wrote step 1 in the last lesson. wagmi has a hook for step 2. I keep each vote under its own name, and you'll see why in a moment:
 
