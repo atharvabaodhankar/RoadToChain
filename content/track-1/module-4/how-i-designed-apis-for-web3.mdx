@@ -61,11 +61,7 @@ Before you build any feature, ask which layer owns it.
 | **Backend** | The secrets: API keys, logins, limits | Uploads stop. Votes are still safe |
 | **Frontend** | What you see, and asking the wallet to sign | People can still reach the contract another way |
 
-<LessonImage
-  src="/images/track-1/web3_api_ownership_model.png"
-  alt="The frontend talks to a backend, which talks to IPFS and the smart contract"
-  caption="The backend guards the uploads. One detail to add to the picture: when a user votes, their own wallet sends that transaction straight to the network."
-/>
+<LessonImage src="/images/track-1/who-holds-which-key.png" alt="Two routes lead from a web page. Files go through a backend that holds a secret key and then to file storage. Votes go from your own wallet straight to the blockchain." caption="The backend guards the secret key for file uploads, while your own wallet signs a vote and sends it straight to the blockchain." width={1600} height={900} />
 
 Look at the last column. To test a design, imagine your server on fire. If the votes are still correct and countable, you built it right.
 

@@ -37,11 +37,7 @@ Radhika's college wants to elect a class representative. Before any Solidity, wr
 
 Why bother? Because you will use this list to check the code, whether you wrote it or AI did. Without it, all you can ask is "does it compile?", and broken contracts compile every day.
 
-<LessonImage
-  src="/images/track-1/voting_system_architecture_1780577426517.png"
-  alt="A voting app in three layers: the frontend, the voting contract, and the blockchain state"
-  caption="The page calls the contract, and the contract updates the blockchain. Look closely at hasVoted: this picture uses a mapping. Our version 1 below uses a list instead, and that small choice is its weak spot."
-/>
+<LessonImage src="/images/track-1/three-voting-rules.png" alt="Three rules of a vote. Only the organiser can add names to the list, voters can pick only from that list, and a voter who comes back a second time is stopped." caption="Write down the three rules first, because they are what you check the code against." width={1600} height={900} />
 
 ---
 

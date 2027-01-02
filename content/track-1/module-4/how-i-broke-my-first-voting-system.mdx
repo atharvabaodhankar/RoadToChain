@@ -80,11 +80,7 @@ With the numbers above, `vote()` hits that cap at around 6,700 voters. From then
 
 "But my club has 400 people. That is nowhere near 6,700." True, and a vote can still fail. Your wallet estimates the gas **before** it sends. If thirty other votes land first, your loop is now thirty steps longer than the estimate. If the spare gas doesn't cover it, the vote runs out halfway, and you still pay.
 
-<LessonImage
-  src="/images/track-1/gas_disaster_antipatterns_1780577437441.png"
-  alt="Three patterns that break contracts: looping over a growing array, storing text on-chain, and mixing heavy work into a write"
-  caption="Three patterns to look for in any contract. The numbers in the picture are rough illustrations. The measured ones are in the table above."
-/>
+<LessonImage src="/images/track-1/too-big-for-one-transaction.png" alt="The same opening in a wall is shown twice. A trolley with one small box goes through. A trolley with a huge pile of boxes is stuck in front of it." caption="One transaction may use only so much gas, so a small job fits and one that does or stores too much never does, however much you are willing to pay." width={1600} height={900} />
 
 <RealityCheck>
   A growing loop is also a gift to an attacker. If joining the list is cheap, someone can join from thousands of addresses until the function no longer fits. Nobody's key was stolen, and your contract is still finished.

@@ -63,11 +63,7 @@ Take it line by line:
 
 `msg.sender` is inside the hash, so Manas can't cash Tejas's voucher. Good. But call it again with the same two values, and every line passes again.
 
-<LessonImage
-  src="/images/track-1/replay_attack_nonce.png"
-  alt="Two replay attacks: the same signature used on a second network, and the same signature used twice on one contract"
-  caption="This lesson is about the right side: the same signature, sent again. The left side, a copy used on another network, comes back in Track 6."
-/>
+<LessonImage src="/images/track-1/photocopied-cheque.png" alt="One signed cheque is photocopied three times. A bank clerk pays every copy, because there is no list of cheques that were already used." caption="A signature can be copied and stays valid, so a contract that does not remember which vouchers were used will pay for every copy." width={1600} height={900} />
 
 ---
 

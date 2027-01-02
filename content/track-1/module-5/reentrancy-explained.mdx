@@ -98,11 +98,7 @@ contract Attacker {
 
 `receive()` presses the button again. The vault hasn't reached `balances[msg.sender] = 0` yet, so the check passes again. If ten people put in 1 ETH each, the attacker adds 1 ETH and leaves with 11.
 
-<LessonImage
-  src="/images/track-1/reentrancy_attack.png"
-  alt="Timeline of a reentrancy attack: deposit, withdraw, and withdraw again before the balance is updated"
-  caption="Follow step 4. The balance still says 1 ETH, because the line that clears it hasn't run yet."
-/>
+<LessonImage src="/images/track-1/atm-writes-too-late.png" alt="A cash machine shows a balance of 100. It pays out, the hand presses again, and it pays again in a loop. The notebook where the balance should be updated is not reached." caption="The machine pays before it updates the balance, so pressing the button again in between pays out again and again." width={1600} height={900} />
 
 ---
 

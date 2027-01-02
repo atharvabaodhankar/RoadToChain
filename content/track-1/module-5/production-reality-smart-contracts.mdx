@@ -100,11 +100,7 @@ Serious projects use three more tools. You only need the idea for now:
 - **A way to replace the code.** In an [upgradeable contract](/learn/track-6/module-3/contract-upgrades-uups), the address stays and the logic behind it can be swapped. You can fix bugs. But whoever controls the swap can change every rule.
 - **Someone watching.** A monitoring service sends you an alert when money leaves unusually fast or an admin function is called. Events make this possible, which is one more reason to emit them.
 
-<LessonImage
-  src="/images/track-1/production_smart_contracts.png"
-  alt="Checklists for before, during and after deploying a contract"
-  caption="Use it as a packing list. Audit prices and times vary a lot, and a small practice project doesn't need every box."
-/>
+<LessonImage src="/images/track-1/who-holds-the-switch.png" alt="On the left, one person holds the only key to a control lever and a thief reaches for it. On the right, the same lever needs three of five keys, and there is a clock and an alarm bell beside it." caption="One stolen key should not be enough: real projects ask for several keys, make changes wait in public, and have someone watching." width={1600} height={900} />
 
 ---
 

@@ -76,11 +76,7 @@ Tejas sees a website offering a free NFT and presses **Claim**. The trap calls t
 
 It is like a guard who lets a stranger in because you are standing somewhere in the same queue. Change the check to `msg.sender == owner`, and the vault sees the trap contract at the door and refuses.
 
-<LessonImage
-  src="/images/track-1/beginner_security_mistakes.png"
-  alt="Three common mistakes: checking tx.origin, not checking inputs, and number overflow in old Solidity"
-  caption="Mistake 3 is mostly history. Since Solidity 0.8, a number that gets too big makes the transaction revert. If AI gives you code that starts with an older version, ask for a new one."
-/>
+<LessonImage src="/images/track-1/who-is-really-at-the-door.png" alt="Tejas taps a button on a trap contract, and the trap calls the vault. The tx.origin line reaches past the trap to Tejas. The msg.sender line stops at the trap. Coins flow from the vault to an attacker." caption="tx.origin looks past the trap and sees the owner, while msg.sender sees who is really standing at the door." width={1600} height={900} />
 
 ---
 

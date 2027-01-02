@@ -100,11 +100,7 @@ Four changes, and each one removes a slot or a string.
 
 You also see **custom errors**, such as `AlreadyVoted()`, in place of text messages. They are cheaper to deploy, and cheaper when a call is refused.
 
-<LessonImage
-  src="/images/track-1/storage_slot_packing.png"
-  alt="Small values spread over four storage slots compared with the same values packed into two"
-  caption="Solidity packs small values together only when they sit next to each other in the code. The waste on the left appears when a large value sits between them."
-/>
+<LessonImage src="/images/track-1/keep-only-what-rules-need.png" alt="Before, a shelf has four full rows: a long name, the votes and the total. After, one full row holds the votes and a small yes or no box, and the rest is empty." caption="Keep only what a rule needs: the votes and a yes or no flag share one slot, while the long name and the total leave storage." width={1600} height={900} />
 
 ---
 
