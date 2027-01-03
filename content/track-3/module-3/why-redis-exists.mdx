@@ -19,11 +19,7 @@ heroProjectContribution: "This lesson explains the decision behind the Redis cac
 
 # Why Redis Exists in Web3 Systems
 
-<LessonImage
-  src="/images/track-3/redis_cache.png"
-  alt="Redis Cache Proxy Flow for Immutable IPFS Content"
-  caption="The first visitor waits for IPFS. Everyone after that gets the copy kept in Redis."
-/>
+<LessonImage src="/images/track-3/miss-storm.png" alt="Left: a crowd rushes to one window at once, and the window cracks. Right: one person goes to the window while the others wait for the shared answer." caption="When a popular copy expires, everyone asks the source at the same moment. Let one request fetch it while the others wait." width={1600} height={900} />
 
 One page of **Socio3 V1** made about 20 requests to IPFS, one for each post. Each took between 0.8 and 3 seconds, and the page was ready after 3 to 8. Then you pressed reload, and it did all of it again.
 

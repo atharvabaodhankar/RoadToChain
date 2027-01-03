@@ -19,11 +19,7 @@ heroProjectContribution: "This lesson takes apart how Socio3 V1 loaded its feed 
 
 # Why Direct RPC Queries Die at Scale
 
-<LessonImage
-  src="/images/track-3/rpc_vs_indexer.png"
-  alt="Direct RPC Query Bottlenecks vs Indexed Query Flow"
-  caption="Asking a node for a whole list gets slower with every item added. Asking an indexed database for one page stays fast."
-/>
+<LessonImage src="/images/track-3/downloading-everything-to-show-ten.png" alt="Top: a huge truck brings every post ever made to a small phone. Bottom: a bicycle courier brings one page of posts to the same phone. Both phones show the same screen." caption="Reading everything from a contract costs more with each new post, although the screen still shows only a few. Asking an index for one page stays small." width={1600} height={900} />
 
 **Socio3 V1** loaded its home feed in the most obvious way. It called `getAllPosts()`, sorted the answer in the browser, and drew it.
 

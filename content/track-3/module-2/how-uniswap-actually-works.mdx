@@ -79,11 +79,7 @@ With the fee, Radhika gets about 1,813 USDC. The fee stays in the pool, so `k` g
 
 It doesn't. The pool can't see any other exchange. After Radhika's trade it thinks ETH is worth 1,653, while the rest of the world says about 1,980.
 
-<LessonImage
-  src="/images/track-3/uniswap_amm.png"
-  alt="Automated Market Maker (AMM) Constant Product Model"
-  caption="The same pool as in our example. A trader sells 1 ETH, the pool's price falls below the outside market, and an arbitrage trader brings it back while making a profit."
-/>
+<LessonImage src="/images/track-3/arbitrage-fixes-the-price.png" alt="A pool sells ETH for 1,653 USDC and the outside market pays 1,980 USDC. A trader buys ETH from the pool and sells it at the market." caption="After Radhika's swap, ETH is cheap in the pool. Traders buy there and sell elsewhere, and every purchase pushes the pool's price back up." width={1600} height={900} />
 
 To a trader, that is free money. They buy cheap ETH from the pool and sell it elsewhere for more. Each purchase takes ETH out, so the pool's price climbs, and they stop when no profit is left. That is **arbitrage**.
 

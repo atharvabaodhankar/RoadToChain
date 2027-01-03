@@ -19,11 +19,7 @@ heroProjectContribution: "This lesson uses the Socio3 faucet to show what a limi
 
 # Rate Limiting and Abuse Prevention
 
-<LessonImage
-  src="/images/track-3/gateway_rate_limiting.png"
-  alt="Faucet Rate Limiting Proxy and EOA vs Smart Account Payouts"
-  caption="Top: a limiter in front of the faucet turns away repeated requests. Bottom: a transfer with a small fixed gas limit works for a normal wallet and fails for a contract account."
-/>
+<LessonImage src="/images/track-3/many-requests-one-moment.png" alt="Left: the clerk pays first and writes later, so five copies of one person are all paid at the same moment. Right: the clerk writes first, and only one is paid." caption="If you pay first and save afterwards, requests that arrive together can all get through. Count first, in one step, and then pay." width={1600} height={900} />
 
 Suppose you put a faucet online, and anyone can press a button to get a few free coins. Who presses it first: a curious student, or a script?
 

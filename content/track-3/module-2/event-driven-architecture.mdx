@@ -19,11 +19,7 @@ heroProjectContribution: "This lesson explains how one contract event can feed m
 
 # Event-Driven Architecture in Web3
 
-<LessonImage
-  src="/images/track-3/event_driven_pipeline.png"
-  alt="Event-Driven Web3 Pipeline"
-  caption="A transaction emits an event. After that, separate services read it in their own time: one updates the feed, another sends notifications."
-/>
+<LessonImage src="/images/track-3/announce-once-many-listeners.png" alt="A contract announces likes with a megaphone, and each one stays on a notice board. Two listeners read the board on their own: one counts likes, the other sends alerts and continues from a bookmark." caption="The contract announces once and waits for nobody. If a listener was asleep, the events are still there, and it continues where it stopped." width={1600} height={900} />
 
 Esha likes Tejas's post, and his phone should buzz. In a normal web app that is one function: add one to the like count, then send the push.
 

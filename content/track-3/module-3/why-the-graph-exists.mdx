@@ -19,11 +19,7 @@ heroProjectContribution: "This lesson details the subgraph schema and event hand
 
 # Why The Graph Exists: Choosing an Indexer
 
-<LessonImage
-  src="/images/track-3/the_graph_indexing.png"
-  alt="How The Graph Subgraph Sync Pipeline Works"
-  caption="An indexer reads contract events, saves them as rows, and answers questions the contract can't."
-/>
+<LessonImage src="/images/track-3/indexer-is-always-behind.png" alt="A chain of blocks with an indexer a few blocks behind the newest one. The blocks in between have not been read yet. A phone below shows a feed that looks completely normal." caption="An indexer is always a little behind, and old answers look exactly like new ones. Ask it which block it has reached." width={1600} height={900} />
 
 "Show me Sakshi's ten newest posts." If you come from SQL, you don't even think about a question like that.
 

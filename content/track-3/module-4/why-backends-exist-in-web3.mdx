@@ -19,11 +19,7 @@ heroProjectContribution: "This lesson explains the Express API Gateway architect
 
 # Why Backends Exist in Web3
 
-<LessonImage
-  src="/images/track-3/backend_web3_orchestration.png"
-  alt="Web3 Backend API Gateway Architecture"
-  caption="The server holds the secrets and does the heavy work. What it must not do is become the thing everyone has to trust."
-/>
+<LessonImage src="/images/track-3/receptionist-cannot-open-vault.png" alt="A bank hall. The receptionist helps visitors and has no key. The vault has its own lock, and a visitor's own key goes directly to it." caption="Your server is the receptionist. It may help, and it may refuse to help, but it must never be able to open the vault." width={1600} height={900} />
 
 *"The blockchain is your backend."* Every beginner hears this, and I believed it. **Socio3 V1** had contracts, Firebase and a React app, and no server of its own. So where did its secrets live? In the React app. The Pinata keys were in the JavaScript that every visitor downloads, and so was the password for the faucet that gave out test coins. Anyone who opened the browser's developer tools could have read them.
 
